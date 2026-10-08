@@ -233,6 +233,23 @@ def test_restore_never_displaces_a_new_current_revision(tmp_path):
     assert removed.immutable_source_path.is_file()
 
 
+def test_upload_of_removed_transcript_returns_restore_guidance(tmp_path):
+    app, service, lecture, revision = prepared(tmp_path)
+    removed = service.remove(lecture, revision)
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.post(
+        "/uploads/transcripts",
+        data={"lecture_id": str(lecture)},
+        files=[("files", ("captions.txt", removed.immutable_source_path.read_bytes()))],
+    )
+    assert response.status_code == 409
+    assert "Restore the retained material" in response.json()["detail"]
+    assert service.list_removed(lecture) == [removed]
+    root = app.state.upload_staging.root
+    assert not list((root / "manifests").iterdir())
+    assert not list((root / "batches").iterdir())
+
+
 def test_active_gpt_lecture_manifest_blocks_detachment(tmp_path):
     app, service, lecture, revision = prepared(tmp_path)
     from oms_hub.models import StudioRunArtifactModel, StudioRunModel
