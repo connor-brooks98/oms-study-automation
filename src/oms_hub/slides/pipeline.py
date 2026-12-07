@@ -9,7 +9,11 @@ from oms_hub.artifact_writes import (
 from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.document_processing.domain import ParsedDocument, SourceSnapshot
-from oms_hub.document_processing.lecture_intake import parse_lecture_source, render_reading_pdf
+from oms_hub.document_processing.lecture_intake import (
+    CONVERTED_LECTURE_SUFFIXES,
+    parse_lecture_source,
+    render_reading_pdf,
+)
 from oms_hub.document_processing.router import ParserMode
 from oms_hub.document_processing.shadow import DocumentShadowEvaluator
 from oms_hub.domain import LectureKey, StepStatus, V2StepName
@@ -293,7 +297,7 @@ class SlidePipeline:
         if source.suffix.casefold() == ".pdf":
             validate_pdf(source)
             verified_atomic_copy(source, destination)
-        elif source.suffix.casefold() == ".pptx":
+        elif source.suffix.casefold() in {".pptx", *CONVERTED_LECTURE_SUFFIXES}:
             self.converter.convert(source, destination)
         else:
             self.last_document = parse_lecture_source(

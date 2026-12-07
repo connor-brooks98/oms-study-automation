@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError
 
 from oms_hub.artifact_writes import ArtifactWriteClaimLost, ArtifactWriteContended
-from oms_hub.document_processing.lecture_intake import SUPPORTED_LECTURE_SUFFIXES
+from oms_hub.document_processing.lecture_intake import SLIDE_UPLOAD_SUFFIXES
 from oms_hub.ingestion.domain import (
     StagedUpload,
     UploadKind,
@@ -53,7 +53,7 @@ def upload_page(
         name="uploads.html",
         context={
             "kind": kind,
-            "accept": ",".join(SUPPORTED_LECTURE_SUFFIXES),
+            "accept": ",".join(SLIDE_UPLOAD_SUFFIXES),
             "lecture_catalog": [
                 {"id": str(lecture.id), "course": lecture.subject,
                  "exam": str(lecture.exam_number),

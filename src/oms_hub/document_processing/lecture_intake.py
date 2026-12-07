@@ -17,6 +17,19 @@ from oms_hub.files.atomic import sha256_file, verified_atomic_write
 from oms_hub.files.pdf import validate_pdf
 
 SUPPORTED_LECTURE_SUFFIXES = (".pptx", ".pdf", ".docx", ".txt", ".md", ".rtf")
+CONVERTED_LECTURE_SUFFIXES = (".ppt", ".pps", ".ppsx", ".doc", ".odt")
+"""Accepted as slides only; the slide pipeline converts them to PDF and never parses them."""
+SLIDE_UPLOAD_SUFFIXES = SUPPORTED_LECTURE_SUFFIXES + CONVERTED_LECTURE_SUFFIXES
+_OLE2_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")
+_ODT_MIMETYPE = b"application/vnd.oasis.opendocument.text"
+_PRESENTATION_PART = (
+    "ppt/presentation.xml",
+    "{http://schemas.openxmlformats.org/presentationml/2006/main}presentation",
+)
+_WORD_PART = (
+    "word/document.xml",
+    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}document",
+)
 LECTURE_MEDIA_TYPES = {
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ".pdf": "application/pdf",
@@ -29,45 +42,27 @@ LECTURE_MEDIA_TYPES = {
 
 def validate_lecture_source(path: Path, suffix: str) -> None:
     """Check real content, including when staging uses a suffixless temporary file."""
-    if suffix not in SUPPORTED_LECTURE_SUFFIXES:
-        raise ValueError("supported lecture formats: " + ", ".join(SUPPORTED_LECTURE_SUFFIXES))
+    if suffix not in SLIDE_UPLOAD_SUFFIXES:
+        raise ValueError("supported lecture formats: " + ", ".join(SLIDE_UPLOAD_SUFFIXES))
     if path.stat().st_size == 0:
         raise ValueError("uploaded file is empty")
-    if suffix in {".pptx", ".docx"}:
-        main, tag = (
-            (
-                "ppt/presentation.xml",
-                "{http://schemas.openxmlformats.org/presentationml/2006/main}presentation",
-            )
-            if suffix == ".pptx"
-            else (
-                "word/document.xml",
-                "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}document",
-            )
-        )
+    if suffix in {".pptx", ".ppsx", ".docx"}:
+        main, tag = _WORD_PART if suffix == ".docx" else _PRESENTATION_PART
+        label = "Word document" if suffix == ".docx" else "PowerPoint presentation"
+        _validate_office_archive(path, (("[Content_Types].xml", None), (main, tag)), label)
+    elif suffix in {".ppt", ".pps", ".doc"}:
+        with path.open("rb") as handle:
+            if handle.read(len(_OLE2_SIGNATURE)) != _OLE2_SIGNATURE:
+                raise ValueError("file is not a valid legacy Office document")
+    elif suffix == ".odt":
+        label = "OpenDocument text file"
         try:
             with ZipFile(path) as archive:
-                members = archive.infolist()
-                names = [member.filename for member in members]
-                if len(names) != len(set(names)) or len(names) > 20000:
-                    raise ValueError("Office archive has duplicate or excessive members")
-                if sum(member.file_size for member in members) > 512 * 1024 * 1024:
-                    raise ValueError("Office archive exceeds expanded size limit")
-                for member_name in ("[Content_Types].xml", main):
-                    member = archive.getinfo(member_name)
-                    if member.file_size > 32 * 1024 * 1024:
-                        raise ValueError("Office XML exceeds size limit")
-                    payload = archive.read(member)
-                    if b"<!DOCTYPE" in payload or b"<!ENTITY" in payload:
-                        raise ValueError("Office XML entities are not supported")
-                    root = ElementTree.fromstring(payload)
-                    if member_name == main and root.tag != tag:
-                        raise ValueError("Office document type does not match extension")
-        except (BadZipFile, KeyError, ElementTree.ParseError, RuntimeError) as error:
-            raise ValueError(
-                "file is not a valid "
-                + ("PowerPoint presentation" if suffix == ".pptx" else "Word document")
-            ) from error
+                if archive.read("mimetype").strip() != _ODT_MIMETYPE:
+                    raise ValueError(f"file is not a valid {label}")
+        except (BadZipFile, KeyError) as error:
+            raise ValueError(f"file is not a valid {label}") from error
+        _validate_office_archive(path, (("content.xml", None),), label)
     elif suffix == ".pdf":
         try:
             validate_pdf(path)
@@ -104,10 +99,38 @@ def validate_lecture_source(path: Path, suffix: str) -> None:
             raise ValueError("transcript contains binary data")
 
 
+def _validate_office_archive(
+    path: Path, parts: tuple[tuple[str, str | None], ...], label: str
+) -> None:
+    """Bound a zip-based Office file and check its required XML parts parse safely."""
+    try:
+        with ZipFile(path) as archive:
+            members = archive.infolist()
+            names = [member.filename for member in members]
+            if len(names) != len(set(names)) or len(names) > 20000:
+                raise ValueError("Office archive has duplicate or excessive members")
+            if sum(member.file_size for member in members) > 512 * 1024 * 1024:
+                raise ValueError("Office archive exceeds expanded size limit")
+            for member_name, tag in parts:
+                member = archive.getinfo(member_name)
+                if member.file_size > 32 * 1024 * 1024:
+                    raise ValueError("Office XML exceeds size limit")
+                payload = archive.read(member)
+                if b"<!DOCTYPE" in payload or b"<!ENTITY" in payload:
+                    raise ValueError("Office XML entities are not supported")
+                root = ElementTree.fromstring(payload)
+                if tag is not None and root.tag != tag:
+                    raise ValueError("Office document type does not match extension")
+    except (BadZipFile, KeyError, ElementTree.ParseError, RuntimeError) as error:
+        raise ValueError(f"file is not a valid {label}") from error
+
+
 def parse_lecture_source(
     path: Path, asset_root: Path, *, require_text: bool = True
 ) -> ParsedDocument:
     suffix = path.suffix.casefold()
+    if suffix in CONVERTED_LECTURE_SUFFIXES:
+        raise ValueError(f"{suffix} files are converted to PDF, never parsed directly")
     validate_lecture_source(path, suffix)
     digest = sha256_file(path)
     snapshot = SourceSnapshot(digest, path.name, path, LECTURE_MEDIA_TYPES[suffix], digest)

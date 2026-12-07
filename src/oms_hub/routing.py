@@ -23,10 +23,10 @@ def build_slide_destinations(
     lecture: LectureKey,
     source_suffix: str = ".pptx",
 ) -> SlideDestinations:
-    from oms_hub.document_processing.lecture_intake import SUPPORTED_LECTURE_SUFFIXES
+    from oms_hub.document_processing.lecture_intake import SLIDE_UPLOAD_SUFFIXES
 
     source_suffix = source_suffix.casefold()
-    if source_suffix not in SUPPORTED_LECTURE_SUFFIXES:
+    if source_suffix not in SLIDE_UPLOAD_SUFFIXES:
         raise ValueError("unsupported lecture material source extension")
     if settings.icloud_staging_root is None:
         raise ValueError("iCloud staging root has not been configured")
