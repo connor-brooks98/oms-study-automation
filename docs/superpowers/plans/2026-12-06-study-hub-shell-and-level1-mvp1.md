@@ -120,6 +120,17 @@ Owner (Dec 7): files live in `/Users/connor/OMS-II` under each class and lecture
 - `study_root` defaults to `~/OMS-II`. When the folder moves to iCloud, set `OMS_HUB_STUDY_ROOT` to its iCloud Drive path (`~/Library/Mobile Documents/com~apple~CloudDocs/…`).
 - The Goodnotes Inbox copy (`<icloud_staging_root>/OMS II Goodnotes Inbox/<Subject>/Exam N/<pdf>`) is unchanged and still required for slides; open owner question whether to keep it once OMS-II itself is in iCloud.
 - Tests: `tests/v2/test_lecture_folders.py`.
+- **Revised (Dec 7, later):** owner: "only put the cleaned PDF's and cleaned transcripts in the OMS-II folder. We can keep other files elsewhere." The original upload, the raw transcript and the Hub's own copies of the cleaned files stay in the Hub store on the mini (`<data_dir>/artifacts/v2/<kind>/<revision>/`), and every view and download in the Hub is served from there (checksum verified). OMS-II receives only `Lecture NN - Topic.pdf` and `<Subject> - Lecture NN - Topic - Transcript.txt`. The Goodnotes Inbox copy, `icloud_staging_root`, the `icloud_pdf_staged` step, `canonical_source_path` and `icloud_path` are removed (10 progress steps). Commit `3e7c5ed4`.
+
+### Task P3c: Multi-hour lectures (done Dec 7)
+
+Owner (Dec 7): "There were a few lectures last year that were delivered over the course of two hours, so they had two transcripts but only one set of powerpoint slides. I typically would combine these into one folder, but we need to combine these into one lecture in the hub as well."
+
+- `lectures.combined_into_id` (v43 amended) points a later hour at the first hour. The first hour owns the slides and the exam tracker; each hour keeps its tracker row and its own transcript, so re-importing the tracker leaves the link alone. Slides uploaded to a later hour are assigned to the first hour.
+- `LectureGroups.combine_next(id)` / `separate_last(id)` (`src/oms_hub/lecture_groups.py`) link the next lecture number in the same subject and exam, or unlink the last hour. They refuse while a lecture is processing or has a replacement awaiting review, when the next lecture already has slides, or when it belongs to another group. Filed OMS-II copies move (verified copy, then the old copy is deleted only if unchanged; an emptied lecture folder is removed).
+- One OMS-II folder, named like last year's: `Lecture 22 & 23 - Chronic Kidney Disease I & II`, holding `Lecture 22 & 23 - Chronic Kidney Disease I & II.pdf` and each hour's transcript under its own lecture number.
+- Web: a later hour's page redirects (303) to the first hour's page, which shows one slides panel, one transcript panel per hour and a "Multi-hour lecture" card with "Combine with Lecture N" / "Separate Lecture N" (CSRF-protected POSTs). The dashboard, lecture list, previous/next navigation and exam tracker show the combined lecture once.
+- Tests: `tests/v2/test_combined_lectures.py`. Commit `a5ea5665`.
 
 ### Task P3: macOS runtime
 
@@ -347,3 +358,4 @@ Guide contents: back up the mini's SQLite DB; deploy the branch; first start run
 
 1. Should UWorld blocks count toward DOSYS 790? Default: yes (spec counts them toward totals and the ≥50 % TrueLearn share); the checkbox can exclude any block.
 2. The real DOSYS 790 week table once the syllabus is published (week 15 placement especially).
+3. Multi-hour lectures are combined by hand from the lecture page (no automatic detection from the tracker). Default: manual.
