@@ -10,6 +10,7 @@ from oms_hub.config import Settings
 
 KEPT_ENDPOINT_MODULES = {
     "oms_hub.app",
+    "oms_hub.boards.routes",
     "oms_hub.web.routes",
     "oms_hub.web.artifact_routes",
     "oms_hub.web.material_routes",

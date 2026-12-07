@@ -10,6 +10,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from oms_hub import __version__
+from oms_hub.boards.clock import utc_now as boards_clock
+from oms_hub.boards.routes import router as boards_router
+from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings, get_settings
 from oms_hub.db import Database
 from oms_hub.document_processing.anydoc_adapter import AnydocProcessor
@@ -280,6 +283,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
     )
     app.state.catalog_repository = CatalogRepository(database)
+    app.state.boards_service = BoardsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(
         resolved.data_dir / "staging",
@@ -338,6 +342,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_api_router)
     app.include_router(upload_router)
     app.include_router(quarantine_router)
+    app.include_router(boards_router)
 
     def health_payload(status: str, reason: str | None = None) -> dict[str, object]:
         payload: dict[str, object] = {
