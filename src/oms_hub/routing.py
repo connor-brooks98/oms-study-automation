@@ -18,6 +18,19 @@ def expanded_path(path: Path) -> Path:
     return Path(os.path.expandvars(str(path))).expanduser()
 
 
+def lecture_folder(settings: Settings, lecture: LectureKey) -> Path:
+    """``<study root>/<Subject>/Exam N/Lecture NN - Topic``: slides and transcript live here."""
+    study_root = expanded_path(settings.study_root)
+    folder = (
+        study_root
+        / sanitize_filename(lecture.subject)
+        / f"Exam {lecture.exam_number}"
+        / artifact_names(lecture).folder
+    )
+    _require_within(folder, study_root)
+    return folder
+
+
 def build_slide_destinations(
     settings: Settings,
     lecture: LectureKey,
@@ -30,29 +43,19 @@ def build_slide_destinations(
         raise ValueError("unsupported lecture material source extension")
     if settings.icloud_staging_root is None:
         raise ValueError("iCloud staging root has not been configured")
-    subject = sanitize_filename(lecture.subject)
     names = artifact_names(lecture)
-    local_root = expanded_path(settings.study_root)
-    cloud_root = (
-        expanded_path(settings.icloud_staging_root)
-        / "OMS II Goodnotes Inbox"
-    )
-    lecture_dir = (
-        local_root
-        / subject
-        / f"Exam {lecture.exam_number}"
-        / "Lectures"
-    )
-    cloud_dir = cloud_root / subject / f"Exam {lecture.exam_number}"
+    folder = lecture_folder(settings, lecture)
+    cloud_root = expanded_path(settings.icloud_staging_root) / "OMS II Goodnotes Inbox"
+    cloud_dir = cloud_root / sanitize_filename(lecture.subject) / f"Exam {lecture.exam_number}"
     destinations = SlideDestinations(
-        source=lecture_dir / (
-            Path(names.pptx).stem + (" - Source.pdf" if source_suffix == ".pdf" else source_suffix)
-        ),
-        pdf=lecture_dir / names.pdf,
+        source=folder
+        / (Path(names.pptx).stem + (" - Source.pdf" if source_suffix == ".pdf" else source_suffix)),
+        pdf=folder / names.pdf,
         icloud_pdf=cloud_dir / names.pdf,
     )
-    _require_within(destinations.source, local_root)
-    _require_within(destinations.pdf, local_root)
+    study_root = expanded_path(settings.study_root)
+    _require_within(destinations.source, study_root)
+    _require_within(destinations.pdf, study_root)
     _require_within(destinations.icloud_pdf, cloud_root)
     return destinations
 
@@ -61,37 +64,8 @@ def build_transcript_destination(
     settings: Settings,
     lecture: LectureKey,
 ) -> Path:
-    study_root = expanded_path(settings.study_root)
-    destination = (
-        study_root
-        / sanitize_filename(lecture.subject)
-        / f"Exam {lecture.exam_number}"
-        / "Transcripts"
-        / artifact_names(lecture).transcript
-    )
-    _require_within(destination, study_root)
-    return destination
-
-
-def build_outline_destination(
-    settings: Settings,
-    lecture: LectureKey,
-) -> Path:
-    study_root = expanded_path(settings.study_root)
-    destination = (
-        study_root
-        / sanitize_filename(lecture.subject)
-        / f"Exam {lecture.exam_number}"
-        / "Lecture Outlines"
-        / (
-            sanitize_filename(
-                f"{lecture.subject} - Lecture {lecture.lecture_number:02d} - "
-                f"{lecture.topic} - Lecture Outline"
-            )
-            + ".pdf"
-        )
-    )
-    _require_within(destination, study_root)
+    destination = lecture_folder(settings, lecture) / artifact_names(lecture).transcript
+    _require_within(destination, expanded_path(settings.study_root))
     return destination
 
 

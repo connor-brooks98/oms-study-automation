@@ -15,10 +15,10 @@ _WINDOWS_RESERVED = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class ArtifactNames:
+    folder: str
     pptx: str
     pdf: str
     transcript: str
-    summary: str
 
 
 def sanitize_filename(value: str) -> str:
@@ -38,12 +38,17 @@ def display_title(key: LectureKey) -> str:
 
 
 def artifact_names(key: LectureKey) -> ArtifactNames:
+    """Names in the owner's OMS-II layout, one folder per lecture.
+
+    ``Renal/Exam 1/Lecture 01 - Topic/`` holds ``Lecture 01 - Topic.pptx`` and
+    ``Renal - Lecture 01 - Topic - Transcript.txt``.
+    """
     number = _number(key.lecture_number)
     topic = sanitize_filename(key.topic)
-    stem = f"Lecture {number} - {topic}"
+    stem = f"Lecture {number} - {topic}" if topic else f"Lecture {number}"
     return ArtifactNames(
+        folder=stem,
         pptx=f"{stem}.pptx",
         pdf=f"{stem}.pdf",
-        transcript=f"{stem} - Transcript.txt",
-        summary=f"Lecture {number} - NotebookLM Summary.pdf",
+        transcript=f"{sanitize_filename(key.subject)} - {stem} - Transcript.txt",
     )

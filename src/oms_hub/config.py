@@ -41,7 +41,8 @@ class Settings(BaseSettings):
     cloudflare_access_audience: str | None = None
     cloudflare_access_allowed_email: str | None = None
     allow_local_access: bool = True
-    study_root: Path = Path(r"%USERPROFILE%\Documents\OMS II")
+    # One folder per lecture lives under <Subject>/Exam N (see routing.lecture_folder).
+    study_root: Path = Path("~/OMS-II")
     icloud_staging_root: Path | None = None
     office_timeout_seconds: int = Field(default=180, ge=30, le=600)
     converter_backend: Literal["soffice", "office2pdf"] = "soffice"

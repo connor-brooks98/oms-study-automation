@@ -21,7 +21,7 @@
 - Mac scripts never reset intervals or touch FSRS: allowed AnkiConnect actions are exactly `version`, `findNotes`, `notesInfo`, `findCards`, `areSuspended`, `unsuspend`.
 - Seeded config: `target_exam_date=2027-06-05`, `comsa1_date=2027-05-24`, `daily_card_cap=10`, `overdue_pause_threshold=50`, `last_mac_pull_at=''`, `last_mac_overdue_count=0`.
 - Existing gates stay green: `.venv/bin/mypy`, `.venv/bin/ruff check src tests scripts`, `.venv/bin/pytest -q`, `node --test tests/js`.
-- Dropped features (Anki curation + `oms_anki_agent`, NotebookLM/ExtendLM, Clinical Notebook, Study chat, Study progress pages, Question-bank imports) lose routes, pages, workers and tests. Their SQLAlchemy models and tables stay so existing databases still migrate; a later migration drops them after the NUC data is safely on the mini.
+- Dropped features (Anki curation + `oms_anki_agent`, NotebookLM/ExtendLM, Clinical Notebook, Study chat, Study progress pages, Question-bank imports) lose routes, pages, workers and tests. No NUC data comes over (owner, Dec 7), so the mini starts from an empty v43 database that holds only kept tables.
 - Kept features: lecture intake + matching + quarantine, slide/doc → PDF, transcript cleaning via configured LLM provider, lecture passes, settings, processes, lecture exam tracker (courses). Quiz Builder, practice questions and all study generation were dropped Dec 6 (see P2).
 - Accepted intake formats: `.pptx`, `.ppt`, `.pps`, `.ppsx`, `.docx`, `.doc`, `.odt`, `.rtf`, `.pdf`. Output is always PDF; a PDF input is filed as-is.
 - Converters are external processes with a hard timeout, an isolated per-run profile directory, no network, and the existing single-slot admission; a converter failure quarantines the upload with the converter's stderr tail (≤2 KB), never a crash.
@@ -110,21 +110,31 @@ Owner (Dec 6): "you can also remove the old quizzes and outlines." Today `migrat
 - Level 1 Hub schema (B1) becomes v44.
 - Commit `refactor(db): v43 baseline drops quiz and outline data and the pre-v42 upgrade chain`.
 
-### Task P3: macOS runtime and NUC data import
+**Superseded (Dec 7):** owner: "those dont need to be moved over from the nuc. Those classes are over." The v42 retirement, its backup, `RETIRED_TABLES`/`UNMAPPED_TABLES`, the `schema_v42.sql` fixture, the imported-slide archive repair and `study_revisions.import_id` are removed. `migrate_database` now accepts only an empty database (created and stamped 43 with the default exam-tracker resources) or one already at v43 (validated: exactly the mapped tables and columns). Any other version, or tables without a schema version, raises `MigrationRefused` ("this Study Hub starts from an empty database"). Commit `refactor(db): the mini Hub starts empty; drop the v42 retirement and NUC import repair`.
+
+### Task P3a: File each lecture in its own OMS-II folder (done Dec 7)
+
+Owner (Dec 7): files live in `/Users/connor/OMS-II` under each class and lecture; after spring syllabi post the folder moves to iCloud, and "we will create new folders for each subject/lecture and that will be where each new cleaned lecture slide and transcript will go."
+
+- `routing.lecture_folder(settings, lecture)` is `<study_root>/<Subject>/Exam N/Lecture NN - Topic`. The slide source (`Lecture NN - Topic.pptx`, or `… - Source.pdf` for a PDF upload), the clean PDF (`Lecture NN - Topic.pdf`) and the transcript (`<Subject> - Lecture NN - Topic - Transcript.txt`) all go there, matching the existing OMS-II folders. The old `Lectures/` and `Transcripts/` subfolders and the dead outline destination are gone.
+- `study_root` defaults to `~/OMS-II`. When the folder moves to iCloud, set `OMS_HUB_STUDY_ROOT` to its iCloud Drive path (`~/Library/Mobile Documents/com~apple~CloudDocs/…`).
+- The Goodnotes Inbox copy (`<icloud_staging_root>/OMS II Goodnotes Inbox/<Subject>/Exam N/<pdf>`) is unchanged and still required for slides; open owner question whether to keep it once OMS-II itself is in iCloud.
+- Tests: `tests/v2/test_lecture_folders.py`.
+
+### Task P3: macOS runtime
 
 **Files:**
-- Modify: `src/oms_hub/config.py` (platform defaults: on macOS `data_dir = ~/Library/Application Support/OMSStudyHub`, `database_url` beneath it, `study_root = ~/Library/Mobile Documents/com~apple~CloudDocs/Documents/OMS II`; Windows defaults unchanged)
-- Create: `deploy/macos/com.omsstudy.hub.plist` (LaunchAgent: `oms-hub serve`, `KeepAlive`, logs under the data dir), `deploy/macos/cloudflared-config.example.yml`, `scripts/import-nuc-data.py`, `docs/operations/mac-mini-hub-migration.md`
+- Modify: `src/oms_hub/config.py` (`data_dir = ~/Library/Application Support/OMSStudyHub`, `database_url` beneath it; `study_root` already defaults to `~/OMS-II`, P3a), `.env.example` (rewrite for the mini: it still lists removed Windows, Codex, Anki and Voyage settings)
+- Create: `deploy/macos/com.omsstudy.hub.plist` (LaunchAgent: `oms-hub serve`, `KeepAlive`, logs under the data dir), `deploy/macos/cloudflared-config.example.yml`, `docs/operations/mac-mini-hub-migration.md`
+- Delete: the Windows install, start and deploy scripts under `scripts/` and `oms_hub.task_scheduler_evidence`
 - Test: `tests/test_macos_runtime.py`
 
-**Interfaces:**
-- `scripts/import-nuc-data.py --source <copied NUC data dir> --db <copied hub.db> --dest <mac data dir>`: verifies SQLite integrity (reuse `backup_sqlite_database`), copies artifacts, rewrites any stored absolute Windows paths under the old data dir to the new root, and prints a count per table of rewritten rows. Dry-run by default; `--apply` to write.
+No NUC data import (owner, Dec 7): the mini starts with an empty database.
 
-- [ ] **Step 1: Audit (no code):** grep models for path columns (`staged_path`, artifact paths) and inspect one NUC DB copy to learn whether paths are absolute; record findings in the migration doc.
-- [ ] **Step 2: Failing tests:** `test_macos_defaults_live_under_application_support` (monkeypatch `sys.platform="darwin"`, `HOME`); `test_import_rewrites_windows_paths_dry_run_then_apply` (fixture DB with `C:\ProgramData\OMSStudyHub\artifacts\x.pdf` → `<dest>/artifacts/x.pdf`); `test_keyring_secret_store_round_trips_with_fake_backend`; `test_launch_agent_plist_is_valid` (`plistlib.loads`, `ProgramArguments[-1] == "serve"`).
-- [ ] **Step 3–4:** Implement → green.
-- [ ] **Step 5:** Migration doc: install `uv`, LibreOffice (`brew install --cask libreoffice`), optional `cargo install office2pdf-cli`, `cloudflared`, Anki + AnkiConnect; create venv; copy NUC data with `backup-sqlite.py`; run import dry-run then `--apply`; move the Cloudflare tunnel hostname from the NUC to the mini; re-enter API keys (they live in the Mac Keychain now); acceptance (upload a `.ppt`, `.pptx`, `.docx`, `.pdf`; clean a transcript; open a lecture and update its exam tracker); rollback (NUC stays untouched until acceptance passes).
-- [ ] **Step 6: Commit** `feat(runtime): add macOS defaults, LaunchAgent, and NUC data import`.
+- [ ] **Step 1: Failing tests:** `test_macos_defaults_live_under_application_support` (`HOME` monkeypatched); `test_keyring_secret_store_round_trips_with_fake_backend`; `test_launch_agent_plist_is_valid` (`plistlib.loads`, `ProgramArguments[-1] == "serve"`).
+- [ ] **Step 2–3:** Implement → green.
+- [ ] **Step 4:** Migration doc: install `uv`, LibreOffice (`brew install --cask libreoffice`), optional `cargo install office2pdf-cli`, `cloudflared`; create venv; start on an empty database; `oms-hub prompt-import <Obsidian prompt>`; import the spring exam tracker; confirm the OpenAI key in the Keychain; move the Cloudflare tunnel hostname from the NUC to the mini; acceptance (upload a `.ppt`, `.pptx`, `.docx`, `.pdf`; clean a transcript; both land in `OMS-II/<Subject>/Exam N/Lecture NN - Topic/`; open a lecture and update its exam tracker); rollback (the NUC stays untouched until acceptance passes).
+- [ ] **Step 5: Commit** `feat(runtime): add macOS defaults and LaunchAgent`.
 
 ### Task P1b: Normalize legacy formats to PDF at upload
 
@@ -142,7 +152,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 - Prompt: `TranscriptPromptStore` (`transcripts/prompt.py`) over the new `transcript_prompt_versions` table (id, text, sha256, created_at). Saving normalizes line endings, rejects blank or >64 KB text, and skips unchanged text. The newest version cleans new transcripts; revisions keep recording `prompt_sha256`. With no saved prompt, transcripts stop at needs-review ("Save a transcript cleaning prompt in Settings…") without a paid call. `oms-hub prompt-import FILE` loads the NUC's Obsidian prompt as a version; `prompt-init` and `prompt-fingerprint` and the `OMS_HUB_TRANSCRIPT_PROMPT_PATH`/`_SHA256` settings are gone.
 - OpenAI: `LLMService(settings, secrets, provider)` with `clean`, `test_connection`, `list_models`, `save_credential` and `credential_configured`; the key (`openai-api-key`) and model are read per call. Routes: `POST /settings/openai/{credential,model,test}`, `GET /api/settings/openai/models`, `POST /settings/transcript-prompt`. Structured generation (`generate_text`, `GenerationOptions`, schema normalization) went with its last caller.
 - Removed: Gemini, Anthropic, OpenRouter and Codex modules, the Codex probes and the Anki agent's macOS installer, `LLMTask` and task assignments, and the Anki, Voyage and Codex settings. Every transcript job cleans through OpenAI.
-- Schema v43 (still unreleased) is amended: `llm_task_assignments` and `study_prompt_settings` become unmapped, the v42 retirement creates `transcript_prompt_versions`, and it sets old Codex jobs' backend to `legacy_api`.
+- Schema v43 (still unreleased) adds `transcript_prompt_versions` and drops the task-assignment and prompt-path models. (The v42 retirement steps added here went with the whole retirement on Dec 7; see P2b.)
 
 ---
 
@@ -191,7 +201,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 
 **Files:**
 - Create: `src/oms_hub/boards/__init__.py`, `src/oms_hub/boards/models.py`, `src/oms_hub/boards/seed.py`
-- Modify: `src/oms_hub/migrations.py` (`LATEST_SCHEMA_VERSION = 44`; import `oms_hub.boards.models`; call `seed_boards(database)` after `create_schema()` in both the upgrade branch and the fresh-database path; add `_validate_boards_v43` beside `_validate_process_controls_v42` and call it on every start)
+- Modify: `src/oms_hub/migrations.py` (`LATEST_SCHEMA_VERSION = 44`; import `oms_hub.boards.models`; the fresh-database path creates and seeds the boards tables; a v43 database, which the mini may already hold by then, gets one v43→v44 step that creates them and calls `seed_boards(database)`; `_validate_current` already checks every mapped table on each start)
 - Test: `tests/boards/__init__.py`, `tests/boards/test_schema.py`
 
 **Interfaces:**
