@@ -132,7 +132,7 @@ Owner (Dec 7): "There were a few lectures last year that were delivered over the
 - Web: a later hour's page redirects (303) to the first hour's page, which shows one slides panel, one transcript panel per hour and a "Multi-hour lecture" card with "Combine with Lecture N" / "Separate Lecture N" (CSRF-protected POSTs). The dashboard, lecture list, previous/next navigation and exam tracker show the combined lecture once.
 - Tests: `tests/v2/test_combined_lectures.py`. Commit `a5ea5665`.
 
-### Task P3: macOS runtime
+### Task P3: macOS runtime (done Dec 7)
 
 **Files:**
 - Modify: `src/oms_hub/config.py` (`data_dir = ~/Library/Application Support/OMSStudyHub`, `database_url` beneath it; `study_root` already defaults to `~/OMS-II`, P3a), `.env.example` (rewrite for the mini: it still lists removed Windows, Codex, Anki and Voyage settings)
@@ -145,7 +145,9 @@ No NUC data import (owner, Dec 7): the mini starts with an empty database.
 - [ ] **Step 1: Failing tests:** `test_macos_defaults_live_under_application_support` (`HOME` monkeypatched); `test_keyring_secret_store_round_trips_with_fake_backend`; `test_launch_agent_plist_is_valid` (`plistlib.loads`, `ProgramArguments[-1] == "serve"`).
 - [ ] **Step 2–3:** Implement → green.
 - [ ] **Step 4:** Migration doc: install `uv`, LibreOffice (`brew install --cask libreoffice`), optional `cargo install office2pdf-cli`, `cloudflared`; create venv; start on an empty database; `oms-hub prompt-import <Obsidian prompt>`; import the spring exam tracker; confirm the OpenAI key in the Keychain; move the Cloudflare tunnel hostname from the NUC to the mini; acceptance (upload a `.ppt`, `.pptx`, `.docx`, `.pdf`; clean a transcript; both land in `OMS-II/<Subject>/Exam N/Lecture NN - Topic/`; open a lecture and update its exam tracker); rollback (the NUC stays untouched until acceptance passes).
-- [ ] **Step 5: Commit** `feat(runtime): add macOS defaults and LaunchAgent`.
+- [x] **Step 5: Commit** `feat(runtime): add macOS defaults and LaunchAgent` (`0d7426a5`).
+
+**As built:** `data_dir` defaults to `~/Library/Application Support/OMSStudyHub` (from `HOME`, `~` expanded); an empty `database_url` means `<data_dir>/hub.db`. `deploy/macos/com.omsstudy.hub.plist` is a template (`@HUB_ROOT@`, `@HOME@`) that `deploy/macos/install-launch-agent.sh` renders into `~/Library/LaunchAgents` and bootstraps; launchd output goes to `~/Library/Logs/OMSStudyHub/`. The Windows F28 controlled restart (`controlled_restart.py`) went with the Windows scripts, since launchd `KeepAlive` restarts the Hub; `serve` is a plain `uvicorn.run`. Also removed: the NUC deploy and Windows release builders, the Codex Windows runtime patches and probe. `tests/conftest.py` gives every test its own `HOME`, so no test can write into the real `~/OMS-II` or Application Support. The migration doc moves the existing dashboard-managed tunnel by stopping the NUC connector and installing the same tunnel token on the mini (route `http://127.0.0.1:8787` unchanged). Not run on the mini: installing tools, the LaunchAgent and the tunnel move wait for the owner.
 
 ### Task P1b: Normalize legacy formats to PDF at upload
 
