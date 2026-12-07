@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#273958">
+  <meta name="theme-color" content="#f8f8f8">
   <title>{% block title %}Study Hub{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  {% set shell_asset_version = "20261207.1" %}
+  {% set shell_asset_version = "20261207.5" %}
   <link rel="stylesheet" href="/static/reset.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/tokens.css?v={{ shell_asset_version }}">
+  <link rel="stylesheet" href="/static/shell.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/study-hub.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/app.css?v={{ shell_asset_version }}">
   <script src="/static/study_hub_shell.js?v={{ shell_asset_version }}" defer></script>
@@ -18,54 +19,92 @@
 <body class="sh-app">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   {% set current_path = request.url.path %}
-  {% set more_active = current_path.startswith('/processes') or current_path.startswith('/quarantine') or current_path.startswith('/review') or current_path.startswith('/settings') %}
-  <header class="site-header sh-topbar">
-    <div class="sh-topbar__inner">
-      <a class="brand sh-wordmark" href="/">
-        <span class="brand-mark sh-wordmark__tile" aria-hidden="true">SH</span>
-        <span>Study Hub</span>
+  {% if current_path == "/" %}{% set section = "dashboard" %}
+  {% elif current_path == "/boards" or current_path.startswith("/boards/") %}{% set section = "level1" %}
+  {% elif current_path.startswith("/settings") %}{% set section = "settings" %}
+  {% elif current_path.startswith(("/lectures", "/uploads", "/processes", "/quarantine", "/review", "/artifacts")) %}{% set section = "lectures" %}
+  {% else %}{% set section = "" %}{% endif %}
+  {% set section_names = {"dashboard": "Dashboard", "lectures": "Lectures", "level1": "Level 1 Hub", "settings": "Settings"} %}
+  {% set level1_pages = [
+    ("/boards", "Today / Overview"),
+    ("/boards/log", "Block Logger & Review"),
+    ("/boards/queue", "Anki Remediation Queue"),
+    (None, "Strengths & Blueprint"),
+    (None, "Assessments & Clearance"),
+    ("/boards/plan", "Schedule & Settings"),
+  ] %}
+  <svg class="sr-only" aria-hidden="true" focusable="false">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5 9.5V20h14V9.5M10 20v-6h4v6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5v15M3 4h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3z"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m-5 5 5-5 5 5M4 17v3h16v-3"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  </svg>
+  <div class="app">
+    <aside class="sidebar" aria-label="Study Hub">
+      <a class="brand" href="/" aria-label="Study Hub home">
+        <svg width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true"><circle cx="11" cy="10" r="8" stroke="#111111" stroke-width="2.2"/><circle cx="23" cy="10" r="8" stroke="#2a62ff" stroke-width="2.2"/></svg>
+        <span class="brand-name">Study Hub</span>
       </a>
-      <nav class="utility-nav sh-nav sh-topbar__nav" aria-label="Primary navigation">
-        <a class="sh-nav__link {% if current_path == '/' %}sh-nav__link--active{% endif %}" href="/" {% if current_path == "/" %}aria-current="page"{% endif %}>Home</a>
-        <a class="sh-nav__link {% if current_path == '/lectures' or current_path.startswith('/lectures/') %}sh-nav__link--active{% endif %}" href="/lectures" {% if current_path == '/lectures' or current_path.startswith('/lectures/') %}aria-current="page"{% endif %}>Lectures</a>
-        <a class="sh-btn sh-btn--primary sh-upload-nav" href="/uploads" {% if current_path.startswith("/uploads") %}aria-current="page"{% endif %}>Upload Materials</a>
-        <details class="sh-more">
-          <summary class="sh-nav__link sh-more__trigger {% if more_active %}sh-nav__link--active{% endif %}" aria-expanded="false" {% if more_active %}aria-current="page"{% endif %}>More <span class="sh-more__chevron" aria-hidden="true">▾</span></summary>
-          <div class="sh-more__menu t-dropdown" data-origin="top-right">
-            <a href="/processes">Processes</a>
-            <a href="/quarantine">Unmatched uploads</a>
-            <a href="/review">Review</a>
-            <a href="/settings">Settings</a>
+      <button class="sidebar-search" type="button" data-open-dialog="command-palette" aria-keyshortcuts="Meta+K Control+K">
+        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><use href="#i-search"/></svg>
+        <span>Go to…</span><kbd>⌘K</kbd>
+      </button>
+      <nav class="sidebar-nav" aria-label="Primary navigation">
+        <div class="nav-label">Workspace</div>
+        <div class="nav-group">
+          <a class="nav-item{% if section == 'dashboard' %} active{% endif %}" href="/" data-nav="dashboard"{% if section == 'dashboard' %} aria-current="page"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-home"/></svg>Dashboard</a>
+          <a class="nav-item{% if section == 'lectures' %} active{% endif %}" href="/lectures" data-nav="lectures"{% if section == 'lectures' %} aria-current="page"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-book"/></svg>Lectures</a>
+          <div class="l1-nav-head{% if section == 'level1' %} is-level{% endif %}">
+            <a class="nav-item" href="/boards" data-nav="level1"{% if section == 'level1' %} aria-current="true"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-target"/></svg>Level 1 Hub</a>
+            <button class="l1-chevron" type="button" aria-label="Show Level 1 pages" aria-controls="l1Subnav" aria-expanded="{{ 'true' if section == 'level1' else 'false' }}" data-level1-toggle>⌄</button>
           </div>
-        </details>
+          <div class="l1-subnav" id="l1Subnav"{% if section != 'level1' %} hidden{% endif %}>
+            {% for href, label in level1_pages %}
+            {% if href %}<a class="nav-item{% if current_path == href %} active{% endif %}" href="{{ href }}"{% if current_path == href %} aria-current="page"{% endif %}>{{ label }}</a>
+            {% else %}<span class="nav-item" aria-disabled="true">{{ label }}<span class="nav-soon">MVP 2</span></span>{% endif %}
+            {% endfor %}
+          </div>
+        </div>
+        <div class="sidebar-footer">
+          <a class="nav-item{% if section == 'settings' %} active{% endif %}" href="/settings" data-nav="settings"{% if section == 'settings' %} aria-current="page"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+          <div class="sidebar-note">LMU-DCOM · OMS-II<br>Private study workspace</div>
+        </div>
       </nav>
-      <div class="sh-topbar__actions">
-        <span class="nuc-state sh-pill sh-pill--ok sh-pill--compact"><span class="nuc-state__dot" aria-hidden="true"></span>Study Hub online</span>
-        <button class="sh-command-trigger" type="button" data-open-dialog="command-palette" aria-keyshortcuts="Meta+K Control+K">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"></circle><path d="m16 16 4 4"></path></svg>
-          <span>Go to…</span><kbd>⌘K</kbd>
-        </button>
-        <button class="sh-mobile-trigger sh-iconbtn" type="button" data-open-dialog="mobile-navigation" aria-label="Open navigation">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
-        </button>
-      </div>
-    </div>
-  </header>
+    </aside>
+    <main class="main" id="main-content" tabindex="-1">
+      <header class="topbar">
+        <div class="topbar-left">
+          {% set topbar_title = self.page_title()|trim %}
+          {% set topbar_subtitle = self.page_subtitle()|trim %}
+          {% if topbar_title %}<h1 class="topbar-title">{% block page_title %}{% endblock %}</h1>
+          {% else %}<p class="topbar-title">{{ section_names.get(section, "Study Hub") }}</p>{% endif %}
+          {% if topbar_subtitle %}<p>{% block page_subtitle %}{% endblock %}</p>{% endif %}
+        </div>
+        <div class="topbar-right">
+          {% block topbar_actions %}<a class="btn-primary" href="/uploads"><svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-upload"/></svg><span>Upload materials</span></a>{% endblock %}
+          <button class="icon-btn topbar-menu" type="button" data-open-dialog="mobile-navigation" aria-label="Open navigation"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        </div>
+      </header>
+      {% block content %}{% endblock %}
+    </main>
+  </div>
   <dialog class="sh-dialog sh-command t-modal" id="command-palette" aria-labelledby="command-title">
     <div class="sh-dialog__header">
       <div><p class="sh-dialog__kicker">Navigate</p><h2 id="command-title">Go to a Study Hub page</h2></div>
       <button class="sh-iconbtn" type="button" data-close-dialog aria-label="Close command palette">×</button>
     </div>
     <label class="sh-field-label" for="command-query">Search destinations</label>
-    <input class="sh-input" id="command-query" type="search" autocomplete="off" placeholder="Try “slides” or “review”" data-command-query autofocus>
+    <input class="sh-input" id="command-query" type="search" autocomplete="off" placeholder="Try “lectures” or “upload”" data-command-query autofocus>
     <nav class="sh-command__results" aria-label="Study Hub destinations" data-command-results>
-      <a href="/" data-command-item>Home <span>Resume study work</span></a>
+      <a href="/" data-command-item>Dashboard <span>Upload materials and resume recent lectures</span></a>
       <a href="/lectures" data-command-item>Lectures <span>Browse courses and exams</span></a>
-      <a href="/processes" data-command-item>Processes <span>Pause, restart, or remove work</span></a>
-      <a href="/uploads" data-command-item>Upload materials <span>Add slides, documents, and transcripts</span></a>
-      <a href="/quarantine" data-command-item>Unmatched uploads <span>Choose the matching lecture</span></a>
-      <a href="/review" data-command-item>Review <span>Resolve stopped workflows</span></a>
+      <a href="/boards" data-command-item>Level 1 Hub <span>DOSYS 790, block log, and Anki queue</span></a>
       <a href="/settings" data-command-item>Settings <span>OpenAI key, transcript prompt, and exam tracker</span></a>
+      <a href="/processes" data-command-item>Unmatched uploads &amp; processes <span>Match uploads and manage processing</span></a>
+      <a href="/uploads" data-command-item>Upload materials <span>Add slides, documents, and transcripts</span></a>
     </nav>
     <p class="sh-command__empty" data-command-empty hidden>No destinations match that search.</p>
   </dialog>
@@ -75,10 +114,11 @@
       <button class="sh-iconbtn" type="button" data-close-dialog aria-label="Close navigation">×</button>
     </div>
     <nav aria-label="Mobile navigation">
-      <a href="/" data-dialog-initial-focus>Home</a><a href="/lectures">Lectures</a>
-      <a href="/processes">Processes</a>
-      <a href="/uploads">Upload Materials</a>
-      <a href="/quarantine">Unmatched uploads</a><a href="/review">Review</a><a href="/settings">Settings</a>
+      <a href="/" data-dialog-initial-focus>Dashboard</a>
+      <a href="/lectures">Lectures</a>
+      <a href="/boards">Level 1 Hub</a>
+      <a href="/settings">Settings</a>
+      <a href="/uploads">Upload materials</a>
     </nav>
   </dialog>
   <dialog class="sh-dialog sh-confirm t-modal" id="action-confirmation" aria-labelledby="action-confirmation-title" data-confirm-dialog>
@@ -92,9 +132,6 @@
       <button class="sh-btn sh-btn--danger" type="button" data-confirm-accept>Continue</button>
     </div>
   </dialog>
-  <main id="main-content" tabindex="-1">
-    {% block content %}{% endblock %}
-  </main>
   <div class="t-toast-region" data-toast-region aria-label="Notifications"></div>
   {% block scripts %}{% endblock %}
 </body>

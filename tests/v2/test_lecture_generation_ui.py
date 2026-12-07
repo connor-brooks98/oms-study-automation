@@ -48,7 +48,7 @@ def test_lecture_page_has_material_panels_without_lecture_quiz_workflow(tmp_path
         < page.text.index("data-processing-checklist") < page.text.index("metadata-panel")
     )
     assert document.css_first('nav[aria-label="Primary navigation"] a[href="/studio"]') is None
-    assert document.css_first('nav[aria-label="Primary navigation"] a[href="/uploads"]') is not None
+    assert document.css_first('.topbar a[href="/uploads"]') is not None
     assert "0/10 complete" in page.text
 
 
@@ -244,7 +244,7 @@ def test_dashboard_has_one_materials_intake(tmp_path):
     page = TestClient(app).get("/lectures")
 
     assert 'href="/uploads"' in page.text
-    assert "+ Upload materials" in page.text
+    assert "Upload materials" in page.text
     assert 'href="/uploads/transcripts"' not in page.text
 
 

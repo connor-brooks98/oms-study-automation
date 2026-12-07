@@ -1,20 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Lectures · Study Hub{% endblock %}
+{% block page_title %}Lecture library{% endblock %}
+{% block page_subtitle %}Find your materials by course, exam and lecture.{% endblock %}
+{% block topbar_actions %}
+<a class="btn-outline" href="/processes">Unmatched uploads &amp; processes</a>
+{{ super() }}
+{% endblock %}
 {% block content %}
 <section class="page-shell sh-container dashboard-page">
-  <div class="page-heading sh-header">
-    <div>
-      <p class="eyebrow sh-eyebrow">Study workspace</p>
-      <h1 class="sh-title">Lectures</h1>
-      <p class="page-summary sh-subtitle">Choose a course, exam, and lecture workspace.</p>
-      {% if review_count %}
-      <a class="review-count sh-pill sh-pill--warn" href="/review">{{ review_count }} needs review</a>
-      {% endif %}
-    </div>
-    <div class="heading-actions">
-      <a class="button primary sh-btn sh-btn--primary" href="/uploads">+ Upload materials</a>
-    </div>
-  </div>
+  {% if review_count %}
+  <a class="review-count sh-pill sh-pill--warn" href="/review">{{ review_count }} needs review</a>
+  {% endif %}
 
   <div class="dashboard-section-heading">
     <div><h2>Courses</h2><p>{{ courses|length }} course{{ '' if courses|length == 1 else 's' }} · course → exam → lecture</p></div>

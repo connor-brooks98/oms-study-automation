@@ -116,13 +116,30 @@ def _dashboard_context(request: Request) -> dict[str, object]:
             "has_transcript": transcripts_filed,
             "passes_completed": sum(bool(item.completed_on) for item in lecture.passes),
             "passes_total": len(lecture.passes),
+            # Latest change to any hour's materials steps; empty when nothing was uploaded.
+            "activity_at": max(
+                (
+                    step.updated_at
+                    for hour in group
+                    for step in hour.steps
+                    if step.name in _V2_STEP_VALUES
+                    and step.status != StepStatus.WAITING.value
+                ),
+                default="",
+            ),
         }
         grouped.setdefault(lecture.subject, OrderedDict()).setdefault(
             lecture.exam_number,
             [],
         ).append(v2_row)
     review_count += len(repository.list_import_issues())
+    rows = [row for exams in grouped.values() for lectures in exams.values() for row in lectures]
     return {
+            "recent_rows": sorted(
+                (row for row in rows if row["activity_at"]),
+                key=lambda row: str(row["activity_at"]),
+                reverse=True,
+            )[:5],
             "recent_lectures": [
                 {"id": cast(LectureModel, row["lecture"]).id, "title": row["title"]}
                 for exams in grouped.values()
@@ -156,6 +173,41 @@ def dashboard(request: Request) -> HTMLResponse:
         request=request,
         name="home.html",
         context=_dashboard_context(request),
+    )
+
+
+# Level 1 Hub pages land in MVP 1 (plan task B8); until then each one shows
+# what it will hold, so the sidebar never links to a missing page.
+_LEVEL1_PLACEHOLDERS = {
+    "": (
+        "Today / Overview",
+        "This week's DOSYS 790 progress, today's question count and the Anki cards waiting.",
+    ),
+    "log": (
+        "Block Logger & Review",
+        "Log a TrueLearn or UWorld block in under 30 seconds and paste the missed QIDs.",
+    ),
+    "queue": (
+        "Anki Remediation Queue",
+        "AnKing cards matched to missed questions, capped at 10 a day.",
+    ),
+    "plan": (
+        "Schedule & Settings",
+        "The provisional DOSYS 790 week table, exam dates and queue limits.",
+    ),
+}
+
+
+@router.get("/boards", response_class=HTMLResponse)
+@router.get("/boards/{page}", response_class=HTMLResponse)
+def level1_placeholder(request: Request, page: str = "") -> HTMLResponse:
+    if page not in _LEVEL1_PLACEHOLDERS:
+        raise HTTPException(404, "Page not found")
+    heading, summary = _LEVEL1_PLACEHOLDERS[page]
+    return templates.TemplateResponse(
+        request=request,
+        name="boards_placeholder.html",
+        context={"heading": heading, "summary": summary},
     )
 
 

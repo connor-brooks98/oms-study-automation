@@ -170,9 +170,47 @@
     });
   }
 
+  const LEVEL1_NAV_KEY = "study-hub:level1-nav";
+
+  // The sidebar's Level 1 pages: open on /boards pages (server-rendered), and
+  // elsewhere open or closed as the owner last left them.
+  function initializeLevel1Nav(documentRef, storage) {
+    const toggle = documentRef.querySelector?.("[data-level1-toggle]");
+    const subnav = toggle && documentRef.getElementById(toggle.getAttribute("aria-controls"));
+    if (!toggle || !subnav) return;
+    const setOpen = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "Hide Level 1 pages" : "Show Level 1 pages");
+      subnav.hidden = !open;
+    };
+    if (toggle.getAttribute("aria-expanded") !== "true") {
+      try {
+        if (storage?.getItem(LEVEL1_NAV_KEY) === "open") setOpen(true);
+      } catch (_) {
+        // Without storage the subnav keeps its server-rendered state.
+      }
+    }
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      setOpen(open);
+      try {
+        storage?.setItem(LEVEL1_NAV_KEY, open ? "open" : "closed");
+      } catch (_) {
+        // The toggle still works for this page.
+      }
+    });
+  }
+
   function initialize(documentRef, windowRef) {
     if (!documentRef) return;
     const win = windowRef || (typeof window !== "undefined" ? window : null);
+    let storage = null;
+    try {
+      storage = win?.localStorage ?? null;
+    } catch (_) {
+      storage = null;
+    }
+    initializeLevel1Nav(documentRef, storage);
     const invokers = new Map();
     const dropdownTimers = new WeakMap();
     const dialogTimers = new WeakMap();
@@ -404,7 +442,7 @@
   }
 
   return {
-    initialize, matchesCommand, nextIndex, normalizeQuery, transitionDelay,
+    initialize, initializeLevel1Nav, matchesCommand, nextIndex, normalizeQuery, transitionDelay,
     buttonIcon, confirmAction, enhanceButton, isStatefulAction, setButtonState, showToast, toastTone,
   };
 });
