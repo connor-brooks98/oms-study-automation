@@ -118,8 +118,11 @@ def test_legacy_slides_convert_to_pdf_and_keep_the_original(tmp_path, suffix):
 
     assert [path.suffix for path in converter.calls] == [suffix]
     assert revision.current
-    assert revision.canonical_source_path.suffix == suffix
-    assert revision.canonical_source_path.read_bytes() == original
+    # Only the cleaned PDF goes to OMS-II; the original stays in the Hub's store.
+    assert [p.name for p in revision.canonical_derived_path.parent.iterdir()] == [
+        revision.canonical_derived_path.name
+    ]
+    assert revision.immutable_source_path.suffix == suffix
     assert len(PdfReader(revision.canonical_derived_path).pages) == 1
     resolved = ArtifactService(database, settings).resolve(revision.id, ArtifactRole.ORIGINAL)
     assert resolved.path.read_bytes() == original

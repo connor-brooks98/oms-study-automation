@@ -70,7 +70,6 @@ def _environment(tmp_path):
         _env_file=None,
         data_dir=tmp_path / "data",
         study_root=tmp_path / "study",
-        icloud_staging_root=tmp_path / "cloud",
         database_url=f"sqlite:///{tmp_path / 'hub.db'}",
     )
     repository = IngestionRepository(database)
@@ -112,9 +111,10 @@ def test_format_reaches_filed_revision_and_duplicate_guard(tmp_path, kind, suffi
     assert revision.canonical_derived_path.is_file()
     if kind is UploadKind.SLIDES:
         assert len(converter.calls) == (1 if suffix == ".pptx" else 0)
-        assert revision.canonical_source_path.suffix == suffix
-        assert revision.canonical_source_path.read_bytes() == original
-        assert revision.canonical_source_path != revision.canonical_derived_path
+        # Only the cleaned PDF goes to OMS-II; the original stays in the Hub's store.
+        assert [p.name for p in revision.canonical_derived_path.parent.iterdir()] == [
+            revision.canonical_derived_path.name
+        ]
         assert len(PdfReader(revision.canonical_derived_path).pages) > 0
         if suffix == ".pdf":
             assert revision.canonical_derived_path.read_bytes() == original
@@ -142,6 +142,13 @@ def test_format_reaches_filed_revision_and_duplicate_guard(tmp_path, kind, suffi
     assert resolved.path.read_bytes() == original
     assert resolved.path.suffix == suffix
     assert hashlib.sha256(resolved.path.read_bytes()).hexdigest() == revision.source_sha256
+    # Files come from the Hub's store but keep the lecture's OMS-II name.
+    derived_role = ArtifactRole.PDF if kind is UploadKind.SLIDES else ArtifactRole.CLEANED
+    derived = artifacts.resolve(revision.id, derived_role)
+    assert derived.path == revision.immutable_derived_path
+    assert derived.filename == revision.canonical_derived_path.name
+    if kind is UploadKind.SLIDES:
+        assert resolved.filename == revision.canonical_derived_path.stem + suffix
     import mimetypes
 
     is_raw_text = kind is UploadKind.TRANSCRIPTS and suffix in {".txt", ".md"}

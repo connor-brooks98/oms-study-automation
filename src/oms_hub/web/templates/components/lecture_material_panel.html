@@ -6,7 +6,7 @@
 {% set button_picker = is_slides and not revision %}
 {% set progress = namespace(active=false, failed=false) %}
 {% for step in lecture.steps %}
-  {% if (is_slides and (step.name.startswith('slides_') or step.name in ['pdf_converted', 'icloud_pdf_staged'])) or (not is_slides and step.name.startswith('transcript_')) %}
+  {% if (is_slides and (step.name.startswith('slides_') or step.name == 'pdf_converted')) or (not is_slides and step.name.startswith('transcript_')) %}
     {% if step.status in ['queued', 'running'] %}{% set progress.active = true %}{% endif %}
     {% if step.status in ['failed', 'needs_review'] %}{% set progress.failed = true %}{% endif %}
   {% endif %}

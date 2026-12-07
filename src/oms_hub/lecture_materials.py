@@ -30,14 +30,15 @@ def revision_readiness_problem(revision: StudyRevision | None) -> str | None:
         return "is not uploaded"
     if not revision.current:
         return "is not current"
-    if revision.canonical_derived_path is None:
+    # The Hub's own copy is checked: the OMS-II copy may sit evicted in iCloud.
+    if revision.immutable_derived_path is None:
         return "has no filed artifact"
     if revision.derived_sha256 is None:
         return "has no recorded checksum"
     try:
-        if not revision.canonical_derived_path.is_file():
+        if not revision.immutable_derived_path.is_file():
             return "file is missing"
-        if sha256_file(revision.canonical_derived_path) != revision.derived_sha256:
+        if sha256_file(revision.immutable_derived_path) != revision.derived_sha256:
             return "file checksum does not match"
     except OSError:
         return "file is not readable"
@@ -174,9 +175,7 @@ class LectureMaterials:
         prefix = "slides_" if row.kind == "slides" else "transcript_"
         names = [step.value for step in V2StepName if step.value.startswith(prefix)]
         if row.kind == "slides":
-            names.extend(
-                (V2StepName.PDF_CONVERTED.value, V2StepName.ICLOUD_PDF_STAGED.value)
-            )
+            names.append(V2StepName.PDF_CONVERTED.value)
         for step in session.scalars(
             select(LectureStepModel).where(
                 LectureStepModel.lecture_id == lecture_id,

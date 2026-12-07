@@ -8,7 +8,7 @@ from oms_hub.progress import LectureOverallStatus, overall_status
 def test_materials_complete_regardless_of_retired_quiz_and_summary_steps(retired_status):
     steps = V2StepName.first_release()
     assert {step.value for step in steps}.isdisjoint({'quiz_published', 'summary_filed'})
-    assert len(steps) == 11
+    assert len(steps) == 10
     statuses = {step.value: StepStatus.COMPLETE.value for step in steps}
     if retired_status:
         statuses['quiz_published'] = retired_status.value

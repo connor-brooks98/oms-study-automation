@@ -18,7 +18,6 @@ class V2StepName(StrEnum):
     SLIDES_VALIDATED = "slides_validated"
     PDF_CONVERTED = "pdf_converted"
     SLIDES_FILED = "slides_filed"
-    ICLOUD_PDF_STAGED = "icloud_pdf_staged"
     TRANSCRIPT_RECEIVED = "transcript_received"
     TRANSCRIPT_MATCHED = "transcript_matched"
     TRANSCRIPT_VALIDATED = "transcript_validated"

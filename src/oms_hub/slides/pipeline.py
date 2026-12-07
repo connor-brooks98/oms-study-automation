@@ -39,7 +39,7 @@ from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.processes import ProcessHeld, checkpoint
 from oms_hub.progress import SLIDE_PIPELINE_STEPS
 from oms_hub.repositories import CatalogRepository
-from oms_hub.routing import build_slide_destinations, expanded_path
+from oms_hub.routing import build_slide_destination, expanded_path
 
 
 class SlidePipeline:
@@ -101,7 +101,7 @@ class SlidePipeline:
                     self._mark_promoted(revision.lecture_id)
                     claim.assert_owned()
                     return self.repository.complete_promoted_revision(revision.id, item_id)
-            destinations = build_slide_destinations(
+            destination = build_slide_destination(
                 self.settings,
                 LectureKey(
                     lecture.subject,
@@ -109,7 +109,6 @@ class SlidePipeline:
                     lecture.lecture_number,
                     lecture.topic,
                 ),
-                source_suffix=revision.immutable_source_path.suffix,
             )
             self._set_slide_steps(
                 revision.lecture_id,
@@ -143,9 +142,7 @@ class SlidePipeline:
             revision = self.repository.update_revision_paths(
                 revision.id,
                 derived_sha256=derived_sha256,
-                canonical_source_path=destinations.source,
-                canonical_derived_path=destinations.pdf,
-                icloud_path=destinations.icloud_pdf,
+                canonical_derived_path=destination,
             )
             checkpoint()
             with self.writes.claim(revision.lecture_id, "slide-promotion") as claim:
@@ -169,11 +166,7 @@ class SlidePipeline:
                     )
                 revision = self._promote_revision(
                     revision,
-                    [
-                        (revision.immutable_source_path, destinations.source),
-                        (derived, destinations.pdf),
-                        (derived, destinations.icloud_pdf),
-                    ],
+                    [(derived, destination)],
                     claim,
                 )
                 claim.assert_owned()
@@ -377,9 +370,7 @@ class SlidePipeline:
             revision = self.repository.update_revision_paths(
                 revision.id,
                 derived_sha256=derived_sha256,
-                canonical_source_path=pairs[0][1],
-                canonical_derived_path=pairs[1][1],
-                icloud_path=pairs[2][1],
+                canonical_derived_path=pairs[0][1],
             )
         return self.promotion.promote(
             self._persisted_promotion_pairs(revision, derived),
@@ -401,17 +392,9 @@ class SlidePipeline:
         revision: StudyRevision,
         derived: Path,
     ) -> list[tuple[Path, Path]]:
-        if (
-            revision.canonical_source_path is None
-            or revision.canonical_derived_path is None
-            or revision.icloud_path is None
-        ):
-            raise ValueError("promoting slide revision has incomplete canonical paths")
-        return [
-            (revision.immutable_source_path, revision.canonical_source_path),
-            (derived, revision.canonical_derived_path),
-            (derived, revision.icloud_path),
-        ]
+        if revision.canonical_derived_path is None:
+            raise ValueError("promoting slide revision has no OMS-II destination")
+        return [(derived, revision.canonical_derived_path)]
 
     def _set_slide_steps(
         self,
@@ -429,10 +412,9 @@ class SlidePipeline:
 
     def _mark_promoted(self, lecture_id: int) -> None:
         details = {
-            V2StepName.SLIDES_VALIDATED: ("Original PowerPoint preserved and checksum verified"),
+            V2StepName.SLIDES_VALIDATED: "Original upload kept in the Hub and checksum verified",
             V2StepName.PDF_CONVERTED: "Converted PDF validated",
-            V2StepName.SLIDES_FILED: "PowerPoint and PDF filed on the NUC",
-            V2StepName.ICLOUD_PDF_STAGED: "PDF staged in iCloud",
+            V2StepName.SLIDES_FILED: "Cleaned PDF filed in the OMS-II lecture folder",
         }
         for step in SLIDE_PIPELINE_STEPS:
             self.catalog.set_step_status(

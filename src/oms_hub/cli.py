@@ -137,11 +137,6 @@ def validate_config(args: argparse.Namespace) -> int:
     del args
     settings = Settings()
     required_paths = {"study root": expanded_path(settings.study_root)}
-    if settings.icloud_staging_root is None:
-        raise SystemExit("OMS_HUB_ICLOUD_STAGING_ROOT is required")
-    required_paths["iCloud staging root"] = expanded_path(
-        settings.icloud_staging_root
-    )
     missing = [name for name, path in required_paths.items() if not path.exists()]
     if missing:
         raise SystemExit("Missing configured path(s): " + ", ".join(missing))

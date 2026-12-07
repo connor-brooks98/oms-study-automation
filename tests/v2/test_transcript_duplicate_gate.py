@@ -150,9 +150,7 @@ def test_exact_current_slide_queues_repair_when_filed_pdf_checksum_changed(
                 immutable_source_path=str(source_path),
                 derived_sha256=original_pdf_digest,
                 immutable_derived_path=str(immutable_pdf),
-                canonical_source_path=str(source_path),
                 canonical_derived_path=str(filed_pdf),
-                icloud_path=str(tmp_path / "icloud.pdf"),
                 state="current",
                 current=True,
             )

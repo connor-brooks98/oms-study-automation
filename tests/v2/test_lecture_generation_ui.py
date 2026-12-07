@@ -49,7 +49,7 @@ def test_lecture_page_has_material_panels_without_lecture_quiz_workflow(tmp_path
     )
     assert document.css_first('nav[aria-label="Primary navigation"] a[href="/studio"]') is None
     assert document.css_first('nav[aria-label="Primary navigation"] a[href="/uploads"]') is not None
-    assert "0/11 complete" in page.text
+    assert "0/10 complete" in page.text
 
 
 def test_lecture_page_shows_five_pass_ledger_rows_between_expandable_panels(tmp_path):
@@ -219,7 +219,6 @@ def test_lecture_page_does_not_mark_a_changed_pdf_as_ready(tmp_path):
                 immutable_source_path=str(changed_pdf),
                 derived_sha256=hashlib.sha256(b"original pdf").hexdigest(),
                 immutable_derived_path=str(changed_pdf),
-                canonical_source_path=str(changed_pdf),
                 canonical_derived_path=str(changed_pdf),
                 state="current",
                 current=True,

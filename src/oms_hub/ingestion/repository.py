@@ -63,18 +63,7 @@ def _filed_artifact_matches(revision: StudyRevisionModel) -> bool:
         derived = Path(revision.canonical_derived_path)
         if not derived.is_file() or sha256_file(derived) != revision.derived_sha256:
             return False
-        if revision.kind != UploadKind.SLIDES.value:
-            return True
-        if not revision.canonical_source_path or not revision.icloud_path:
-            return False
-        source = Path(revision.canonical_source_path)
-        icloud = Path(revision.icloud_path)
-        return (
-            source.is_file()
-            and sha256_file(source) == revision.source_sha256
-            and icloud.is_file()
-            and sha256_file(icloud) == revision.derived_sha256
-        )
+        return True
     except OSError:
         return False
 
@@ -788,18 +777,14 @@ class IngestionRepository:
         revision_id: int,
         *,
         derived_sha256: str,
-        canonical_source_path: Path,
         canonical_derived_path: Path,
-        icloud_path: Path,
     ) -> StudyRevision:
         with self.database.session() as session:
             revision = session.get(StudyRevisionModel, revision_id)
             if revision is None:
                 raise KeyError(revision_id)
             revision.derived_sha256 = derived_sha256
-            revision.canonical_source_path = str(canonical_source_path)
             revision.canonical_derived_path = str(canonical_derived_path)
-            revision.icloud_path = str(icloud_path)
             session.flush()
             return self._study_revision(revision)
 
@@ -817,9 +802,7 @@ class IngestionRepository:
                 raise KeyError(revision_id)
             revision.derived_sha256 = derived_sha256
             revision.prompt_sha256 = prompt_sha256
-            revision.canonical_source_path = None
             revision.canonical_derived_path = str(canonical_derived_path)
-            revision.icloud_path = None
             session.flush()
             return self._study_revision(revision)
 
@@ -1103,19 +1086,9 @@ class IngestionRepository:
                 if revision.immutable_derived_path
                 else None
             ),
-            canonical_source_path=(
-                Path(revision.canonical_source_path)
-                if revision.canonical_source_path
-                else None
-            ),
             canonical_derived_path=(
                 Path(revision.canonical_derived_path)
                 if revision.canonical_derived_path
-                else None
-            ),
-            icloud_path=(
-                Path(revision.icloud_path)
-                if revision.icloud_path
                 else None
             ),
             prompt_sha256=revision.prompt_sha256,

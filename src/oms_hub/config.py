@@ -43,7 +43,6 @@ class Settings(BaseSettings):
     allow_local_access: bool = True
     # One folder per lecture lives under <Subject>/Exam N (see routing.lecture_folder).
     study_root: Path = Path("~/OMS-II")
-    icloud_staging_root: Path | None = None
     office_timeout_seconds: int = Field(default=180, ge=30, le=600)
     converter_backend: Literal["soffice", "office2pdf"] = "soffice"
     soffice_path: Path | None = None

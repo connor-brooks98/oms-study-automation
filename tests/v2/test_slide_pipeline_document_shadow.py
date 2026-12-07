@@ -26,7 +26,7 @@ from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.worker import IngestionWorker
 from oms_hub.progress import SLIDE_PIPELINE_STEPS
 from oms_hub.repositories import CatalogRepository, LectureInput
-from oms_hub.routing import build_slide_destinations
+from oms_hub.routing import build_slide_destination
 from oms_hub.slides.pipeline import SlidePipeline
 
 
@@ -115,7 +115,6 @@ def _slide_pipeline(
         data_dir=tmp_path,
         database_url=f"sqlite:///{tmp_path / 'hub.db'}",
         study_root=tmp_path / "study",
-        icloud_staging_root=tmp_path / "icloud",
         document_parser_mode="shadow",
     )
     return (
@@ -286,24 +285,18 @@ def test_exhausted_failure_retires_revision_with_corrupt_immutable_pdf(
     assert retired not in pipeline.repository.list_proposed_revisions()
 
 
-@pytest.mark.parametrize(
-    "artifact_name",
-    ("canonical_source_path", "canonical_derived_path", "icloud_path"),
-)
+@pytest.mark.parametrize("hub_copy_damaged", [False, True])
 def test_exact_current_slide_repairs_filed_artifacts_without_state_transition(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    artifact_name: str,
+    hub_copy_damaged: bool,
 ) -> None:
     pipeline, item_id = _slide_pipeline(tmp_path)
     current = pipeline.process(item_id)
     payload = current.immutable_source_path.read_bytes()
-    damaged = getattr(current, artifact_name)
-    assert isinstance(damaged, Path)
-    damaged.write_bytes(b"corrupt filed artifact")
-    if artifact_name == "canonical_source_path":
-        current.immutable_source_path.write_bytes(b"corrupt immutable PowerPoint")
-    elif artifact_name == "canonical_derived_path":
+    assert current.canonical_derived_path is not None
+    current.canonical_derived_path.write_bytes(b"corrupt filed artifact")
+    if hub_copy_damaged:
         assert current.immutable_derived_path is not None
         current.immutable_derived_path.write_bytes(b"corrupt immutable PDF")
 
@@ -338,14 +331,10 @@ def test_exact_current_slide_repairs_filed_artifacts_without_state_transition(
     assert repaired.state == "current"
     assert pipeline.repository.require_item("repair-slide").state is UploadState.COMPLETE
     assert current.immutable_derived_path is not None
-    assert current.canonical_source_path is not None
-    assert current.canonical_derived_path is not None
-    assert current.icloud_path is not None
-    assert current.canonical_source_path.read_bytes() == current.immutable_source_path.read_bytes()
     assert (
         current.canonical_derived_path.read_bytes() == current.immutable_derived_path.read_bytes()
     )
-    assert current.icloud_path.read_bytes() == current.immutable_derived_path.read_bytes()
+    assert current.canonical_derived_path.read_bytes() != b"corrupt filed artifact"
 
 
 def test_shadow_failure_does_not_fail_slide_filing(tmp_path: Path) -> None:
@@ -381,11 +370,7 @@ def test_interrupted_group_promotion_recovers_old_files_before_clean_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pipeline, item_id = _slide_pipeline(tmp_path)
-    destinations = build_slide_destinations(
-        pipeline.settings,
-        LectureKey("Neuro", 1, 1, "Seizures"),
-    )
-    canonical = (destinations.source, destinations.pdf, destinations.icloud_pdf)
+    canonical = (build_slide_destination(pipeline.settings, LectureKey("Neuro", 1, 1, "Seizures")),)
     for destination in canonical:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(b"old")
@@ -413,8 +398,6 @@ def test_interrupted_group_promotion_recovers_old_files_before_clean_retry(
     )
     assert interrupted.state == "promoting"
     assert canonical[0].read_bytes() != b"old"
-    assert canonical[1].read_bytes() == b"old"
-    assert canonical[2].read_bytes() == b"old"
 
     recovery_started = datetime(2026, 8, 8, tzinfo=UTC)
     recovery_attempts = iter(
@@ -464,16 +447,13 @@ def test_interrupted_group_promotion_recovers_old_files_before_clean_retry(
     pipeline.repository.set_manual_assignment("recovery-duplicate", lecture_id)
     Path(pipeline.repository.require_item(item_id).staged_path).unlink()
     pipeline.settings.study_root = tmp_path / "moved-study"
-    pipeline.settings.icloud_staging_root = tmp_path / "moved-icloud"
     monkeypatch.setattr(pipeline.promotion, "promote", original_promote)
     monkeypatch.setattr(pipeline.promotion, "recover", original_recover)
     recovered = pipeline.process("recovery-duplicate")
 
     assert recovered.current is True
     assert recovered.state == "current"
-    assert canonical[0].read_bytes() == recovered.immutable_source_path.read_bytes()
-    assert canonical[1].read_bytes() == recovered.immutable_derived_path.read_bytes()
-    assert canonical[2].read_bytes() == recovered.immutable_derived_path.read_bytes()
+    assert canonical[0].read_bytes() == recovered.immutable_derived_path.read_bytes()
     assert pipeline.repository.require_item(item_id).state is UploadState.COMPLETE
     assert pipeline.repository.require_item("recovery-duplicate").state is UploadState.COMPLETE
     lecture = pipeline.catalog.get_lecture(recovered.lecture_id)
@@ -490,11 +470,7 @@ def test_post_commit_promotion_crash_requeues_finalization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pipeline, item_id = _slide_pipeline(tmp_path)
-    destinations = build_slide_destinations(
-        pipeline.settings,
-        LectureKey("Neuro", 1, 1, "Seizures"),
-    )
-    canonical = (destinations.source, destinations.pdf, destinations.icloud_pdf)
+    canonical = (build_slide_destination(pipeline.settings, LectureKey("Neuro", 1, 1, "Seizures")),)
     for destination in canonical:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(b"old")
@@ -551,11 +527,7 @@ def test_initial_group_promotion_lock_preserves_backup_and_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pipeline, item_id = _slide_pipeline(tmp_path)
-    destinations = build_slide_destinations(
-        pipeline.settings,
-        LectureKey("Neuro", 1, 1, "Seizures"),
-    )
-    canonical = (destinations.source, destinations.pdf, destinations.icloud_pdf)
+    canonical = (build_slide_destination(pipeline.settings, LectureKey("Neuro", 1, 1, "Seizures")),)
     for destination in canonical:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(b"old")
@@ -564,12 +536,12 @@ def test_initial_group_promotion_lock_preserves_backup_and_retries(
     original_replace = promotion_module.os.replace
 
     def locked_copy(source: Path, destination: Path) -> str:
-        if destination == canonical[1]:
+        if destination == canonical[0]:
             raise OSError("destination is locked")
         return original_copy(source, destination)
 
     def locked_restore(source: Path, destination: Path) -> None:
-        if destination == canonical[1]:
+        if destination == canonical[0]:
             raise OSError("rollback destination is locked")
         original_replace(source, destination)
 
@@ -584,7 +556,7 @@ def test_initial_group_promotion_lock_preserves_backup_and_retries(
         tmp_path / "artifacts" / "v2" / "slides",
     )
     assert interrupted.state == "promoting"
-    assert pipeline.promotion.backup_path(canonical[1], interrupted.id).is_file()
+    assert pipeline.promotion.backup_path(canonical[0], interrupted.id).is_file()
 
     monkeypatch.setattr(promotion_module, "verified_atomic_copy", original_copy)
     monkeypatch.setattr(promotion_module.os, "replace", original_replace)
@@ -592,9 +564,7 @@ def test_initial_group_promotion_lock_preserves_backup_and_retries(
 
     assert recovered.current is True
     assert pipeline.repository.require_item(item_id).state is UploadState.COMPLETE
-    assert canonical[0].read_bytes() == recovered.immutable_source_path.read_bytes()
-    assert canonical[1].read_bytes() == recovered.immutable_derived_path.read_bytes()
-    assert canonical[2].read_bytes() == recovered.immutable_derived_path.read_bytes()
+    assert canonical[0].read_bytes() == recovered.immutable_derived_path.read_bytes()
     for destination in canonical:
         assert not pipeline.promotion.backup_path(destination, recovered.id).exists()
 
@@ -640,11 +610,7 @@ def test_corrupt_immutable_artifact_terminates_promotion_recovery(
 ) -> None:
     pipeline, item_id = _slide_pipeline(tmp_path)
     original_promote = pipeline.promotion.promote
-    destinations = build_slide_destinations(
-        pipeline.settings,
-        LectureKey("Neuro", 1, 1, "Seizures"),
-    )
-    canonical = (destinations.source, destinations.pdf, destinations.icloud_pdf)
+    canonical = (build_slide_destination(pipeline.settings, LectureKey("Neuro", 1, 1, "Seizures")),)
     for destination in canonical:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(b"old")

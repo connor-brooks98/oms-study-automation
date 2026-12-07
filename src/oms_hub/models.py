@@ -212,15 +212,12 @@ class StudyRevisionModel(Base):
         Text,
         nullable=True,
     )
-    canonical_source_path: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
+    # Where the cleaned PDF or transcript was copied in the OMS-II folder. The
+    # original upload and the Hub's own cleaned copy stay under the data dir.
     canonical_derived_path: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
     )
-    icloud_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     prompt_sha256: Mapped[str | None] = mapped_column(
         String(64),
         nullable=True,

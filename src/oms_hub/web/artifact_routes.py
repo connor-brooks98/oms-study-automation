@@ -67,7 +67,7 @@ def artifact(
             request=request,
             name="artifact_text.html",
             context={
-                "title": resolved.path.name,
+                "title": resolved.filename,
                 "content": content,
                 "download_url": (
                     f"/artifacts/{revision_id}/cleaned/download"
@@ -78,7 +78,7 @@ def artifact(
             headers=headers,
         )
     headers["Content-Disposition"] = (
-        f'{resolved.disposition}; filename="{resolved.path.name}"'
+        f'{resolved.disposition}; filename="{resolved.filename}"'
     )
     return FileResponse(
         resolved.path,
@@ -93,7 +93,7 @@ def download_lecture_pdf(request: Request, revision_id: int) -> FileResponse:
     return FileResponse(
         resolved.path,
         media_type=resolved.media_type,
-        filename=resolved.path.name,
+        filename=resolved.filename,
         content_disposition_type="attachment",
         headers={"Cache-Control": "private, no-store"},
     )

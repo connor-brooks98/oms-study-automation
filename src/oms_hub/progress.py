@@ -24,7 +24,6 @@ STEP_SECTIONS: dict[V2StepName, ProgressSection] = {
     V2StepName.SLIDES_VALIDATED: ProgressSection.SLIDES,
     V2StepName.PDF_CONVERTED: ProgressSection.SLIDES,
     V2StepName.SLIDES_FILED: ProgressSection.SLIDES,
-    V2StepName.ICLOUD_PDF_STAGED: ProgressSection.SLIDES,
     V2StepName.TRANSCRIPT_RECEIVED: ProgressSection.TRANSCRIPT,
     V2StepName.TRANSCRIPT_MATCHED: ProgressSection.TRANSCRIPT,
     V2StepName.TRANSCRIPT_VALIDATED: ProgressSection.TRANSCRIPT,
@@ -36,7 +35,6 @@ SLIDE_PIPELINE_STEPS = (
     V2StepName.SLIDES_VALIDATED,
     V2StepName.PDF_CONVERTED,
     V2StepName.SLIDES_FILED,
-    V2StepName.ICLOUD_PDF_STAGED,
 )
 
 _SATISFIED = {StepStatus.COMPLETE.value, StepStatus.SKIPPED.value}
