@@ -76,25 +76,32 @@ nothing. The query should print `44`.
    curl -s 127.0.0.1:8765 -d '{"action":"version","version":6}'
    ```
 
-## 5. Confirm the AnKing tag shapes, then build the QID index
+## 5. Build the QID index
 
-The Hub reads a provider and QID from tags such as
-`#AK_Step1_v12::#UWorld::12345` and `#AK_Step1_v12::#COMBANK::…`. These shapes
-come from the spec and have **not yet been checked against the real
-collection** (`tests/fixtures/anking_qid_tags.json` says
-`"confirmed_against_collection": false`). With Anki open, list a few real tags
-(this is read-only):
+The Hub reads a provider and QID from AnKing tags. These were checked against
+the owner's collection on December 7, 2026
+(`tests/fixtures/anking_qid_tags.json`):
+
+- **UWorld:** `#AK_Step1_v12::#UWorld::Step::<QID>` and
+  `#AK_Step1_v12::#UWorld::COMLEX::<QID>`. Step 2 and Step 3 UWorld tags are
+  ignored because some Step 2 QIDs reuse Step 1 numbers. `#UWSA1`–`#UWSA3`
+  are self-assessment tags, not QIDs.
+- **TrueLearn:** AnKing has no Level 1 COMBANK or TrueLearn QID tags. The only
+  ones are Step 2 (`#AK_Step2_v12::#COMBANK::<QID>` and
+  `#AK_Step2_v12::#TrueLearn::COMAT::<subject>::<QID>`), so a missed Level 1
+  TrueLearn question will usually show "No AnKing match".
+
+After a large AnKing update, recheck the shapes with this read-only command:
 
 ```bash
 curl -s 127.0.0.1:8765 -d '{"action":"getTags","version":6}' \
   | tr ',' '\n' | grep -E 'UWorld|COMBANK|TrueLearn' | head -20
 ```
 
-If the tags look different, update the fixture and `parse_anking_qid_tag`
-before continuing. Then build the index (read-only toward Anki):
+Then build the index (read-only toward Anki):
 
 ```bash
-.venv/bin/oms-hub boards anki-export      # prints indexed=<count>
+.venv/bin/oms-hub boards anki-export      # prints indexed=<count>, about 24,700 on Dec 7 2026
 ```
 
 If Anki is closed, the command prints "Anki is not open; the QID index is

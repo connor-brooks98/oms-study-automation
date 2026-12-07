@@ -111,7 +111,7 @@ def test_export_batches_notesinfo_by_500(boards):
     for note in [*uworld, 1001]:
         tags = [f"#AK_Step1_v12::#UWorld::Step::{note:05d}", "#AK_Step1_v12::#B&B::Cardio"]
         if note == 1001:
-            tags = ["#AK_Step1_v12::#COMBANK::1::0042"]
+            tags = ["#AK_Step2_v12::#COMBANK::0042"]
         fake.notes[note] = {
             "noteId": note,
             "tags": tags,

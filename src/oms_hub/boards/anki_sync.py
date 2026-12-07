@@ -28,6 +28,8 @@ ANKING_QUERIES = (
     "tag:#AK_Step1_v12::#COMBANK*",
     "tag:*#TrueLearn*",
 )
+# Step 2 UWorld QIDs reuse some Step 1 numbers, so only Step 1 UWorld tags count.
+UWORLD_DECK_PREFIX = "#ak_step1_v12::"
 OVERDUE_QUERY = "is:due -is:new prop:due<0"
 NOTES_INFO_BATCH = 500
 PREVIEW_CHARS = 120
@@ -71,11 +73,14 @@ class SafeAnkiConnect:
 
 
 def parse_anking_qid_tag(tag: str) -> tuple[Literal["truelearn", "uworld"], str] | None:
-    """``#AK_Step1_v12::#UWorld::…::12345`` → ``("uworld", "12345")``.
+    """``#AK_Step1_v12::#UWorld::COMLEX::106228`` → ``("uworld", "106228")``.
 
     The bank comes from a ``#UWorld``, ``#COMBANK`` or ``#TrueLearn`` segment;
-    the QID is the last segment, kept verbatim (leading zeros too), and must
-    contain a digit so topic tags below the bank are not mistaken for QIDs.
+    the QID is the last segment, kept verbatim (leading zeros too). It must
+    contain a digit and not start with ``#``, so topic and self-assessment tags
+    (``#UWSA1``) are not mistaken for QIDs. UWorld tags count only under
+    ``#AK_Step1_v12``. TrueLearn QIDs (Step 2 COMBANK and COMAT in AnKing) look
+    like one numbering, so they count wherever they are.
     """
     segments = tag.split("::")
     provider: Literal["truelearn", "uworld"] | None = None
@@ -85,8 +90,10 @@ def parse_anking_qid_tag(tag: str) -> tuple[Literal["truelearn", "uworld"], str]
             provider = "uworld"
         elif name in {"combank", "truelearn"}:
             provider = "truelearn"
-    qid = segments[-1].lstrip("#")
+    qid = segments[-1]
     if provider is None or not _QID.match(qid) or not any(ch.isdigit() for ch in qid):
+        return None
+    if provider == "uworld" and not tag.casefold().startswith(UWORLD_DECK_PREFIX):
         return None
     return provider, qid
 
