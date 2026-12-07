@@ -44,7 +44,7 @@ current runtime acceptance work; do not install tools or change host policy now.
 
 ### 2026-09-02 — Board competency tracker (NBOME COMLEX / USMLE)
 
-**Status:** Idea
+**Status:** Idea. The Level 1 Hub MVP 1 (block log, DOSYS 790 compliance, missed-QID → AnKing queue) is built: see the [plan](superpowers/plans/2026-12-06-study-hub-shell-and-level1-mvp1.md) and [rollout guide](operations/level1-hub-rollout.md). Blueprint analytics and the assessment log are MVP 2 ([spec](specs/level1/mvp_2_technical_spec_analytics_feb_2025_blueprint_assessments.md)).
 
 Use the NBOME COMLEX Level 1 blueprint and a separate USMLE Step 1 content framework for a board-prep tracker. The original "NBME Level 1" wording conflated two exams; corrected during 2026-09-11 planning. As practice questions are completed, update performance by competency or topic so strong and weak areas are visible and study time can be directed toward the areas needing the most work.
 

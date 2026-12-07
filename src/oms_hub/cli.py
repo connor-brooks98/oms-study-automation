@@ -1,11 +1,13 @@
 import argparse
 import getpass
+import sys
 from pathlib import Path
 
 import uvicorn
 
 from oms_hub.app import create_app
 from oms_hub.boards.anki_sync import (
+    AnkiUnavailable,
     SafeAnkiConnect,
     export_anking_index,
     pull_approved_queue,
@@ -46,7 +48,11 @@ def boards_anki_export(args: argparse.Namespace) -> int:
     """Monthly: rebuild the QID → AnKing note index from the local Anki collection."""
     del args
     today = utc_now().astimezone(EASTERN).date()
-    count = export_anking_index(_boards_service(Settings()), SafeAnkiConnect(), today)
+    try:
+        count = export_anking_index(_boards_service(Settings()), SafeAnkiConnect(), today)
+    except AnkiUnavailable as error:
+        print(f"Anki is not open; the QID index is unchanged ({error}).", file=sys.stderr)
+        return 1
     print(f"indexed={count}")
     return 0
 

@@ -45,6 +45,16 @@ Installation, the LaunchAgent, acceptance, moving the tunnel from the NUC, and
 rollback are in
 [docs/operations/mac-mini-hub-migration.md](docs/operations/mac-mini-hub-migration.md).
 
+## Level 1 Hub
+
+The Level 1 Hub (sidebar → Level 1 Hub) logs DOSYS 790 question blocks,
+checks each week against its minimums, looks up missed TrueLearn and UWorld
+QIDs in the AnKing deck, and queues a few approved cards (10 a day at most).
+Two LaunchAgents talk to Anki on the mini through AnkiConnect: they only read
+notes and unsuspend approved cards. Installing it, the acceptance checks and
+rollback are in
+[docs/operations/level1-hub-rollout.md](docs/operations/level1-hub-rollout.md).
+
 ## Transcript cost safeguard
 
 Uploading the exact same transcript again finishes without an API request. A

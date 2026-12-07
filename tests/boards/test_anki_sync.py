@@ -260,3 +260,28 @@ def test_boards_launch_agents_run_the_local_commands(label, command):
         assert agent["StartInterval"] == 900
     else:
         assert agent["StartCalendarInterval"] == {"Day": 1, "Hour": 4, "Minute": 0}
+
+
+def test_export_with_anki_closed_says_so_and_keeps_the_index(boards, monkeypatch, capsys):
+    import argparse
+
+    from oms_hub import cli
+
+    boards.service.upsert_anking_index(
+        [
+            AnkingIndexRow(
+                provider="uworld",
+                raw_qid="7",
+                note_id=1,
+                source_tag="#AK_Step1_v12::#UWorld::7",
+                snapshot_date=date(2027, 1, 1),
+            )
+        ]
+    )
+    monkeypatch.setattr(cli, "Settings", lambda: None)
+    monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
+    monkeypatch.setattr(cli, "SafeAnkiConnect", lambda: FakeAnki(closed=True).client())
+
+    assert cli.boards_anki_export(argparse.Namespace()) == 1
+    assert "Anki is not open" in capsys.readouterr().err
+    assert boards.service.anking_index_size() == 1
