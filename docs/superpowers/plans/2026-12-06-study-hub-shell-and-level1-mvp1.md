@@ -112,6 +112,18 @@ Week 1 = Tue 2027-01-05 → Sun 2027-01-10. Weeks 2–15 run Mon→Sun from 2027
 - [ ] **Step 5:** Migration doc: install `uv`, LibreOffice (`brew install --cask libreoffice`), optional `cargo install office2pdf-cli`, `cloudflared`, Anki + AnkiConnect; create venv; copy NUC data with `backup-sqlite.py`; run import dry-run then `--apply`; move the Cloudflare tunnel hostname from the NUC to the mini; re-enter API keys (they live in the Mac Keychain now); acceptance (upload a `.ppt`, `.pptx`, `.docx`, `.pdf`; clean a transcript; open a published quiz); rollback (NUC stays untouched until acceptance passes).
 - [ ] **Step 6: Commit** `feat(runtime): add macOS defaults, LaunchAgent, and NUC data import`.
 
+### Task P1b: Normalize legacy formats to PDF at upload
+
+Inject the `SerialOfficeConverter` into upload staging (`src/oms_hub/ingestion/staging.py`). On admission, `.ppt`, `.pps`, `.ppsx`, `.doc` and `.odt` are converted to PDF; the PDF becomes the staged source, named `<original stem>.pdf`, and the original file name is recorded for display. `.pptx`, `.docx` and `.pdf` keep their current paths. `SUPPORTED_LECTURE_SUFFIXES` adds the five legacy suffixes, with an OLE2 (`D0 CF 11 E0`) header check for `.ppt`, `.pps` and `.doc` and a zip `mimetype` check for `.odt`. Tests: each legacy suffix lands as a staged PDF; a converter failure is `UploadRejected` with the converter's reason; `.key` is rejected. Commit `feat(ingestion): accept legacy Office formats by converting at upload`.
+
+### Task P4: Simplified Settings (owner request, Dec 6)
+
+Settings keeps exactly these: **OpenAI API key** (one slot, stored in the Keychain, plus a model field with a default), **Transcript cleaning prompt** (one textarea stored in the database; replaces the Obsidian file path and fingerprint gate; edits are versioned so a cleaned transcript records which prompt version produced it), **Lecture exam tracker** (import, unchanged).
+
+Removed from Settings and from the code behind them: the ChatGPT subscription connection (Codex), the Gemini, Anthropic and OpenRouter providers, Voyage embeddings, Clinical Notebook and ExtendLM upload slots, Task Assignments (every LLM task routes to OpenAI with the configured model), Prompt Files and Anki AI prompts, and Runtime & Remote Access (the Cloudflare Access JWT check stays, configured through `.env` only).
+
+**Open question for the owner:** removing the ChatGPT subscription and NotebookLM leaves no engine for *generating* new lecture quizzes and outlines from slides. Importing practice questions from documents (quiz extraction + answer generation) already runs through the API and keeps working on the OpenAI key. Should lecture-quiz generation be rebuilt on the OpenAI API, or dropped?
+
 ---
 
 ## Part A — New shell
