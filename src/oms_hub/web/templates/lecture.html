@@ -26,7 +26,13 @@
   <div class="lecture-workbench">
     <div class="file-card-grid material-panel-grid">
       {% with kind='slides', revision=slide_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+      {% if transcript_parts|length > 1 %}
+      {% for part in transcript_parts %}
+      {% with kind='transcripts', revision=part.revision, lecture=part.lecture, part=part %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+      {% endfor %}
+      {% else %}
       {% with kind='transcripts', revision=transcript_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+      {% endif %}
     </div>
   </div>
 
@@ -114,6 +120,33 @@
   </section>
   {% endfor %}
   </div>
+
+  {% if combine_candidate or group_members|length > 1 %}
+  <section class="sh-card lecture-group-card" data-lecture-group>
+    <div>
+      <h2>Multi-hour lecture</h2>
+      {% if group_members|length > 1 %}
+      <p class="field-help">Combined from {% for member in group_members %}Lecture {{ member.lecture_number }}{% if not loop.last %}, {% endif %}{% endfor %}. One set of slides, one transcript per hour, all in one OMS-II folder.</p>
+      {% else %}
+      <p class="field-help">Was Lecture {{ combine_candidate.lecture_number }} the second hour of this lecture, with no slides of its own? Combine them to keep one set of slides and both transcripts together.</p>
+      {% endif %}
+    </div>
+    <div class="material-actions">
+      {% if combine_candidate %}
+      <form method="post" action="/lectures/{{ lecture.id }}/combine-next">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <button class="sh-btn sh-btn--secondary" type="submit">Combine with Lecture {{ combine_candidate.lecture_number }}</button>
+      </form>
+      {% endif %}
+      {% if group_members|length > 1 %}
+      <form method="post" action="/lectures/{{ lecture.id }}/separate-last">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <button class="sh-btn sh-btn--secondary" type="submit">Separate Lecture {{ group_members[-1].lecture_number }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
 
   <details class="metadata-panel sh-card">
     <summary><span class="sh-disclose" aria-hidden="true">▸</span> Edit lecture details</summary>

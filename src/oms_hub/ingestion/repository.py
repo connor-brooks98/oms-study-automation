@@ -27,6 +27,7 @@ from oms_hub.ingestion.domain import (
 from oms_hub.models import (
     Base,
     IngestionJobModel,
+    LectureModel,
     StudyRevisionModel,
     StudyUsageModel,
     UploadBatchModel,
@@ -66,6 +67,16 @@ def _filed_artifact_matches(revision: StudyRevisionModel) -> bool:
         return True
     except OSError:
         return False
+
+
+def _material_lecture_id(session: Session, kind: str, lecture_id: int | None) -> int | None:
+    """Slides for a later hour of a combined lecture belong to its first hour."""
+    if lecture_id is None or kind != UploadKind.SLIDES.value:
+        return lecture_id
+    lecture = session.get(LectureModel, lecture_id)
+    if lecture is None or lecture.combined_into_id is None:
+        return lecture_id
+    return lecture.combined_into_id
 
 
 def _immutable_derived_matches(revision: StudyRevisionModel) -> bool:
@@ -154,7 +165,7 @@ class IngestionRepository:
                 )
                 session.add(item)
                 if lecture_id is not None:
-                    item.lecture_id = lecture_id
+                    item.lecture_id = _material_lecture_id(session, kind.value, lecture_id)
                     item.confidence = 1.0
                     item.evidence_json = json.dumps(
                         ["Assigned during upload finalization"]
@@ -164,7 +175,7 @@ class IngestionRepository:
                     self._enqueue_unless_current_duplicate(session, item)
                     continue
                 decision = decisions[staged.item_id]
-                item.lecture_id = decision.lecture_id
+                item.lecture_id = _material_lecture_id(session, kind.value, decision.lecture_id)
                 item.confidence = decision.confidence
                 item.evidence_json = json.dumps(list(decision.evidence))
                 item.state = (
@@ -225,7 +236,7 @@ class IngestionRepository:
                 raise ValueError("upload is no longer awaiting assignment")
             if item.manual_assignment:
                 return
-            item.lecture_id = decision.lecture_id
+            item.lecture_id = _material_lecture_id(session, item.kind, decision.lecture_id)
             item.confidence = decision.confidence
             item.evidence_json = json.dumps(list(decision.evidence))
             item.state = (
@@ -251,7 +262,7 @@ class IngestionRepository:
                 UploadState.QUARANTINED.value,
             }:
                 raise ValueError("upload is no longer awaiting assignment")
-            item.lecture_id = lecture_id
+            item.lecture_id = _material_lecture_id(session, item.kind, lecture_id)
             item.confidence = 1.0
             item.evidence_json = json.dumps(["Assigned manually in Quarantine"])
             item.manual_assignment = True

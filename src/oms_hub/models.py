@@ -56,6 +56,11 @@ class LectureModel(Base):
         nullable=True,
     )
     campus: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # A later hour of a multi-hour lecture points at the first hour, which owns
+    # the slides and the exam tracker; each hour keeps its own transcript.
+    combined_into_id: Mapped[int | None] = mapped_column(
+        ForeignKey("lectures.id"), nullable=True
+    )
     created_at: Mapped[str] = mapped_column(String(40), default=utc_now)
     updated_at: Mapped[str] = mapped_column(
         String(40),

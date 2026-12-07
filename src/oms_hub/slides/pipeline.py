@@ -109,6 +109,7 @@ class SlidePipeline:
                     lecture.lecture_number,
                     lecture.topic,
                 ),
+                self.catalog.group_keys(lecture.id),
             )
             self._set_slide_steps(
                 revision.lecture_id,

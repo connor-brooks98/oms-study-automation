@@ -150,6 +150,7 @@ class TranscriptPipeline:
                     lecture.lecture_number,
                     lecture.topic,
                 ),
+                self.catalog.group_keys(lecture.id),
             )
             revision = self.repository.update_transcript_revision(
                 revision.id,
@@ -233,7 +234,7 @@ class TranscriptPipeline:
                         revision.lecture_id,
                         V2StepName.TRANSCRIPT_FILED,
                         StepStatus.COMPLETE,
-                        "Cleaned transcript filed on the NUC",
+                        "Cleaned transcript filed in the OMS-II lecture folder",
                     )
                     claim.assert_owned()
                     return self.repository.finish_revision(
