@@ -160,7 +160,7 @@ def _reading_font() -> str:
     from reportlab.pdfbase import pdfmetrics  # type: ignore[import-untyped]
     from reportlab.pdfbase.ttfonts import TTFont  # type: ignore[import-untyped]
 
-    font = Path(__file__).parents[1] / "study_generation/assets/quiz_fonts/DejaVuSans.ttf"
+    font = Path(__file__).parent / "fonts" / "DejaVuSans.ttf"
     name = "OMSLectureReading"
     pdfmetrics.registerFont(TTFont(name, str(font)))
     return name

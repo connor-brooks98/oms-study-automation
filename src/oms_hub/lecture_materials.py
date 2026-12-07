@@ -1,6 +1,5 @@
 """Detach lecture materials without deleting their files or study history."""
 
-import json
 import logging
 
 from sqlalchemy import select, text
@@ -15,17 +14,34 @@ from oms_hub.files.atomic import sha256_file
 from oms_hub.ingestion.domain import StagedUpload, StudyRevision, UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.models import (
-    GenerationJobModel,
     IngestionJobModel,
     LectureStepModel,
     ProcessControlModel,
-    StudioRunArtifactModel,
-    StudioRunModel,
     StudyRevisionModel,
     UploadItemModel,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def revision_readiness_problem(revision: StudyRevision | None) -> str | None:
+    """Why a lecture's filed material cannot be used yet, or None when it can."""
+    if revision is None:
+        return "is not uploaded"
+    if not revision.current:
+        return "is not current"
+    if revision.canonical_derived_path is None:
+        return "has no filed artifact"
+    if revision.derived_sha256 is None:
+        return "has no recorded checksum"
+    try:
+        if not revision.canonical_derived_path.is_file():
+            return "file is missing"
+        if sha256_file(revision.canonical_derived_path) != revision.derived_sha256:
+            return "file checksum does not match"
+    except OSError:
+        return "file is not readable"
+    return None
 
 
 class MaterialConflict(ValueError):
@@ -215,49 +231,3 @@ class LectureMaterials:
         )
         if any(not cls._stopped(session, "ingestion", job) for job in jobs):
             raise MaterialConflict("Pause the active upload process and wait for it to stop first.")
-        jobs = session.scalars(
-            select(GenerationJobModel.id).where(
-                GenerationJobModel.lecture_id == lecture_id,
-                GenerationJobModel.state.in_(("queued", "running", "retrying")),
-            )
-        )
-        if any(not cls._stopped(session, "generation", job) for job in jobs):
-            raise MaterialConflict("Pause or finish lecture generation before changing materials.")
-        runs = session.execute(
-            select(
-                StudioRunModel.id,
-                StudioRunModel.state,
-                StudioRunArtifactModel.payload_json,
-            )
-            .join(StudioRunArtifactModel, StudioRunModel.id == StudioRunArtifactModel.run_id)
-            .where(
-                StudioRunArtifactModel.artifact_key == "gpt:manifest",
-                StudioRunModel.state.in_(
-                    ("queued", "running", "retrying", "interrupted", "paused")
-                ),
-            )
-        )
-        for run_id, state, payload in runs:
-            try:
-                bound_lecture = json.loads(payload)["lecture_id"]
-                control = session.scalar(
-                    select(StudioRunArtifactModel.payload_json).where(
-                        StudioRunArtifactModel.run_id == run_id,
-                        StudioRunArtifactModel.artifact_key == "gpt:control",
-                    )
-                )
-                stopping = bool(control and json.loads(control).get("worker_stopping"))
-            except (ValueError, KeyError, TypeError) as error:
-                raise MaterialConflict(
-                    "Finish the quiz with an unreadable source record first."
-                ) from error
-            if bound_lecture == lecture_id and (
-                stopping
-                or (
-                    state in {"queued", "running", "retrying"}
-                    and not cls._stopped(session, "studio", run_id)
-                )
-            ):
-                raise MaterialConflict(
-                    "Pause or finish lecture quiz generation before changing materials."
-                )

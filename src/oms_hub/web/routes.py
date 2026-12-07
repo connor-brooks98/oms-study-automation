@@ -15,15 +15,11 @@ from oms_hub.domain import (
 )
 from oms_hub.ingestion.domain import UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
-from oms_hub.lecture_materials import LectureMaterials
+from oms_hub.lecture_materials import LectureMaterials, revision_readiness_problem
 from oms_hub.models import LectureModel, LecturePassModel
 from oms_hub.naming import display_title
 from oms_hub.progress import overall_status
 from oms_hub.repositories import CatalogRepository, LectureInput
-from oms_hub.study_generation.domain import GenerationKind
-from oms_hub.study_generation.practice_domain import QuizContentKind
-from oms_hub.study_generation.repository import GenerationRepository
-from oms_hub.study_generation.service import revision_readiness_problem
 from oms_hub.web.csrf import require_form_csrf
 from oms_hub.web.lecture_labels import lecture_label
 from oms_hub.web.schemas import ExamDateUpdate, LectureApi, LecturePassUpdate, StepApi
@@ -225,9 +221,6 @@ def lecture_detail(request: Request, lecture_id: int) -> HTMLResponse:
     slide_revision = revisions.get(UploadKind.SLIDES)
     transcript_revision = revisions.get(UploadKind.TRANSCRIPTS)
     materials = LectureMaterials(request.app.state.database, request.app.state.settings)
-    generation = GenerationRepository(request.app.state.database)
-    outline = generation.current_outline(lecture_id)
-    quiz = generation.current_quiz(lecture_id)
     subject_lectures = sorted(
         (item for item in repository.list_lectures() if item.subject == lecture.subject),
         key=lambda item: (item.exam_number, item.lecture_number, item.id),
@@ -266,20 +259,6 @@ def lecture_detail(request: Request, lecture_id: int) -> HTMLResponse:
                 transcript_revision
             ),
             "course_hue": _course_hue(lecture.subject),
-            "outline_output": outline,
-            "quiz_output": quiz,
-            "use_gpt": request.app.state.settings.study_backend == "codex_subscription",
-            "gpt_quizzes": tuple(q for q in generation.published_quizzes(
-                frozenset({QuizContentKind.LECTURE_QUIZ}))
-                                 if q.lecture_id == lecture_id and q.studio_run_id is not None),
-            "outline_job": generation.current_job(
-                lecture_id,
-                GenerationKind.OUTLINE,
-            ),
-            "quiz_job": generation.current_job(
-                lecture_id,
-                GenerationKind.QUIZ,
-            ),
             "previous_lecture": subject_lectures[position - 1] if position else None,
             "next_lecture": (
                 subject_lectures[position + 1]

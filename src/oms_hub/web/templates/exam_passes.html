@@ -14,7 +14,7 @@
       <h1 class="sh-title">Exam {{ exam_number }} passes</h1>
       <p class="sh-subtitle">{{ subject }} · {{ lectures|length }} lecture{{ '' if lectures|length == 1 else 's' }}</p>
     </div>
-    <div class="heading-actions"><span class="sh-pill sh-pill--info">Study target · 7 passes</span><a class="sh-btn sh-btn--secondary" href="/studio?subject={{ subject|urlencode }}&amp;exam={{ exam_number }}&amp;workflow=import">Open question builder</a></div>
+    <div class="heading-actions"><span class="sh-pill sh-pill--info">Study target · 7 passes</span></div>
   </header>
 
   <section class="exam-countdown sh-card" data-exam-countdown aria-labelledby="countdown-heading">

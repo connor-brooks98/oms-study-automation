@@ -1,6 +1,10 @@
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from oms_hub.db import Database
 
 MAX_PROMPT_BYTES = 64 * 1024
 STARTER_PROMPT = """# Transcript Cleaning
@@ -77,3 +81,12 @@ class PromptLoader:
                 "Transcript cleaning prompt has not been approved in its current form"
             )
         return prompt
+
+
+def saved_transcript_prompt_path(database: "Database") -> str | None:
+    """The transcript prompt path chosen in the retired prompt-file settings, if any."""
+    from oms_hub.models import StudyPromptSettingModel
+
+    with database.session() as session:
+        model = session.get(StudyPromptSettingModel, "transcript")
+        return model.path if model is not None and model.path else None

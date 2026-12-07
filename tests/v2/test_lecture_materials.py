@@ -368,41 +368,6 @@ def test_pdf_download_retains_artifact_verification(tmp_path):
     assert client.get(f"/artifacts/{revision}/pdf/download").status_code == 409
 
 
-def test_active_gpt_lecture_manifest_blocks_detachment(tmp_path):
-    app, service, lecture, revision = prepared(tmp_path)
-    from oms_hub.models import StudioRunArtifactModel, StudioRunModel
-
-    with app.state.database.session() as session:
-        session.add(
-            StudioRunModel(
-                id="active-quiz",
-                subject="Cardio",
-                subject_key="cardio",
-                exam_number=1,
-                destination_subject="Cardio",
-                destination_subject_key="cardio",
-                destination_exam_number=1,
-                label="active",
-                label_key="active",
-                prompt="",
-                state="running",
-                backend="codex_subscription",
-            )
-        )
-        session.flush()
-        session.add(
-            StudioRunArtifactModel(
-                run_id="active-quiz",
-                artifact_key="gpt:manifest",
-                signature_sha256="a" * 64,
-                payload_json='{"lecture_id":' + str(lecture) + "}",
-            )
-        )
-    with pytest.raises(MaterialConflict, match="quiz generation"):
-        service.remove(lecture, revision)
-    assert service.repository.get_study_revision(revision).current
-
-
 def test_only_acknowledged_upload_hold_allows_removal(tmp_path):
     app, service, lecture, revision = prepared(tmp_path)
     from oms_hub.models import ProcessControlModel, UploadItemModel
@@ -422,53 +387,6 @@ def test_only_acknowledged_upload_hold_allows_removal(tmp_path):
         service.remove(lecture, revision)
     with app.state.database.session() as session:
         session.get(ProcessControlModel, ("ingestion", job_id)).acknowledged_at = "2026-09-15"
-    assert service.remove(lecture, revision).state == "removed"
-
-
-def test_interrupted_gpt_worker_must_finish_stopping_before_removal(tmp_path):
-    app, service, lecture, revision = prepared(tmp_path)
-    from oms_hub.models import StudioRunArtifactModel, StudioRunModel
-
-    with app.state.database.session() as session:
-        session.add(
-            StudioRunModel(
-                id="stopping-quiz",
-                subject="Cardio",
-                subject_key="cardio",
-                exam_number=1,
-                destination_subject="Cardio",
-                destination_subject_key="cardio",
-                destination_exam_number=1,
-                label="stopping",
-                label_key="stopping",
-                prompt="",
-                state="interrupted",
-                backend="codex_subscription",
-            )
-        )
-        session.flush()
-        for key, payload in (
-            ("gpt:manifest", '{"lecture_id":' + str(lecture) + "}"),
-            ("gpt:control", '{"worker_stopping":true}'),
-        ):
-            session.add(
-                StudioRunArtifactModel(
-                    run_id="stopping-quiz",
-                    artifact_key=key,
-                    signature_sha256="a" * 64,
-                    payload_json=payload,
-                )
-            )
-    with pytest.raises(MaterialConflict, match="quiz generation"):
-        service.remove(lecture, revision)
-    with app.state.database.session() as session:
-        control = session.scalar(
-            select(StudioRunArtifactModel).where(
-                StudioRunArtifactModel.run_id == "stopping-quiz",
-                StudioRunArtifactModel.artifact_key == "gpt:control",
-            )
-        )
-        control.payload_json = '{"worker_stopping":false}'
     assert service.remove(lecture, revision).state == "removed"
 
 

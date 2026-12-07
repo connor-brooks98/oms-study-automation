@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from oms_hub.app import create_app
 from oms_hub.config import Settings
+from oms_hub.document_processing.lecture_intake import SLIDE_UPLOAD_SUFFIXES
 from oms_hub.ingestion.domain import StagedUpload, UploadKind
 from oms_hub.models import StudyRevisionModel
 from oms_hub.repositories import LectureInput
@@ -47,7 +48,7 @@ def test_lecture_page_has_material_panels_without_lecture_quiz_workflow(tmp_path
         page.text.index("material-panel-grid") < page.text.index("data-pass-tracker")
         < page.text.index("data-processing-checklist") < page.text.index("metadata-panel")
     )
-    assert document.css_first('nav[aria-label="Primary navigation"] a[href="/studio"]') is not None
+    assert document.css_first('nav[aria-label="Primary navigation"] a[href="/studio"]') is None
     assert document.css_first('nav[aria-label="Primary navigation"] a[href="/uploads"]') is not None
     assert "0/11 complete" in page.text
 
@@ -527,8 +528,9 @@ def test_unified_intake_and_legacy_links_offer_both_roles(tmp_path):
         assert response.status_code == 200
         document = HTMLParser(response.text)
         assert document.css_first("h1").text() == "Upload lecture materials"
-        assert document.css_first("input[type=file]").attributes["accept"] == (
-            ".pptx,.pdf,.docx,.txt,.md,.rtf")
+        assert document.css_first("input[type=file]").attributes["accept"] == ",".join(
+            SLIDE_UPLOAD_SUFFIXES
+        )
         assert document.css_first("[data-duplicate-dialog]") is not None
         assert document.css_first("[data-lecture-picker]") is not None
     assert client.get("/uploads?lecture_id=999999").status_code == 404

@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Protocol, cast
 from uuid import UUID, uuid4
 
+from oms_hub.runtime import EXPECTED_WORKERS
+
 CONTROLLED_RESTART_EXIT_CODE = 75
 _REQUEST_SCHEMA_VERSION = 1
 _REQUEST_FIELDS = {
@@ -27,7 +29,6 @@ _REQUEST_FIELDS = {
     "expires_at",
 }
 _FIRE_FIELDS = {"schema_version", "nonce", "armed_sha256"}
-_EXPECTED_WORKERS = {"generation_worker", "ingestion_worker", "studio_worker"}
 _FULL_SHA_LENGTH = 40
 _MAX_REQUEST_LIFETIME = timedelta(minutes=5)
 _MAX_JSON_BYTES = 64 * 1024
@@ -328,7 +329,7 @@ class ControlledRestartController:
         if health.get("status") != "ok" or health.get("database_reachable") is not True:
             return False
         workers = health.get("workers")
-        if not isinstance(workers, Mapping) or set(workers) != _EXPECTED_WORKERS:
+        if not isinstance(workers, Mapping) or set(workers) != EXPECTED_WORKERS:
             raise ControlledRestartError("health worker configuration drift")
         for worker in workers.values():
             if not isinstance(worker, Mapping):

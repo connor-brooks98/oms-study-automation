@@ -94,7 +94,7 @@
       {% set step_tone = "sh-pill--ok" if step.status in ("complete", "completed", "ready", "configured", "connected", "skipped") else "sh-pill--info" if step.status in ("processing", "queued", "running", "pending", "in_progress") else "sh-pill--warn" if step.status in ("needs_review", "review") else "sh-pill--err" if step.status in ("failed", "quarantined") else "" %}
       <li class="sh-step {% if step.status == 'complete' %}sh-step--ok{% endif %}">
         <span class="status-dot sh-dot {{ step_tone.replace('pill', 'dot') }} status-{{ step.status }}" aria-hidden="true"></span>
-        <span>{% if step.name == "quiz_published" %}Lecture Quiz Generation{% elif step.name == "icloud_pdf_staged" %}iCloud PDF Staged{% elif step.name == "pdf_converted" %}PDF Converted{% else %}{{ step.name.replace('_', ' ').title() }}{% endif %}</span>
+        <span>{% if step.name == "icloud_pdf_staged" %}iCloud PDF Staged{% elif step.name == "pdf_converted" %}PDF Converted{% else %}{{ step.name.replace('_', ' ').title() }}{% endif %}</span>
         <span class="status-pill sh-pill {{ step_tone }} status-{{ step.status }}">{{ step.status.replace('_', ' ').title() }}</span>
       </li>
       {% endfor %}
@@ -115,28 +115,6 @@
   {% endfor %}
   </div>
 
-  {% if outline_output %}
-  <div class="file-card-grid lecture-secondary-materials">
-    <section class="file-card sh-card ready lecture-outline-panel">
-      <div class="file-card-title">
-        <h2>Lecture Outline (PDF)</h2>
-      </div>
-      <p class="file-caption" data-generation-message aria-live="polite">
-        {% if outline_output %}Lecture outline PDF is ready.
-        {% elif outline_job %}{{ outline_job.stage.value.replace('_', ' ').title() }}
-        {% else %}Generated from this lecture's PDF and cleaned transcript only.{% endif %}
-      </p>
-      <div class="file-actions lecture-card-actions{% if not outline_output %} lecture-card-actions--single{% endif %}">
-        {% if outline_output %}
-        <a class="button primary sh-btn sh-btn--primary" data-generation-link href="/artifacts/outlines/{{ outline_output.id }}">Open Lecture Outline</a>
-        <a class="button secondary sh-btn sh-btn--secondary" data-generation-download href="/artifacts/outlines/{{ outline_output.id }}/download">Download Lecture Outline</a>
-        {% endif %}
-      </div>
-
-    </section>
-  </div>
-  {% endif %}
-
   <details class="metadata-panel sh-card">
     <summary><span class="sh-disclose" aria-hidden="true">▸</span> Edit lecture details</summary>
     <form method="post" action="/lectures/{{ lecture.id }}/metadata">
@@ -154,6 +132,5 @@
 {% block scripts %}
 <link rel="stylesheet" href="/static/lecture_materials.css?v=20261116.1">
 <script src="/static/lecture_materials.js?v=20261116.1" defer></script>
-<script src="/static/study_generation.js?v=20260915.1" defer></script>
 <script src="/static/lecture.js?v={{ shell_asset_version }}" defer></script>
 {% endblock %}

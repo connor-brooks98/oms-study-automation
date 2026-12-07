@@ -62,7 +62,7 @@ def _health() -> dict[str, object]:
                 "start_count": 1,
                 "active_work_age_seconds": None,
             }
-            for name in ("generation_worker", "ingestion_worker", "studio_worker")
+            for name in ("ingestion_worker",)
         },
     }
 

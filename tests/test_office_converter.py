@@ -497,7 +497,6 @@ def test_production_converters_log_admission_transitions_to_durable_log(tmp_path
     )
     app = create_app(settings)
     slide_converter = app.state.slide_pipeline.converter
-    studio_converter = app.state.studio_worker.converter
 
     slide_converter._report_admission("waiting")
     slide_converter._report_admission("admitted")
@@ -508,7 +507,6 @@ def test_production_converters_log_admission_transitions_to_durable_log(tmp_path
 
     log_text = app.state.application_log_path.read_text(encoding="utf-8")
     assert slide_converter.admission_reporter is not None
-    assert studio_converter.admission_reporter is not None
     assert "office conversion admission surface=slides state=waiting" in log_text
     assert "office conversion admission surface=slides state=admitted" in log_text
     assert "office conversion admission surface=slides state=timeout" in log_text

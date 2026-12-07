@@ -74,4 +74,4 @@ def test_exam_passes_explains_configured_count_and_keeps_dynamic_rows(tmp_path):
 
     assert "completed / configured passes" in page.text
     assert "seven-pass target" in page.text
-    assert "/studio?subject=Heme/Lymph&amp;exam=3&amp;workflow=import" in page.text
+    assert "/studio" not in page.text
