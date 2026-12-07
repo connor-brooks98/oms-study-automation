@@ -5,7 +5,6 @@ import httpx
 import pytest
 import respx
 
-from oms_hub.anki.card_centric import s2_generation_parameters
 from oms_hub.llm.anthropic import (
     AnthropicProvider,
     anthropic_output_schema,
@@ -19,8 +18,8 @@ from oms_hub.llm.domain import (
     ThinkingCapability,
     ThinkingMode,
 )
-from oms_hub.study_generation.practice_contracts import ExtractionPayload
 from oms_hub.transcripts.prompt import ApprovedPrompt
+from tests.llm.schema_fixture import structured_output_schema
 
 
 @respx.mock
@@ -123,7 +122,7 @@ def test_anthropic_sends_expanded_extraction_schema_without_mutating_source() ->
             },
         )
     )
-    schema = ExtractionPayload.model_json_schema()
+    schema = structured_output_schema()
     original = copy.deepcopy(schema)
 
     AnthropicProvider().generate_text(
@@ -188,13 +187,7 @@ def test_anthropic_direct_adaptive_models_omit_temperature(model: str) -> None:
 
     payload = json.loads(route.calls.last.request.content)
     assert "temperature" not in payload
-    audit = s2_generation_parameters(ProviderName.ANTHROPIC, model)
     assert resolve_anthropic_model_capabilities(model).temperature is False
-    assert audit["temperature"] == {
-        "requested": 0,
-        "transmission": "not_transmitted",
-        "provider_default": "unknown_provider_default",
-    }
     assert payload["max_tokens"] == 7000
     assert payload["thinking"] == {"type": "disabled"}
     assert payload["messages"][0]["content"][0]["cache_control"] == {
@@ -228,9 +221,6 @@ def test_anthropic_compatible_model_keeps_temperature_and_minimal_connection_tes
     payload = json.loads(route.calls.last.request.content)
     assert payload["temperature"] == 0
     assert resolve_anthropic_model_capabilities("claude-3-7-sonnet-latest").temperature
-    assert s2_generation_parameters(
-        ProviderName.ANTHROPIC, "claude-3-7-sonnet-latest"
-    )["temperature"] == {"value": 0, "transmission": "transmitted"}
 
     provider.test_connection("secret", "claude-sonnet-5")
     connection_payload = json.loads(route.calls.last.request.content)

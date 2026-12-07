@@ -5,7 +5,6 @@ from collections.abc import Iterator
 import httpx
 import pytest
 import respx
-from pydantic import ValidationError
 
 from oms_hub.llm.domain import (
     DiagnosticSource,
@@ -15,11 +14,8 @@ from oms_hub.llm.domain import (
     ThinkingMode,
 )
 from oms_hub.llm.gemini import GeminiProvider
-from oms_hub.study_generation.practice_contracts import (
-    ExtractedQuestion,
-    ExtractionPayload,
-)
 from oms_hub.transcripts.prompt import ApprovedPrompt
+from tests.llm.schema_fixture import structured_output_schema
 
 
 def _schema_nodes(schema: dict[str, object]) -> Iterator[dict[str, object]]:
@@ -206,7 +202,7 @@ def test_gemini_omits_extraction_array_limits_without_mutating_source() -> None:
             },
         )
     )
-    schema = ExtractionPayload.model_json_schema()
+    schema = structured_output_schema()
     original = copy.deepcopy(schema)
 
     GeminiProvider().generate_text(
@@ -232,20 +228,6 @@ def test_gemini_omits_extraction_array_limits_without_mutating_source() -> None:
         "maximum"
     ] == 1.0
     assert schema == original
-
-
-def test_extraction_contract_still_rejects_more_than_eight_choices() -> None:
-    with pytest.raises(ValidationError, match="at most 8 items"):
-        ExtractedQuestion.model_validate(
-            {
-                "stem": "Which option is correct?",
-                "choices": [f"Choice {index}" for index in range(9)],
-                "source_segments": [
-                    {"source_id": "source-1", "segment_key": "question-1"}
-                ],
-                "confidence": 0.9,
-            }
-        )
 
 
 @respx.mock

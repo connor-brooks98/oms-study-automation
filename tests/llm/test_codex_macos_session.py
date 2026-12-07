@@ -84,7 +84,7 @@ def test_mac_production_gate_staging_profile_catalog_and_completed_output(mac_cl
 
     from PIL import Image
 
-    from oms_hub.study_generation.quiz_images import sanitize_quiz_image
+    from oms_hub.files.images import sanitize_image
 
     client, wires = mac_client
     status = client.status()
@@ -92,7 +92,7 @@ def test_mac_production_gate_staging_profile_catalog_and_completed_output(mac_cl
     assert status.model_ids == status.image_model_ids == ("gpt-5.5",)
     output = BytesIO()
     Image.new("RGB", (32, 32), "red").save(output, format="PNG")
-    image = sanitize_quiz_image(output.getvalue())
+    image = sanitize_image(output.getvalue())
     path = client.work_root / "synthetic.png"
     path.write_bytes(image.payload)
     lifecycle = []

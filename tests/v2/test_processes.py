@@ -6,16 +6,12 @@ from datetime import UTC, datetime
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
 
 from oms_hub.db import Database
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.models import (
-    BankImportModel,
     IngestionJobModel,
     ProcessControlModel,
-    StudioRunArtifactModel,
-    StudioRunModel,
     UploadBatchModel,
     UploadItemModel,
 )
@@ -53,37 +49,6 @@ def upload(db, state="queued"):
         session.add(row)
         session.flush()
         return str(row.id)
-
-
-def studio(db, state="queued", gpt=False):
-    with db.session() as session:
-        session.add(
-            StudioRunModel(
-                id="run",
-                subject="Cardio",
-                subject_key="cardio",
-                exam_number=1,
-                destination_subject="Cardio",
-                destination_subject_key="cardio",
-                destination_exam_number=1,
-                label="Quiz",
-                label_key="quiz",
-                prompt="retained",
-                workflow_kind="lecture_generation" if gpt else "direct_import",
-                backend="codex_subscription" if gpt else "notebooklm",
-                state=state,
-            )
-        )
-        session.flush()
-        if gpt:
-            session.add(
-                StudioRunArtifactModel(
-                    run_id="run",
-                    artifact_key="gpt:settings",
-                    signature_sha256="a" * 64,
-                    payload_json=json.dumps({"owner_id": "owner"}),
-                )
-            )
 
 
 def test_queued_pause_restart_and_remove_retain_upload(database):
@@ -140,20 +105,8 @@ def test_completion_wins_if_operation_finishes_before_pause(database):
     assert not item["actions"]["restart"]["enabled"]
 
 
-def test_owner_csrf_and_hidden_bank_receipts(database):
+def test_owner_csrf_and_unknown_family(database):
     job_id = upload(database)
-    with database.session() as session:
-        session.add(
-            BankImportModel(
-                id="bank",
-                learner_id="other",
-                source="vendor",
-                product="qbank",
-                export_id="export",
-                digest="d" * 64,
-                provenance_json="{}",
-            )
-        )
     app = FastAPI()
     app.state.process_service = ProcessService(database)
     app.state.csrf = CsrfProtector(b"a" * 32)
@@ -179,16 +132,6 @@ def test_owner_csrf_and_hidden_bank_receipts(database):
             ).status_code
             == 404
         )
-
-
-def test_migration42_adds_only_control_table_and_revalidates(database):
-    with database.engine.begin() as connection:
-        connection.execute(text("DROP TABLE process_controls"))
-        connection.execute(text("UPDATE schema_version SET version=41"))
-    database.migrate()
-    with database.session() as session:
-        assert session.scalars(select(ProcessControlModel)).all() == []
-    database.migrate()
 
 
 def test_ingestion_worker_acknowledges_at_boundary_without_failure(database):
@@ -245,5 +188,3 @@ def test_pause_before_optional_filing_hook_never_queues_followup(database):
     assert worker.run_once()
     assert not followups
     assert service.list("owner")["items"][0]["control_state"] == "paused"
-
-

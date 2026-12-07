@@ -3,8 +3,7 @@ from fastapi.testclient import TestClient
 from oms_hub.app import create_app
 from oms_hub.config import Settings
 from oms_hub.db import Database
-from oms_hub.study_generation.domain import PromptKind
-from oms_hub.study_generation.repository import GenerationRepository
+from oms_hub.models import StudyPromptSettingModel
 
 
 def prepared_client(tmp_path):
@@ -24,10 +23,8 @@ def test_saved_transcript_prompt_path_overrides_configured_fallback(tmp_path):
     database.migrate()
     saved = tmp_path / "Moved Transcript Prompt.md"
     fallback = tmp_path / "Old Transcript Prompt.md"
-    GenerationRepository(database).set_prompt_path(
-        PromptKind.TRANSCRIPT,
-        str(saved),
-    )
+    with database.session() as session:
+        session.add(StudyPromptSettingModel(kind="transcript", path=str(saved)))
 
     app = create_app(
         Settings(

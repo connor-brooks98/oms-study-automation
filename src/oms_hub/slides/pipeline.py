@@ -372,10 +372,7 @@ class SlidePipeline:
         derived: Path,
         claim: ArtifactWriteClaim,
     ) -> StudyRevision:
-        if (
-            revision.provenance_kind == "imported_derived"
-            or self.repository.has_imported_derived_audit(revision.id)
-        ):
+        if revision.provenance_kind == "imported_derived":
             return self._repair_imported_derived_revision(revision, claim)
         self._preserve_source(
             staged,
@@ -410,12 +407,12 @@ class SlidePipeline:
         if (
             revision.import_id is None
             or revision.immutable_derived_path is None
-            or not self.repository.imported_derived_audit_matches(
+            or not self.repository.imported_derived_archive_matches(
                 revision,
                 allow_repair_destinations=True,
             )
         ):
-            raise PromotionSourceError("imported-derived slide audit is incomplete")
+            raise PromotionSourceError("imported-derived slide archive is incomplete")
         if revision.derived_sha256 is None:
             raise PromotionSourceError("imported-derived slide audit is invalid")
         archived = revision.immutable_derived_path

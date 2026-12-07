@@ -1,15 +1,11 @@
-import sys
-from io import BytesIO
 from pathlib import Path
 
-from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches
 
-from oms_hub.document_processing import presentation_render
 from oms_hub.document_processing.anydoc_adapter import AnydocProcessor
 from oms_hub.document_processing.domain import (
     DocumentLocator,
@@ -20,8 +16,6 @@ from oms_hub.document_processing.domain import (
 )
 from oms_hub.document_processing.ocr import LocalOcr
 from oms_hub.document_processing.pptx_locator import PptxLocatorEnricher, walk_shapes_with_paths
-from oms_hub.document_processing.presentation_render import PresentationRenderer
-from oms_hub.files.office import OfficeUnavailableError
 from tests.document_processing.pptx_factory import SlideFixture, build_pptx, snapshot_for
 
 
@@ -550,204 +544,3 @@ def test_enricher_restores_missing_style_cues_when_one_cue_already_matched(
         "color #FF0000: C) Correct answer",
     )
 
-
-def test_renderer_persists_bounded_full_slide_candidates_with_slide_locators(
-    tmp_path: Path, monkeypatch
-) -> None:
-    source = build_pptx(
-        tmp_path / "questions.pptx",
-        slides=(SlideFixture("Question", "Which structure?"),),
-    )
-    monkeypatch.setitem(sys.modules, "fitz", _FitzFixture())
-
-    rendered = PresentationRenderer(_PdfFixtureConverter()).render(
-        snapshot_for(source), tmp_path / "assets"
-    )
-
-    assert rendered.warnings == ()
-    assert tuple(asset.key for asset in rendered.assets) == ("slide-1-render", "slide-2-render")
-    assert tuple(asset.locator.label for asset in rendered.assets) == (
-        "slide 1 render",
-        "slide 2 render",
-    )
-    assert all(asset.path is not None and asset.path.is_file() for asset in rendered.assets)
-
-
-def test_renderer_returns_nonblocking_warning_for_corrupt_rasterizer(
-    tmp_path: Path, monkeypatch
-) -> None:
-    source = build_pptx(
-        tmp_path / "questions.pptx",
-        slides=(SlideFixture("Question", "Which structure?"),),
-    )
-    monkeypatch.setitem(sys.modules, "fitz", _BrokenFitzFixture())
-
-    rendered = PresentationRenderer(_PdfFixtureConverter()).render(
-        snapshot_for(source), tmp_path / "assets"
-    )
-
-    assert rendered.assets == ()
-    assert rendered.warnings == ("slide renderer unavailable: corrupt PDF fixture",)
-
-
-def test_renderer_returns_nonblocking_warning_for_sanitization_failure(
-    tmp_path: Path, monkeypatch
-) -> None:
-    source = build_pptx(
-        tmp_path / "questions.pptx",
-        slides=(SlideFixture("Question", "Which structure?"),),
-    )
-    monkeypatch.setitem(sys.modules, "fitz", _InvalidPngFitzFixture())
-
-    rendered = PresentationRenderer(_PdfFixtureConverter()).render(
-        snapshot_for(source), tmp_path / "assets"
-    )
-
-    assert rendered.assets == ()
-    assert rendered.warnings[0].startswith("slide renderer unavailable: quiz image must be")
-
-
-def test_renderer_preserves_unavailable_warning_when_temp_pdf_is_locked(
-    tmp_path: Path, monkeypatch
-) -> None:
-    source = build_pptx(
-        tmp_path / "questions.pptx",
-        slides=(SlideFixture("Question", "Which structure?"),),
-    )
-    original_unlink = Path.unlink
-
-    def locked_unlink(path: Path, *, missing_ok: bool = False) -> None:
-        if path.name == "slides.pdf":
-            raise PermissionError("locked PDF")
-        original_unlink(path, missing_ok=missing_ok)
-
-    monkeypatch.setattr(Path, "unlink", locked_unlink)
-    rendered = PresentationRenderer(_UnavailableConverter()).render(
-        snapshot_for(source), tmp_path / "assets"
-    )
-
-    assert rendered.assets == ()
-    assert rendered.warnings == ("slide renderer unavailable: Office is unavailable",)
-
-
-def test_renderer_configures_temporary_directory_cleanup_while_preserving_unavailable_warning(
-    tmp_path: Path, monkeypatch
-) -> None:
-    source = build_pptx(
-        tmp_path / "questions.pptx",
-        slides=(SlideFixture("Question", "Which structure?"),),
-    )
-    temporary_directories: list[tuple[str, bool]] = []
-    original_temporary_directory = presentation_render.TemporaryDirectory
-
-    def tracking_temporary_directory(
-        *, prefix: str, ignore_cleanup_errors: bool
-    ):
-        temporary_directories.append((prefix, ignore_cleanup_errors))
-        return original_temporary_directory(
-            prefix=prefix, ignore_cleanup_errors=ignore_cleanup_errors
-        )
-
-    monkeypatch.setattr(
-        presentation_render, "TemporaryDirectory", tracking_temporary_directory
-    )
-    rendered = PresentationRenderer(_UnavailableConverter()).render(
-        snapshot_for(source), tmp_path / "assets"
-    )
-
-    assert temporary_directories == [("oms-slide-render-", True)]
-    assert rendered.assets == ()
-    assert rendered.warnings == ("slide renderer unavailable: Office is unavailable",)
-
-
-def test_renderer_removes_temporary_pdf_after_success(tmp_path: Path, monkeypatch) -> None:
-    source = build_pptx(
-        tmp_path / "questions.pptx",
-        slides=(SlideFixture("Question", "Which structure?"),),
-    )
-    deleted_paths: list[Path] = []
-    original_unlink = Path.unlink
-
-    def tracking_unlink(path: Path, *, missing_ok: bool = False) -> None:
-        if path.name == "slides.pdf":
-            deleted_paths.append(path)
-        original_unlink(path, missing_ok=missing_ok)
-
-    monkeypatch.setattr(Path, "unlink", tracking_unlink)
-    monkeypatch.setitem(sys.modules, "fitz", _FitzFixture())
-
-    rendered = PresentationRenderer(_PdfFixtureConverter()).render(
-        snapshot_for(source), tmp_path / "assets"
-    )
-
-    assert rendered.warnings == ()
-    assert len(deleted_paths) == 1
-    assert not deleted_paths[0].exists()
-
-
-class _PdfFixtureConverter:
-    def convert(self, source: Path, destination: Path) -> None:
-        destination.write_bytes(b"fixture pdf")
-
-
-class _UnavailableConverter:
-    def convert(self, source: Path, destination: Path) -> None:
-        raise OfficeUnavailableError("Office is unavailable")
-
-
-class _FitzFixture:
-    def open(self, path: Path) -> "_FixtureDocument":
-        return _FixtureDocument()
-
-
-class _BrokenFitzFixture:
-    def open(self, path: Path) -> "_FixtureDocument":
-        raise RuntimeError("corrupt PDF fixture")
-
-
-class _InvalidPngFitzFixture:
-    def open(self, path: Path) -> "_InvalidPngFixtureDocument":
-        return _InvalidPngFixtureDocument()
-
-
-class _FixtureDocument:
-    def __enter__(self) -> "_FixtureDocument":
-        return self
-
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
-        return None
-
-    def __iter__(self):
-        return iter((_FixturePage(), _FixturePage()))
-
-
-class _FixturePage:
-    def get_pixmap(self, *, alpha: bool) -> "_FixturePixmap":
-        assert not alpha
-        return _FixturePixmap()
-
-
-class _FixturePixmap:
-    def tobytes(self, format: str) -> bytes:
-        assert format == "png"
-        image = Image.new("RGB", (3, 2), (20, 40, 60))
-        output = BytesIO()
-        image.save(output, format="PNG")
-        return output.getvalue()
-
-
-class _InvalidPngFixtureDocument(_FixtureDocument):
-    def __iter__(self):
-        return iter((_InvalidPngFixturePage(),))
-
-
-class _InvalidPngFixturePage:
-    def get_pixmap(self, *, alpha: bool) -> "_InvalidPngFixturePixmap":
-        assert not alpha
-        return _InvalidPngFixturePixmap()
-
-
-class _InvalidPngFixturePixmap:
-    def tobytes(self, format: str) -> bytes:
-        assert format == "png"
-        return b"not an image"

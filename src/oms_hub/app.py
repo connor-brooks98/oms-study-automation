@@ -39,7 +39,6 @@ from oms_hub.processes import ProcessService
 from oms_hub.repositories import CatalogRepository
 from oms_hub.routing import expanded_path
 from oms_hub.runtime import WorkerSupervisor, configure_application_logging
-from oms_hub.runtime_settings import RuntimeSettingsRepository
 from oms_hub.security.access import (
     AccessIdentityForbidden,
     AccessTokenInvalid,
@@ -108,14 +107,12 @@ async def _app_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    # Bootstrap from the immutable deployment configuration exactly once.  The
-    # runtime repository may then apply its single allowlisted, staged value.
+    # Bootstrap from the immutable deployment configuration exactly once.
     base_settings = settings or get_settings()
     base_settings.data_dir.mkdir(parents=True, exist_ok=True)
     database = Database(base_settings.database_url)
     database.migrate()
-    runtime_settings = RuntimeSettingsRepository(database, base_settings)
-    resolved = runtime_settings.effective_settings()
+    resolved = base_settings
     log_path = configure_application_logging(resolved.data_dir)
     app = FastAPI(
         title="OMS II Study Automation Hub",
@@ -297,7 +294,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = resolved
     app.state.database = database
     app.state.process_service = ProcessService(database)
-    app.state.runtime_settings = runtime_settings
     app.state.secrets = KeyringSecretStore()
     app.state.llm_settings = LLMSettingsRepository(
         database,

@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import json
-import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -14,7 +11,6 @@ from oms_hub.llm.domain import (
     GeneratedText,
     GenerationOptions,
     LLMRequestError,
-    LLMTask,
     ProviderCapabilities,
     ProviderConnection,
     ProviderName,
@@ -22,7 +18,6 @@ from oms_hub.llm.domain import (
 from oms_hub.llm.openai import openai_output_schema, openai_style_model_ids
 from oms_hub.llm.provider import (
     FIXED_TRANSCRIPT_CONSTRAINTS,
-    LLMProvider,
     estimated_cost,
     get_provider_json,
     invalid_response,
@@ -34,16 +29,10 @@ from oms_hub.llm.provider import (
     token_count,
     transcript_input,
 )
-from oms_hub.study_generation.ai_settings import StudyAISettingsRepository
-from oms_hub.study_generation.domain import (
-    NativeQuiz,
-    QuizMatchingQuestion,
-    QuizQuestionValue,
-)
 from oms_hub.transcripts.prompt import ApprovedPrompt
 
 if TYPE_CHECKING:
-    from oms_hub.llm.service import LLMService
+    pass
 
 OPENROUTER_API_KEY_SECRET = "openrouter-api-key"
 OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
@@ -334,155 +323,3 @@ class OpenRouterProvider:
             return request_id[:200]
         return safe_request_id(response)
 
-
-class AccuracyGateError(ValueError):
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class AccuracyAssessment:
-    approved: bool
-    issues: tuple[str, ...]
-
-
-_ACCURACY_REVIEW_INSTRUCTION = (
-    "You are a cautious medical education fact checker. "
-    "Assess only factual medical accuracy and whether the "
-    "answer and rationale support one unambiguous best choice. "
-    "Return JSON only: {\"approved\": true|false, "
-    "\"issues\": [\"short issue\"]}. Do not rewrite the question."
-)
-
-_ACCURACY_REVIEW_OUTPUT_SCHEMA: dict[str, object] = {
-    "type": "object",
-    "properties": {
-        "approved": {"type": "boolean"},
-        "issues": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["approved", "issues"],
-    "additionalProperties": False,
-}
-
-
-class MedicalAccuracyGate:
-    """Fail-closed medical review that is opt-in and isolated from Anki.
-
-    Resolves its provider, model, and credential from the ``accuracy_review``
-    task assignment on every call, so the reviewing provider can be changed
-    from settings without redeploying.
-    """
-
-    def __init__(
-        self,
-        settings: StudyAISettingsRepository,
-        service: LLMService,
-    ) -> None:
-        self.settings = settings
-        self.service = service
-
-    def validate(self, quiz: NativeQuiz) -> None:
-        configuration = self.settings.get()
-        if not configuration.accuracy_gate_enabled:
-            return
-        provider, model, api_key = self._resolve()
-        failures: list[str] = []
-        for question in quiz.questions:
-            assessment = self._assess(question, provider, model, api_key)
-            if not assessment.approved:
-                details = "; ".join(assessment.issues) or "reviewer did not approve the question"
-                failures.append(f"{question.id}: {details}")
-        if failures:
-            raise AccuracyGateError(
-                "Medical accuracy review blocked publication: " + " | ".join(failures[:8])
-            )
-
-    def assess(self, question: QuizQuestionValue) -> AccuracyAssessment:
-        provider, model, api_key = self._resolve()
-        return self._assess(question, provider, model, api_key)
-
-    def test_connection(self) -> None:
-        provider, model, api_key = self._resolve()
-        try:
-            provider.test_connection(api_key, model)
-        except LLMRequestError as error:
-            raise AccuracyGateError(
-                "Medical accuracy review connection test failed"
-            ) from error
-
-    def _resolve(self) -> tuple[LLMProvider, str, str]:
-        try:
-            return self.service.for_task(LLMTask.ACCURACY_REVIEW)
-        except LLMRequestError as error:
-            raise AccuracyGateError(
-                "Medical accuracy review is enabled but its provider "
-                "credential is not configured"
-            ) from error
-
-    def _assess(
-        self,
-        question: QuizQuestionValue,
-        provider: LLMProvider,
-        model: str,
-        api_key: str,
-    ) -> AccuracyAssessment:
-        try:
-            generated = provider.generate_text(
-                _ACCURACY_REVIEW_INSTRUCTION,
-                _question_text(question),
-                api_key=api_key,
-                model=model,
-                output_schema=_ACCURACY_REVIEW_OUTPUT_SCHEMA,
-            )
-        except LLMRequestError as error:
-            raise AccuracyGateError("Medical accuracy review failed") from error
-        try:
-            result = _parse_json_object(generated.text)
-            approved = result.get("approved")
-            issues = result.get("issues", [])
-            if not isinstance(approved, bool) or not isinstance(issues, list):
-                raise TypeError("invalid accuracy response")
-            normalized_issues = tuple(
-                " ".join(str(issue).split())[:500]
-                for issue in issues
-                if str(issue).strip()
-            )
-        except (KeyError, IndexError, TypeError, ValueError) as error:
-            raise AccuracyGateError(
-                "Medical accuracy review returned an invalid assessment"
-            ) from error
-        return AccuracyAssessment(approved, normalized_issues)
-
-
-def _question_text(question: QuizQuestionValue) -> str:
-    if isinstance(question, QuizMatchingQuestion):
-        choice_by_id = {choice.id: choice.text for choice in question.choices}
-        matches = "\n".join(
-            f"{prompt.id} ({prompt.label}): {prompt.text} -> "
-            f"{prompt.correct_choice_id}: {choice_by_id[prompt.correct_choice_id]}"
-            for prompt in question.prompts
-        )
-        choices = "\n".join(f"{choice.id}. {choice.text}" for choice in question.choices)
-        return (
-            f"Question:\n{question.stem}\n\nChoices:\n{choices}\n\n"
-            f"Matching prompts and proposed matches:\n{matches}\n"
-            f"Rationale: {question.rationale}"
-        )
-    choices = "\n".join(f"{choice.id}. {choice.text}" for choice in question.choices)
-    return (
-        f"Question:\n{question.stem}\n\nChoices:\n{choices}\n\n"
-        f"Proposed answer: {question.correct_choice_id}\n"
-        f"Rationale: {question.rationale}"
-    )
-
-
-def _parse_json_object(content: Any) -> dict[str, Any]:
-    if not isinstance(content, str):
-        raise TypeError("accuracy content is not text")
-    text = content.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.DOTALL | re.IGNORECASE)
-    if fenced is not None:
-        text = fenced.group(1)
-    decoded = json.loads(text)
-    if not isinstance(decoded, dict):
-        raise TypeError("accuracy response is not an object")
-    return decoded

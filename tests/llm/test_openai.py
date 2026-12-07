@@ -13,8 +13,8 @@ from oms_hub.llm.domain import (
     ThinkingMode,
 )
 from oms_hub.llm.openai import OpenAIProvider, openai_output_schema
-from oms_hub.study_generation.practice_contracts import ExtractionPayload
 from oms_hub.transcripts.prompt import ApprovedPrompt
+from tests.llm.schema_fixture import structured_output_schema
 
 
 @respx.mock
@@ -133,7 +133,7 @@ def test_openai_structured_generation_sends_json_schema():
 
 
 def test_openai_output_schema_makes_pydantic_optionals_strict_schema_compatible() -> None:
-    schema = openai_output_schema(ExtractionPayload.model_json_schema())
+    schema = openai_output_schema(structured_output_schema())
 
     def assert_strict(value: object) -> None:
         if isinstance(value, list):
@@ -319,7 +319,7 @@ def test_openai_sends_expanded_extraction_schema_without_mutating_source() -> No
             },
         )
     )
-    schema = ExtractionPayload.model_json_schema()
+    schema = structured_output_schema()
     original = copy.deepcopy(schema)
 
     OpenAIProvider().generate_text(

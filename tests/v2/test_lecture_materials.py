@@ -117,7 +117,6 @@ def test_remove_restore_retains_files_and_unrelated_study_state(tmp_path, kind):
         assert (
             steps["slides_filed" if kind is UploadKind.SLIDES else "transcript_filed"] == "waiting"
         )
-        assert steps["quiz_published"] == steps["anki_synced"] == "complete"
         assert (
             steps["transcript_filed" if kind is UploadKind.SLIDES else "slides_filed"] == "complete"
         )

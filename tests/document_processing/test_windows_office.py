@@ -12,7 +12,6 @@ from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.util import Inches
 from pypdf import PdfReader
 
-from oms_hub.document_processing.presentation_render import PresentationRenderer
 from oms_hub.files.office import SerialOfficeConverter
 from oms_hub.files.pdf import validate_pdf
 from tests.document_processing.pptx_factory import SlideFixture, build_pptx
@@ -20,7 +19,7 @@ from tests.document_processing.pptx_factory import SlideFixture, build_pptx
 
 @pytest.mark.windows_office
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows desktop Microsoft Office")
-def test_windows_powerpoint_converts_and_renders_images(tmp_path: Path) -> None:
+def test_windows_powerpoint_converts_to_pdf(tmp_path: Path) -> None:
     source = build_pptx(
         tmp_path / "office-smoke.pptx",
         slides=(
@@ -53,9 +52,3 @@ def test_windows_powerpoint_converts_and_renders_images(tmp_path: Path) -> None:
     pages = PdfReader(destination).pages
     assert "Embedded image" in pages[0].extract_text()
     assert "Text slide" in pages[1].extract_text()
-    # Reuse the retained native PDF so acceptance opens Office exactly once.
-    rendered = PresentationRenderer(converter)._rasterize(
-        destination, tmp_path / "slides", max_pages=2, max_pixels=4_000_000
-    )
-    assert not rendered.warnings and len(rendered.assets) == 2
-    assert len({asset.sha256 for asset in rendered.assets}) == 2

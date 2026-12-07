@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from oms_hub.files.atomic import verified_atomic_write
-from oms_hub.study_generation.quiz_images import SanitizedQuizImage, sanitize_quiz_image
+from oms_hub.files.images import SanitizedImage, sanitize_image
 
 _ASSET_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _MEDIA_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*\Z")
@@ -46,13 +46,13 @@ def persist_asset(asset_root: Path, key: str, media_type: str, payload: bytes) -
             diagnostic=f"unsupported embedded asset media type: {normalized_media_type}",
         )
 
-    sanitized = sanitize_quiz_image(payload)
+    sanitized = sanitize_image(payload)
     destination = asset_root / f"{key}-{sanitized.sha256}.png"
     verified_atomic_write(sanitized.payload, destination)
     return _persisted_image(key, destination, sanitized)
 
 
-def _persisted_image(key: str, path: Path, image: SanitizedQuizImage) -> PersistedAsset:
+def _persisted_image(key: str, path: Path, image: SanitizedImage) -> PersistedAsset:
     return PersistedAsset(
         key=key,
         path=path,

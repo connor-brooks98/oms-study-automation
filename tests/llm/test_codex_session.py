@@ -509,11 +509,11 @@ def test_close_cancels_active_turn_and_reaps_before_return(fake_session):
 def sanitized_image(root):
     from PIL import Image
 
-    from oms_hub.study_generation.quiz_images import sanitize_quiz_image
+    from oms_hub.files.images import sanitize_image
 
     data = BytesIO()
     Image.new("RGB", (5, 5), "blue").save(data, format="PNG")
-    image = sanitize_quiz_image(data.getvalue())
+    image = sanitize_image(data.getvalue())
     root.mkdir(parents=True, exist_ok=True)
     path = root / "approved.png"
     path.write_bytes(image.payload)

@@ -27,11 +27,7 @@ from oms_hub.ingestion.domain import (
 )
 from oms_hub.models import (
     Base,
-    ExistingArtifactImportModel,
-    GenerationJobModel,
     IngestionJobModel,
-    OutlineOutputModel,
-    OutlineReplacementReviewModel,
     StudyRevisionModel,
     StudyUsageModel,
     UploadBatchModel,
@@ -112,17 +108,19 @@ class IngestionRepository:
         self.study_root = study_root
         self.icloud_root = icloud_root
 
-    def imported_derived_audit_matches(
+    def imported_derived_archive_matches(
         self,
         revision: StudyRevision,
         *,
         allow_repair_destinations: bool = False,
     ) -> bool:
-        """Return whether a slide replacement still has its complete audit graph.
+        """Return whether an imported slide PDF can be restored from its archive.
 
-        Slide repair alone may tolerate a damaged mutable PDF destination; it is
-        the operation that restores those exact bytes.  All immutable evidence
-        and all persisted graph identities remain mandatory.
+        Imported slide PDFs differ from what Office would produce, so they are
+        repaired only from the immutable archive written at import time.  The
+        import audit tables (and the outlines they covered) were retired in
+        schema v43; the archive location and every checksum remain mandatory.
+        Slide repair alone may tolerate a damaged mutable PDF destination.
         """
         if revision.provenance_kind != "imported_derived" or revision.import_id is None:
             return False
@@ -133,229 +131,52 @@ class IngestionRepository:
             or revision.canonical_source_path is None
             or revision.canonical_derived_path is None
             or revision.icloud_path is None
+            or self.artifact_v2_root is None
+            or self.study_root is None
+            or self.icloud_root is None
         ):
             return False
-        with self.database.session() as session:
-            audit = session.get(ExistingArtifactImportModel, revision.import_id)
-            model = session.get(StudyRevisionModel, revision.id)
-            transcript = (
-                session.get(StudyRevisionModel, audit.transcript_revision_id)
-                if audit is not None and audit.transcript_revision_id is not None
-                else None
-            )
-            outline = (
-                session.get(OutlineOutputModel, audit.outline_id)
-                if audit is not None and audit.outline_id is not None
-                else None
-            )
-            current_outline = session.scalar(
-                select(OutlineOutputModel).where(
-                    OutlineOutputModel.lecture_id == revision.lecture_id,
-                    OutlineOutputModel.current.is_(True),
-                )
-            )
-            replacement_job = (
-                session.get(GenerationJobModel, current_outline.job_id)
-                if current_outline is not None and current_outline.job_id is not None
-                else None
-            )
-            replacement_review = (
-                session.get(OutlineReplacementReviewModel, current_outline.job_id)
-                if current_outline is not None and current_outline.job_id is not None
-                else None
-            )
-            approved_replacement = (
-                audit is not None
-                and outline is not None
-                and current_outline is not None
-                and current_outline.id != outline.id
-                and current_outline.provenance_kind == "notebooklm_generated"
-                and current_outline.path == audit.canonical_outline_path
-                and replacement_job is not None
-                and replacement_job.lecture_id == audit.lecture_id
-                and replacement_job.kind == "outline"
-                and replacement_job.state == "complete"
-                and replacement_job.stage == "complete"
-                and replacement_job.pdf_revision_id == revision.id
-                and replacement_job.transcript_revision_id == audit.transcript_revision_id
-                and replacement_review is not None
-                and replacement_review.lecture_id == audit.lecture_id
-                and replacement_review.import_id == audit.id
-                and bool(replacement_review.operator.strip())
-                and bool(replacement_review.reason.strip())
-            )
-            valid = (
-                audit is not None
-                and model is not None
-                and audit.status == "complete"
-                and audit.recovery_phase == "committed"
-                and audit.slide_revision_id == revision.id
-                and audit.slide_source_sha256 == revision.source_sha256
-                and audit.slide_pdf_sha256 == revision.derived_sha256
-                and audit.expected_current_pdf_sha256 is not None
-                and audit.previous_pdf_sha256 == audit.expected_current_pdf_sha256
-                and audit.previous_immutable_pdf_path is not None
-                and audit.imported_pdf_sha256 == revision.derived_sha256
-                and audit.imported_immutable_pdf_path == str(revision.immutable_derived_path)
-                and audit.derived_provenance == "imported_derived"
-                and model.current
-                and model.kind == UploadKind.SLIDES.value
-                and model.source_sha256 == audit.slide_source_sha256
-                and model.derived_sha256 == audit.imported_pdf_sha256
-                and model.immutable_derived_path == audit.imported_immutable_pdf_path
-                and model.canonical_derived_path == str(revision.canonical_derived_path)
-                and model.icloud_path == str(revision.icloud_path)
-                and model.provenance_kind == "imported_derived"
-                and model.import_id == audit.id
-                and transcript is not None
-                and transcript.current
-                and transcript.kind == UploadKind.TRANSCRIPTS.value
-                and transcript.provenance_kind == "imported_cleaned"
-                and transcript.import_id == audit.id
-                and transcript.source_sha256 == audit.transcript_sha256
-                and transcript.derived_sha256 == audit.transcript_sha256
-                and transcript.immutable_source_path == audit.immutable_transcript_path
-                and transcript.immutable_derived_path == audit.immutable_transcript_path
-                and transcript.canonical_source_path == audit.canonical_transcript_path
-                and transcript.canonical_derived_path == audit.canonical_transcript_path
-                and outline is not None
-                and (outline.current or approved_replacement)
-                and outline.provenance_kind == "imported_notebooklm"
-                and outline.import_id == audit.id
-                and outline.lecture_id == audit.lecture_id
-                and outline.job_id is None
-                and outline.path == audit.canonical_outline_path
-                and outline.sha256 == audit.outline_sha256
-                and outline.immutable_path == audit.immutable_outline_path
-                and outline.slide_revision_id == revision.id
-                and outline.slide_source_sha256 == revision.source_sha256
-                and outline.slide_sha256 == revision.derived_sha256
-                and outline.transcript_revision_id == transcript.id
-                and outline.transcript_sha256 == transcript.derived_sha256
-            )
-        if not valid:
-            return False
-        assert audit is not None
-        assert transcript is not None
-        assert outline is not None
         try:
-            canonical_id = str(UUID(audit.id))
-            immutable_root = self.artifact_v2_root
-            study_root = self.study_root
-            icloud_root = self.icloud_root
+            import_id = str(UUID(revision.import_id))
+        except ValueError:
+            return False
+        immutable_root = self.artifact_v2_root
+        import_root = immutable_root.parent / "existing-imports"
+        try:
             if (
-                canonical_id != audit.id
-                or immutable_root is None
-                or study_root is None
-                or icloud_root is None
-            ):
-                return False
-            import_root = immutable_root.parent / "existing-imports"
-            audit_root = Path(audit.immutable_transcript_path or "").parent
-            imported_archive = Path(audit.imported_immutable_pdf_path or "")
-            previous_archive = Path(audit.previous_immutable_pdf_path or "")
-            transcript_archive = Path(audit.immutable_transcript_path or "")
-            outline_archive = Path(audit.immutable_outline_path or "")
-            slide_immutable_source = revision.immutable_source_path
-            slide_canonical_source = revision.canonical_source_path
-            slide_immutable_pdf = revision.immutable_derived_path
-            slide_canonical_pdf = revision.canonical_derived_path
-            slide_icloud_pdf = revision.icloud_path
-            transcript_canonical = Path(audit.canonical_transcript_path or "")
-            outline_canonical = Path(audit.canonical_outline_path or "")
-            generated_outline = (
-                immutable_root.parent
-                / "generation"
-                / current_outline.job_id
-                / "outline.pdf"
-                if approved_replacement
-                and current_outline is not None
-                and current_outline.job_id is not None
-                else None
-            )
-            if (
-                not audit.adoption_operator
-                or not audit.adoption_operator.strip()
-                or not audit.adoption_reason
-                or not audit.adoption_reason.strip()
-                or not audit.adoption_confirmed_at
-                or not audit.adoption_confirmed_at.strip()
+                import_id != revision.import_id
                 or any(
                     is_indirection(path) or not path.is_dir()
-                    for path in (immutable_root, import_root, audit_root, study_root, icloud_root)
+                    for path in (immutable_root, import_root, self.study_root, self.icloud_root)
                 )
-                or audit_root != import_root / canonical_id
-                or imported_archive != audit_root / "derived-slide.pdf"
-                or transcript_archive != audit_root / "cleaned.txt"
-                or outline_archive != audit_root / "outline.pdf"
-                or imported_archive == previous_archive
-                or not all(
-                    trusted_managed_path(path, immutable_root, require_regular_file=True)
-                    for path in (slide_immutable_source, previous_archive)
-                )
-                or not all(
-                    trusted_managed_path(path, import_root, require_regular_file=True)
-                    for path in (
-                        slide_immutable_pdf,
-                        imported_archive,
-                        transcript_archive,
-                        outline_archive,
-                    )
-                )
-                or not all(
-                    trusted_managed_path(path, study_root, require_regular_file=True)
-                    for path in (
-                        slide_canonical_source,
-                        transcript_canonical,
-                        outline_canonical,
-                    )
-                )
-                or (
-                    generated_outline is not None
-                    and not trusted_managed_path(
-                        generated_outline,
-                        immutable_root.parent,
-                        require_regular_file=True,
-                    )
+                or revision.immutable_derived_path
+                != import_root / import_id / "derived-slide.pdf"
+                or not trusted_managed_path(
+                    revision.immutable_source_path, immutable_root, require_regular_file=True
                 )
                 or not trusted_managed_path(
-                    slide_canonical_pdf,
-                    study_root,
+                    revision.immutable_derived_path, import_root, require_regular_file=True
+                )
+                or not trusted_managed_path(
+                    revision.canonical_source_path, self.study_root, require_regular_file=True
+                )
+                or not trusted_managed_path(
+                    revision.canonical_derived_path,
+                    self.study_root,
                     require_regular_file=not allow_repair_destinations,
                 )
                 or not trusted_managed_path(
-                    slide_icloud_pdf,
-                    icloud_root,
+                    revision.icloud_path,
+                    self.icloud_root,
                     require_regular_file=not allow_repair_destinations,
                 )
             ):
                 return False
-            immutable_graph_matches = (
+            if not (
                 sha256_file(revision.immutable_source_path) == revision.source_sha256
                 and sha256_file(revision.canonical_source_path) == revision.source_sha256
                 and sha256_file(revision.immutable_derived_path) == revision.derived_sha256
-                and sha256_file(previous_archive) == audit.previous_pdf_sha256
-                and sha256_file(imported_archive) == audit.imported_pdf_sha256
-                and sha256_file(Path(audit.immutable_transcript_path or ""))
-                == audit.transcript_sha256
-                and sha256_file(Path(audit.canonical_transcript_path or ""))
-                == audit.transcript_sha256
-                and sha256_file(Path(audit.immutable_outline_path or "")) == audit.outline_sha256
-                and sha256_file(Path(audit.canonical_outline_path or ""))
-                == (
-                    current_outline.sha256
-                    if approved_replacement and current_outline is not None
-                    else audit.outline_sha256
-                )
-                and (
-                    generated_outline is None
-                    or (
-                        current_outline is not None
-                        and sha256_file(generated_outline) == current_outline.sha256
-                    )
-                )
-            )
-            if not immutable_graph_matches:
+            ):
                 return False
             if allow_repair_destinations:
                 return True
@@ -365,18 +186,6 @@ class IngestionRepository:
             )
         except OSError:
             return False
-
-    def has_imported_derived_audit(self, revision_id: int) -> bool:
-        with self.database.session() as session:
-            return (
-                session.scalar(
-                    select(ExistingArtifactImportModel.id).where(
-                        ExistingArtifactImportModel.slide_revision_id == revision_id,
-                        ExistingArtifactImportModel.derived_provenance == "imported_derived",
-                    )
-                )
-                is not None
-            )
 
     def create_batch(
         self,

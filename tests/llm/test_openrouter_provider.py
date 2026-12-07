@@ -14,8 +14,8 @@ from oms_hub.llm.domain import (
 )
 from oms_hub.llm.openai import openai_output_schema
 from oms_hub.llm.openrouter import OpenRouterProvider
-from oms_hub.study_generation.practice_contracts import ExtractionPayload
 from oms_hub.transcripts.prompt import ApprovedPrompt
+from tests.llm.schema_fixture import structured_output_schema
 
 
 @respx.mock
@@ -372,7 +372,7 @@ def test_openrouter_sends_expanded_extraction_schema_without_mutating_source() -
             },
         )
     )
-    schema = ExtractionPayload.model_json_schema()
+    schema = structured_output_schema()
     original = copy.deepcopy(schema)
 
     OpenRouterProvider().generate_text(

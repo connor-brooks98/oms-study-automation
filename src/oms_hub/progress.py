@@ -7,7 +7,6 @@ from oms_hub.domain import StepStatus, V2StepName
 class ProgressSection(StrEnum):
     SLIDES = "slides"
     TRANSCRIPT = "transcript"
-    LATER_WORKFLOW = "later_workflow"
 
 
 class LectureOverallStatus(StrEnum):
@@ -31,11 +30,6 @@ STEP_SECTIONS: dict[V2StepName, ProgressSection] = {
     V2StepName.TRANSCRIPT_VALIDATED: ProgressSection.TRANSCRIPT,
     V2StepName.TRANSCRIPT_CLEANED: ProgressSection.TRANSCRIPT,
     V2StepName.TRANSCRIPT_FILED: ProgressSection.TRANSCRIPT,
-    V2StepName.NOTEBOOK_CREATED: ProgressSection.LATER_WORKFLOW,
-    V2StepName.SOURCES_UPLOADED: ProgressSection.LATER_WORKFLOW,
-    V2StepName.SUMMARY_FILED: ProgressSection.LATER_WORKFLOW,
-    V2StepName.QUIZ_PUBLISHED: ProgressSection.LATER_WORKFLOW,
-    V2StepName.ANKI_SYNCED: ProgressSection.LATER_WORKFLOW,
 }
 
 SLIDE_PIPELINE_STEPS = (

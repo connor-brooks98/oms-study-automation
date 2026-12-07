@@ -770,7 +770,7 @@ class CodexSessionClient:
         raise SessionError("capability_unverified")
 
     def _stage_images(self, request: SessionRequest, directory: Path) -> list[dict[str, str]]:
-        from oms_hub.study_generation.quiz_images import MAX_QUIZ_IMAGE_BYTES, sanitize_quiz_image
+        from oms_hub.files.images import MAX_IMAGE_BYTES, sanitize_image
 
         if len(request.image_paths) != len(request.image_sha256):
             raise SessionError("invalid_output")
@@ -785,10 +785,10 @@ class CodexSessionClient:
                 ):
                     raise SessionError("invalid_output")
                 with resolved.open("rb") as source:
-                    payload = source.read(MAX_QUIZ_IMAGE_BYTES + 1)
+                    payload = source.read(MAX_IMAGE_BYTES + 1)
                 if hashlib.sha256(payload).hexdigest() != expected:
                     raise SessionError("invalid_output")
-                sanitized = sanitize_quiz_image(payload)
+                sanitized = sanitize_image(payload)
                 if sanitized.sha256 != expected:
                     raise SessionError("invalid_output")
                 destination = directory / f"image-{index}.png"

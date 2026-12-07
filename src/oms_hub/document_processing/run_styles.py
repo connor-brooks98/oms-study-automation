@@ -13,8 +13,8 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from oms_hub.anki.contracts import canonical_payload_sha256
 from oms_hub.document_processing.pptx_locator import walk_shapes_with_paths
+from oms_hub.files.hashing import canonical_payload_sha256
 
 RUN_STYLE_PARSER_VERSION = "pptx-run-styles-v1"
 
