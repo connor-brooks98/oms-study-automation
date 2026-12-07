@@ -674,6 +674,44 @@ class BoardsService:
     def export_stamp(self) -> str:
         return self._today().strftime("%Y%m%d")
 
+    # -- local Anki sync --------------------------------------------------
+
+    def approved_queue_items(self) -> list[tuple[str, int]]:
+        """``(item id, note id)`` for approved cards not yet in Anki, oldest approval first."""
+        with self._database.session() as session:
+            rows = session.execute(
+                select(AnkiQueueItemModel.id, AnkiQueueItemModel.note_id)
+                .where(AnkiQueueItemModel.status == "approved")
+                .order_by(AnkiQueueItemModel.approved_at, AnkiQueueItemModel.id)
+            ).all()
+            return [(item_id, note_id) for item_id, note_id in rows]
+
+    def record_pull_result(
+        self,
+        synced_ids: Sequence[str],
+        already_active_ids: Sequence[str],
+        failed: Sequence[tuple[str, str]],
+        overdue_count: int,
+    ) -> None:
+        """Store one ``anki-pull`` run. Failed cards stay ``approved`` and retry next run."""
+        stamp = self._stamp()
+        with self._database.session() as session:
+            for item_id, status in [
+                *((item_id, "synced") for item_id in synced_ids),
+                *((item_id, "already_active") for item_id in already_active_ids),
+            ]:
+                item = session.get(AnkiQueueItemModel, item_id)
+                if item is not None and item.status == "approved":
+                    item.status = status
+                    item.synced_at = stamp
+                    item.sync_error = None
+            for item_id, error in failed:
+                item = session.get(AnkiQueueItemModel, item_id)
+                if item is not None and item.status == "approved":
+                    item.sync_error = error[:500]
+            _set_config(session, "last_mac_pull_at", stamp, stamp)
+            _set_config(session, "last_mac_overdue_count", str(overdue_count), stamp)
+
     # -- helpers ----------------------------------------------------------
 
     def _stamp(self) -> str:

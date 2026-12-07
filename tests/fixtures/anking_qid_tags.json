@@ -1,0 +1,15 @@
+{
+  "_comment": "AnKing QID tag shapes for parse_anking_qid_tag. NOT YET CONFIRMED against the owner's collection (Anki was closed on Dec 7 2026); replace with real leaf tags from getTags before the rollout (plan B7 Step 1).",
+  "confirmed_against_collection": false,
+  "cases": [
+    {"tag": "#AK_Step1_v12::#UWorld::Step::12345", "expected": ["uworld", "12345"]},
+    {"tag": "#AK_Step1_v12::#UWorld::01234", "expected": ["uworld", "01234"]},
+    {"tag": "#AK_Step1_v12::#UWorld::Step::12345::extra", "expected": null},
+    {"tag": "#AK_Step1_v12::#COMBANK::1::00042", "expected": ["truelearn", "00042"]},
+    {"tag": "#AK_Step1_v12::#COMBANK::Pharmacology::Antibiotics", "expected": null},
+    {"tag": "#TrueLearn::COMLEX1::987654", "expected": ["truelearn", "987654"]},
+    {"tag": "#AK_Step1_v12::#B&B::Cardio", "expected": null},
+    {"tag": "#AK_Step1_v12::#UWorld", "expected": null},
+    {"tag": "UWorld", "expected": null}
+  ]
+}

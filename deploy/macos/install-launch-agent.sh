@@ -1,10 +1,15 @@
 #!/bin/zsh
-# Install and start the Study Hub LaunchAgent for the current user.
-# Usage: deploy/macos/install-launch-agent.sh [/path/to/oms-study-automation]
+# Install and start a Study Hub LaunchAgent for the current user.
+# Usage: deploy/macos/install-launch-agent.sh [/path/to/oms-study-automation] [label]
+# label: com.omsstudy.hub (default), com.omsstudy.boards-pull or com.omsstudy.boards-export
 set -euo pipefail
 
 hub_root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
-label="com.omsstudy.hub"
+label="${2:-com.omsstudy.hub}"
+if [[ ! -f "$(dirname "$0")/$label.plist" ]]; then
+  echo "No LaunchAgent named $label in $(dirname "$0")." >&2
+  exit 1
+fi
 target="$HOME/Library/LaunchAgents/$label.plist"
 
 if [[ ! -x "$hub_root/.venv/bin/oms-hub" ]]; then

@@ -5,6 +5,13 @@ from pathlib import Path
 import uvicorn
 
 from oms_hub.app import create_app
+from oms_hub.boards.anki_sync import (
+    SafeAnkiConnect,
+    export_anking_index,
+    pull_approved_queue,
+)
+from oms_hub.boards.clock import EASTERN, utc_now
+from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.repositories import CatalogRepository
@@ -27,6 +34,29 @@ def import_tracker(args: argparse.Namespace) -> int:
         f"sha256={result.source_sha256}"
     )
     return 0
+
+
+def _boards_service(settings: Settings) -> BoardsService:
+    database = Database(settings.database_url)
+    database.migrate()
+    return BoardsService(database, clock=utc_now)
+
+
+def boards_anki_export(args: argparse.Namespace) -> int:
+    """Monthly: rebuild the QID → AnKing note index from the local Anki collection."""
+    del args
+    today = utc_now().astimezone(EASTERN).date()
+    count = export_anking_index(_boards_service(Settings()), SafeAnkiConnect(), today)
+    print(f"indexed={count}")
+    return 0
+
+
+def boards_anki_pull(args: argparse.Namespace) -> int:
+    """Every 15 minutes: unsuspend approved cards unless the overdue backlog pauses it."""
+    del args
+    result = pull_approved_queue(_boards_service(Settings()), SafeAnkiConnect())
+    print(result.summary())
+    return result.exit_code
 
 
 def serve(args: argparse.Namespace) -> int:
@@ -145,6 +175,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     validate = commands.add_parser("validate-config")
     validate.set_defaults(handler=validate_config)
+
+    boards = commands.add_parser("boards", help="Level 1 Hub commands")
+    boards_commands = boards.add_subparsers(required=True)
+    anki_export = boards_commands.add_parser("anki-export")
+    anki_export.set_defaults(handler=boards_anki_export)
+    anki_pull = boards_commands.add_parser("anki-pull")
+    anki_pull.set_defaults(handler=boards_anki_pull)
     return parser
 
 
