@@ -13,7 +13,7 @@ from oms_hub.repositories import LectureInput
 def test_failed_duplicate_does_not_offer_approval_for_current_transcript(tmp_path):
     app = create_app(Settings(
         _env_file=None, data_dir=tmp_path / "data", study_root=tmp_path / "study",
-        database_url=f"sqlite:///{tmp_path / 'hub.db'}", anki_enabled=False,
+        database_url=f"sqlite:///{tmp_path / 'hub.db'}",
     ))
     lecture_id = app.state.catalog_repository.upsert_lecture(
         LectureInput("Cardio", 1, 1, "Cardiac Cycle", "", None)
@@ -23,7 +23,7 @@ def test_failed_duplicate_does_not_offer_approval_for_current_transcript(tmp_pat
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     with app.state.database.session() as session:
         for item_id, state, backend in (
-            ("older-duplicate", "needs_review", "codex_subscription"),
+            ("older-duplicate", "needs_review", "legacy_api"),
             ("current-upload", "complete", "legacy_api"),
         ):
             error = "The selected model is unavailable." if state == "needs_review" else None

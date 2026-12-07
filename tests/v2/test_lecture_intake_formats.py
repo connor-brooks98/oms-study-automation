@@ -19,7 +19,7 @@ from oms_hub.ingestion.matcher import UploadMatcher
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.service import IngestionService
 from oms_hub.ingestion.staging import StagingService
-from oms_hub.llm.domain import CleanResult
+from oms_hub.llm.domain import CleanResult, ProviderName
 from oms_hub.repositories import CatalogRepository, LectureInput
 from oms_hub.slides.pipeline import SlidePipeline
 from oms_hub.transcripts.pipeline import TranscriptPipeline
@@ -40,7 +40,7 @@ class _Cleaner:
         self.inputs.append(raw_text)
         return CleanResult(
             text=raw_text,
-            provider="codex_subscription",
+            provider=ProviderName.OPENAI,
             model="local-test-fixture",
             request_id="local-test-fixture",
             input_tokens=0,

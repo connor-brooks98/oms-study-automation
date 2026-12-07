@@ -178,9 +178,8 @@ class ProcessService:
             title, lecture_id = upload.original_filename, upload.lecture_id
             detail_url = f"/lectures/{lecture_id}" if lecture_id else "/quarantine"
         stage = row.action
-        unsafe_paid_recovery = bool(
-            upload and upload.kind == "transcripts" and backend != "codex_subscription"
-        )
+        # Restarting transcript cleaning repeats a paid OpenAI request.
+        unsafe_paid_recovery = bool(upload and upload.kind == "transcripts")
         active = state in {"processing", "running", "attaching"}
         held = control is not None and control.requested_action in {"pause", "remove"}
         acknowledged = held and control is not None and bool(control.acknowledged_at)

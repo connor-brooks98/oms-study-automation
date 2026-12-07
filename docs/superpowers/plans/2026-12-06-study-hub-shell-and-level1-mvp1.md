@@ -138,6 +138,12 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 
 **Owner decisions (Dec 6):** nothing is generated from lecture slides, and the quiz / practice-question tools are removed (P2). The OpenAI key therefore serves transcript cleaning only.
 
+**As built (Dec 7):**
+- Prompt: `TranscriptPromptStore` (`transcripts/prompt.py`) over the new `transcript_prompt_versions` table (id, text, sha256, created_at). Saving normalizes line endings, rejects blank or >64 KB text, and skips unchanged text. The newest version cleans new transcripts; revisions keep recording `prompt_sha256`. With no saved prompt, transcripts stop at needs-review ("Save a transcript cleaning prompt in Settings…") without a paid call. `oms-hub prompt-import FILE` loads the NUC's Obsidian prompt as a version; `prompt-init` and `prompt-fingerprint` and the `OMS_HUB_TRANSCRIPT_PROMPT_PATH`/`_SHA256` settings are gone.
+- OpenAI: `LLMService(settings, secrets, provider)` with `clean`, `test_connection`, `list_models`, `save_credential` and `credential_configured`; the key (`openai-api-key`) and model are read per call. Routes: `POST /settings/openai/{credential,model,test}`, `GET /api/settings/openai/models`, `POST /settings/transcript-prompt`. Structured generation (`generate_text`, `GenerationOptions`, schema normalization) went with its last caller.
+- Removed: Gemini, Anthropic, OpenRouter and Codex modules, the Codex probes and the Anki agent's macOS installer, `LLMTask` and task assignments, and the Anki, Voyage and Codex settings. Every transcript job cleans through OpenAI.
+- Schema v43 (still unreleased) is amended: `llm_task_assignments` and `study_prompt_settings` become unmapped, the v42 retirement creates `transcript_prompt_versions`, and it sets old Codex jobs' backend to `legacy_api`.
+
 ---
 
 ## Part A — New shell

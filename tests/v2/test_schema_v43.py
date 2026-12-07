@@ -12,6 +12,7 @@ from oms_hub.db import Database
 from oms_hub.migrations import (
     DEFAULT_PASS_RESOURCES,
     LATEST_SCHEMA_VERSION,
+    NEW_TABLES,
     RETIRED_TABLES,
     UNMAPPED_TABLES,
     MigrationRefused,
@@ -79,7 +80,17 @@ def _v42_database(path: Path) -> None:
             state="current",
         )
         _insert(connection, "study_usage", id=1, revision_id=1)
-        _insert(connection, "ingestion_jobs", id=1, upload_item_id="item-1")
+        _insert(
+            connection,
+            "ingestion_jobs",
+            id=1,
+            upload_item_id="item-1",
+            backend="codex_subscription",
+        )
+        _insert(
+            connection, "llm_task_assignments", task="transcripts", provider="gemini", model="g"
+        )
+        _insert(connection, "study_prompt_settings", kind="transcript", path="C:/prompt.md")
         _insert(connection, "lecture_steps", id=1, lecture_id=1, name="slides_filed")
         _insert(connection, "lecture_steps", id=2, lecture_id=1, name="quiz_published")
         _insert(connection, "process_controls", family="ingestion", job_id="1")
@@ -124,7 +135,8 @@ def test_kept_retired_and_unmapped_tables_partition_the_v42_schema(tmp_path):
         connection.executescript(SCHEMA_V42.read_text())
     tables = _tables(path)
     kept = set(kept_tables())
-    assert kept | RETIRED_TABLES | UNMAPPED_TABLES == tables
+    assert not NEW_TABLES & tables and NEW_TABLES <= kept
+    assert (kept - NEW_TABLES) | RETIRED_TABLES | UNMAPPED_TABLES == tables
     assert not kept & RETIRED_TABLES and not kept & UNMAPPED_TABLES
     assert not RETIRED_TABLES & UNMAPPED_TABLES
 
@@ -154,8 +166,20 @@ def test_v42_database_loses_quiz_and_outline_data_and_keeps_lecture_materials(tm
             "SELECT id, provenance_kind, import_id, current FROM study_revisions"
         ).fetchall() == [(1, "imported_derived", IMPORT_ID, 1)]
         assert connection.execute("SELECT revision_id FROM study_usage").fetchall() == [(1,)]
-        assert connection.execute("SELECT upload_item_id FROM ingestion_jobs").fetchall() == [
-            ("item-1",)
+        # The retired ChatGPT backend's jobs now clean through OpenAI.
+        assert connection.execute(
+            "SELECT upload_item_id, backend FROM ingestion_jobs"
+        ).fetchall() == [("item-1", "legacy_api")]
+        # The prompt table starts empty: cleaning waits until a prompt is saved.
+        assert connection.execute("SELECT COUNT(*) FROM transcript_prompt_versions").fetchone() == (
+            0,
+        )
+        # Task assignments and the old prompt path stay as unmapped history.
+        assert connection.execute("SELECT provider FROM llm_task_assignments").fetchall() == [
+            ("gemini",)
+        ]
+        assert connection.execute("SELECT path FROM study_prompt_settings").fetchall() == [
+            ("C:/prompt.md",)
         ]
         assert connection.execute("SELECT id FROM anki_curation_jobs").fetchall() == [
             ("anki-job-1",)

@@ -13,18 +13,13 @@ from fastapi.templating import Jinja2Templates
 from starlette.responses import Response
 
 from oms_hub.llm.catalog import FALLBACK_MODELS
-from oms_hub.llm.domain import (
-    DiagnosticSource,
-    LLMRequestError,
-    LLMTask,
-    ProviderName,
-)
+from oms_hub.llm.domain import DiagnosticSource, LLMRequestError
 from oms_hub.llm.repository import LLMSettingsRepository
-from oms_hub.llm.service import SECRET_KEYS, LLMService
+from oms_hub.llm.service import LLMService
 from oms_hub.repositories import CatalogRepository
-from oms_hub.security.secret_store import SecretStore
 from oms_hub.tracker_preview import TrackerPreview, TrackerPreviewService
-from oms_hub.web.llm_schemas import CredentialUpdate, ModelUpdate, TaskAssignmentUpdate
+from oms_hub.transcripts.prompt import STARTER_PROMPT, PromptInvalid, TranscriptPromptStore
+from oms_hub.web.llm_schemas import CredentialUpdate, ModelUpdate, PromptUpdate
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 router = APIRouter(prefix="/settings")
@@ -33,13 +28,14 @@ logger = logging.getLogger(__name__)
 
 _MAX_TRACKER_BYTES = 25 * 1024 * 1024
 _MODEL_CACHE_TTL_SECONDS = 3600.0
-_model_cache: dict[ProviderName, tuple[float, tuple[str, ...]]] = {}
+_model_cache: dict[str, tuple[float, tuple[str, ...]]] = {}
 _model_cache_lock = threading.Lock()
+_OPENAI = "openai"
 
 
-def _cached_models(provider: ProviderName) -> tuple[str, ...] | None:
+def _cached_models() -> tuple[str, ...] | None:
     with _model_cache_lock:
-        entry = _model_cache.get(provider)
+        entry = _model_cache.get(_OPENAI)
     if entry is None:
         return None
     cached_at, models = entry
@@ -48,9 +44,9 @@ def _cached_models(provider: ProviderName) -> tuple[str, ...] | None:
     return models
 
 
-def _cache_models(provider: ProviderName, models: tuple[str, ...]) -> None:
+def _cache_models(models: tuple[str, ...]) -> None:
     with _model_cache_lock:
-        _model_cache[provider] = (time.monotonic(), models)
+        _model_cache[_OPENAI] = (time.monotonic(), models)
 
 
 def _service(request: Request) -> TrackerPreviewService:
@@ -85,216 +81,139 @@ def _preview_courses(preview: TrackerPreview) -> tuple[dict[str, object], ...]:
 
 @router.get("", response_class=HTMLResponse)
 def settings_page(request: Request) -> HTMLResponse:
-    labels = {
-        ProviderName.OPENAI: "OpenAI",
-        ProviderName.GEMINI: "Google Gemini",
-        ProviderName.ANTHROPIC: "Anthropic Claude",
-        ProviderName.OPENROUTER: "OpenRouter",
-    }
-    preferences = _llm_settings(request).list()
-    assignments = _assignment_rows(request)
-    usage_counts = _provider_usage_counts(assignments)
+    prompt = _prompts(request).latest()
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
         context={
-            "providers": tuple(
-                {
-                    "name": preference.provider.value,
-                    "label": labels[preference.provider],
-                    "model": preference.model,
-                    "used_by_count": usage_counts.get(preference.provider.value, 0),
-                    "configured": _llm_service(
-                        request
-                    ).credential_configured(preference.provider),
-                    "last_test_state": preference.last_test_state,
-                    "last_tested_at": preference.last_tested_at,
-                    "diagnostic_source": preference.diagnostic_source,
-                    "diagnostic_message": preference.diagnostic_message,
-                    "http_status": preference.http_status,
-                    "provider_request_id": (
-                        preference.provider_request_id
-                    ),
-                }
-                for preference in preferences
-            ),
-            "assignments": assignments,
+            "openai": _llm_settings(request).get(),
+            "configured": _llm_service(request).credential_configured(),
+            "prompt": prompt,
+            "prompt_text": prompt.text if prompt is not None else STARTER_PROMPT,
         },
     )
 
 
-def _assignment_rows(request: Request) -> tuple[dict[str, object], ...]:
-    llm_settings = _llm_settings(request)
-    llm_service = _llm_service(request)
-    rows: list[dict[str, object]] = []
-    for task in LLMTask:
-        assignment = llm_settings.assignment(task)
-        rows.append(
-            {
-                "task": task.value,
-                "provider": assignment.provider.value,
-                "model": assignment.model,
-                "key_configured": llm_service.credential_configured(
-                    assignment.provider
-                ),
-            }
-        )
-    return tuple(rows)
-
-
-def _provider_usage_counts(
-    assignments: tuple[dict[str, object], ...],
-) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for row in assignments:
-        provider = cast(str, row["provider"])
-        counts[provider] = counts.get(provider, 0) + 1
-    return counts
-
-
-@router.post("/ai/{provider}/credential")
-def save_ai_credential(
-    request: Request,
-    provider: str,
-    update: CredentialUpdate,
-) -> JSONResponse:
-    selected = _provider(provider)
-    secrets = cast(SecretStore, request.app.state.secrets)
+@router.post("/openai/credential")
+def save_openai_credential(request: Request, update: CredentialUpdate) -> JSONResponse:
     if update.credential.strip():
-        secrets.set(SECRET_KEYS[selected], update.credential)
-        _llm_settings(request).clear_test(selected)
-    return _no_store(
-        {
-            "provider": selected.value,
-            "configured": _llm_service(request).credential_configured(
-                selected
-            ),
-        }
-    )
+        _llm_service(request).save_credential(update.credential)
+        _llm_settings(request).clear_test()
+    return _no_store({"configured": _llm_service(request).credential_configured()})
 
 
-@router.post("/ai/{provider}/model")
-def save_ai_model(
-    request: Request,
-    provider: str,
-    update: ModelUpdate,
-) -> JSONResponse:
-    selected = _provider(provider)
+@router.post("/openai/model")
+def save_openai_model(request: Request, update: ModelUpdate) -> JSONResponse:
     try:
-        preference = _llm_settings(request).set_model(
-            selected,
-            update.model,
-        )
+        preference = _llm_settings(request).set_model(update.model)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
-    _llm_settings(request).clear_test(selected)
-    return _no_store(
-        {
-            "provider": selected.value,
-            "model": preference.model,
-        }
-    )
+    return _no_store({"model": preference.model})
 
 
-@router.post("/ai/{provider}/test")
-def test_ai_connection(
-    request: Request,
-    provider: str,
-) -> JSONResponse:
-    selected = _provider(provider)
+@router.post("/openai/test")
+def test_openai_connection(request: Request) -> JSONResponse:
     correlation_id = str(uuid4())
     tested_at = datetime.now(UTC).isoformat()
-    preference = _llm_settings(request).get(selected)
+    model = _llm_settings(request).get().model
     try:
-        connection = _llm_service(request).test_connection(selected)
+        connection = _llm_service(request).test_connection()
     except LLMRequestError as error:
-        message = str(error)
-        _llm_settings(request).record_test(
-            selected,
-            state="failed",
-            tested_at=tested_at,
-            diagnostic_source=error.source.value,
-            diagnostic_message=message,
-            http_status=error.http_status,
-            provider_request_id=error.provider_request_id,
-        )
-        logger.info(
-            "LLM connection test failed correlation=%s provider=%s "
-            "model=%s source=%s status=%s request_id=%s",
-            correlation_id,
-            selected.value,
-            preference.model,
-            error.source.value,
-            error.http_status,
-            error.provider_request_id,
-        )
-        return _no_store(
-            {
-                "provider": selected.value,
-                "state": "failed",
-                "tested_at": tested_at,
-                "correlation_id": correlation_id,
-                "provider_request_id": error.provider_request_id,
-                "diagnostic": _diagnostic(
-                    error.source,
-                    message,
-                    error.http_status,
-                ),
-            }
+        return _failed_test(
+            request, correlation_id, tested_at, model, error.source, str(error), error
         )
     except Exception as error:  # noqa: BLE001 - HTTP boundary is sanitized
-        message = "Study Hub could not complete the connection test"
-        _llm_settings(request).record_test(
-            selected,
-            state="failed",
-            tested_at=tested_at,
-            diagnostic_source=DiagnosticSource.STUDY_HUB.value,
-            diagnostic_message=message,
-        )
         logger.error(
-            "LLM connection test internal failure correlation=%s provider=%s "
-            "model=%s exception_type=%s",
+            "OpenAI connection test internal failure correlation=%s model=%s exception_type=%s",
             correlation_id,
-            selected.value,
-            preference.model,
+            model,
             type(error).__name__,
         )
-        return _no_store(
-            {
-                "provider": selected.value,
-                "state": "failed",
-                "tested_at": tested_at,
-                "correlation_id": correlation_id,
-                "provider_request_id": None,
-                "diagnostic": _diagnostic(
-                    DiagnosticSource.STUDY_HUB,
-                    message,
-                    None,
-                ),
-            }
+        return _failed_test(
+            request,
+            correlation_id,
+            tested_at,
+            model,
+            DiagnosticSource.STUDY_HUB,
+            "Study Hub could not complete the connection test",
+            None,
         )
     _llm_settings(request).record_test(
-        selected,
         state="connected",
         tested_at=tested_at,
         provider_request_id=connection.request_id,
     )
     logger.info(
-        "LLM connection test succeeded correlation=%s provider=%s "
-        "model=%s request_id=%s",
+        "OpenAI connection test succeeded correlation=%s model=%s request_id=%s",
         correlation_id,
-        selected.value,
         connection.model,
         connection.request_id,
     )
     return _no_store(
         {
-            "provider": selected.value,
             "state": "connected",
             "tested_at": tested_at,
             "correlation_id": correlation_id,
             "provider_request_id": connection.request_id,
             "diagnostic": None,
+        }
+    )
+
+
+def _failed_test(
+    request: Request,
+    correlation_id: str,
+    tested_at: str,
+    model: str,
+    source: DiagnosticSource,
+    message: str,
+    error: LLMRequestError | None,
+) -> JSONResponse:
+    http_status = error.http_status if error is not None else None
+    request_id = error.provider_request_id if error is not None else None
+    _llm_settings(request).record_test(
+        state="failed",
+        tested_at=tested_at,
+        diagnostic_source=source.value,
+        diagnostic_message=message,
+        http_status=http_status,
+        provider_request_id=request_id,
+    )
+    if error is not None:
+        logger.info(
+            "OpenAI connection test failed correlation=%s model=%s source=%s status=%s "
+            "request_id=%s",
+            correlation_id,
+            model,
+            source.value,
+            http_status,
+            request_id,
+        )
+    return _no_store(
+        {
+            "state": "failed",
+            "tested_at": tested_at,
+            "correlation_id": correlation_id,
+            "provider_request_id": request_id,
+            "diagnostic": _diagnostic(source, message, http_status),
+        }
+    )
+
+
+@router.post("/transcript-prompt")
+def save_transcript_prompt(request: Request, update: PromptUpdate) -> JSONResponse:
+    store = _prompts(request)
+    previous = store.latest()
+    try:
+        saved = store.save(update.text)
+    except PromptInvalid as error:
+        raise HTTPException(422, str(error)) from error
+    return _no_store(
+        {
+            "version": saved.number,
+            "sha256": saved.sha256,
+            "created_at": saved.created_at,
+            "changed": previous is None or previous.number != saved.number,
         }
     )
 
@@ -353,81 +272,20 @@ def apply_tracker(
     return RedirectResponse("/", status_code=303)
 
 
-@api_router.get("/providers/{provider}/models")
-def list_provider_models(request: Request, provider: str) -> JSONResponse:
-    selected = _provider(provider)
-    secrets = cast(SecretStore, request.app.state.secrets)
-    api_key = secrets.get(SECRET_KEYS[selected])
-    if not api_key or not api_key.strip():
-        return _no_store(
-            {
-                "models": list(FALLBACK_MODELS[selected]),
-                "source": "fallback",
-            }
-        )
-    cached = _cached_models(selected)
+@api_router.get("/openai/models")
+def list_openai_models(request: Request) -> JSONResponse:
+    fallback = _no_store({"models": list(FALLBACK_MODELS), "source": "fallback"})
+    if not _llm_service(request).credential_configured():
+        return fallback
+    cached = _cached_models()
     if cached is not None:
         return _no_store({"models": list(cached), "source": "live"})
     try:
-        models = _llm_service(request).providers[selected].list_models(api_key)
+        models = _llm_service(request).list_models()
     except LLMRequestError:
-        return _no_store(
-            {
-                "models": list(FALLBACK_MODELS[selected]),
-                "source": "fallback",
-            }
-        )
-    _cache_models(selected, models)
+        return fallback
+    _cache_models(models)
     return _no_store({"models": list(models), "source": "live"})
-
-
-@api_router.put("/task-assignments/{task}")
-def update_task_assignment(
-    request: Request,
-    task: str,
-    update: TaskAssignmentUpdate,
-) -> JSONResponse:
-    selected_task = _task(task)
-    selected_provider = _body_provider(update.provider)
-    try:
-        saved = _llm_settings(request).set_assignment(
-            selected_task,
-            selected_provider,
-            update.model,
-        )
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
-    return _no_store(
-        {
-            "task": saved.task.value,
-            "provider": saved.provider.value,
-            "model": saved.model,
-            "key_configured": _llm_service(request).credential_configured(
-                saved.provider
-            ),
-        }
-    )
-
-
-def _provider(value: str) -> ProviderName:
-    try:
-        return ProviderName(value)
-    except ValueError as error:
-        raise HTTPException(404, "AI provider was not found") from error
-
-
-def _task(value: str) -> LLMTask:
-    try:
-        return LLMTask(value)
-    except ValueError as error:
-        raise HTTPException(404, "task was not found") from error
-
-
-def _body_provider(value: str) -> ProviderName:
-    try:
-        return ProviderName(value)
-    except ValueError as error:
-        raise HTTPException(422, "AI provider was not found") from error
 
 
 def _llm_service(request: Request) -> LLMService:
@@ -435,11 +293,11 @@ def _llm_service(request: Request) -> LLMService:
 
 
 def _llm_settings(request: Request) -> LLMSettingsRepository:
-    return cast(
-        LLMSettingsRepository,
-        request.app.state.llm_settings,
-    )
+    return cast(LLMSettingsRepository, request.app.state.llm_settings)
 
+
+def _prompts(request: Request) -> TranscriptPromptStore:
+    return cast(TranscriptPromptStore, request.app.state.transcript_prompt)
 
 
 def _no_store(payload: dict[str, object]) -> JSONResponse:
@@ -459,22 +317,22 @@ def _diagnostic(
             "Check the Study Hub service log using the correlation ID."
         ),
         DiagnosticSource.NETWORK: (
-            "Check the NUC internet, DNS, firewall, and system clock."
+            "Check this computer's internet connection, DNS, and clock."
         ),
         DiagnosticSource.AUTHENTICATION: (
-            "Replace this provider credential and test again."
+            "Replace the OpenAI API key and test again."
         ),
         DiagnosticSource.MODEL: (
-            "Choose a model available to this provider account."
+            "Choose a model available to your OpenAI account."
         ),
         DiagnosticSource.REQUEST: (
-            "Review the provider request format and try again."
+            "Check the model name, then try again."
         ),
         DiagnosticSource.QUOTA: (
-            "Check provider billing, quota, and rate limits."
+            "Check OpenAI billing, quota, and rate limits."
         ),
         DiagnosticSource.SERVICE: (
-            "Check the provider status page and try again."
+            "Check status.openai.com and try again."
         ),
     }
     return {

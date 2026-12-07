@@ -2,73 +2,18 @@ from typing import Any
 
 import httpx
 
-from oms_hub.llm.domain import (
-    DEFAULT_GENERATION_OPTIONS,
-    CleanResult,
-    GeneratedText,
-    GenerationOptions,
-    ProviderCapabilities,
-    ProviderConnection,
-    ProviderName,
-)
+from oms_hub.llm.domain import CleanResult, ProviderConnection, ProviderName
 from oms_hub.llm.provider import (
     FIXED_TRANSCRIPT_CONSTRAINTS,
     estimated_cost,
     get_provider_json,
     invalid_response,
     post_provider_json,
-    prompt_with_cacheable_prefix,
-    require_supported_generation_options,
     response_object,
     token_count,
     transcript_input,
 )
 from oms_hub.transcripts.prompt import ApprovedPrompt
-
-
-def openai_output_schema(
-    schema: dict[str, object],
-) -> dict[str, object]:
-    normalized = _normalize_schema_value(schema)
-    if not isinstance(normalized, dict):
-        raise TypeError("OpenAI output schema must be an object")
-    return normalized
-
-
-def _normalize_schema_value(value: object) -> object:
-    if isinstance(value, list):
-        return [_normalize_schema_value(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    prefix_items = value.get("prefixItems")
-    normalized = {
-        "anyOf" if key == "oneOf" else str(key): _normalize_schema_value(item)
-        for key, item in value.items()
-        if key not in {"prefixItems", "default", "discriminator"}
-    }
-    if (
-        "items" not in normalized
-        and isinstance(prefix_items, list)
-        and prefix_items
-    ):
-        candidates = [
-            _normalize_schema_value(item) for item in prefix_items
-        ]
-        normalized["items"] = (
-            candidates[0]
-            if all(item == candidates[0] for item in candidates[1:])
-            else {"anyOf": candidates}
-        )
-    properties = normalized.get("properties")
-    if isinstance(properties, dict):
-        # OpenAI strict Structured Outputs requires every property to be
-        # listed as required and every object to prohibit undeclared keys.
-        # Pydantic represents optional fields with defaults by omitting them
-        # from ``required``; their generated ``anyOf[..., null]`` remains the
-        # nullable representation after we make the key required.
-        normalized["required"] = list(properties)
-        normalized["additionalProperties"] = False
-    return normalized
 
 
 def openai_style_model_ids(
@@ -78,9 +23,7 @@ def openai_style_model_ids(
 ) -> tuple[str, ...]:
     """Extract sorted model ids from an OpenAI-format ``{"data": [...]}`` list.
 
-    Shared by any provider whose model-listing endpoint follows the OpenAI
-    convention of a top-level ``data`` array of ``{"id": ...}`` objects
-    (OpenAI itself, Anthropic, and OpenRouter).
+    The models endpoint returns a top-level ``data`` array of ``{"id": ...}``.
     """
     data = payload.get("data")
     if not isinstance(data, list):
@@ -97,7 +40,6 @@ def openai_style_model_ids(
 
 class OpenAIProvider:
     name = ProviderName.OPENAI
-    capabilities = ProviderCapabilities()
     url = "https://api.openai.com/v1/responses"
     models_url = "https://api.openai.com/v1/models"
 
@@ -131,40 +73,6 @@ class OpenAIProvider:
         )
         return self._clean_result(response, model)
 
-    def generate_text(
-        self,
-        instruction: str,
-        input_text: str,
-        *,
-        api_key: str,
-        model: str,
-        output_schema: dict[str, object],
-        options: GenerationOptions = DEFAULT_GENERATION_OPTIONS,
-    ) -> GeneratedText:
-        require_supported_generation_options(self.name, self.capabilities, options)
-        payload: dict[str, Any] = {
-            "model": model,
-            "store": False,
-            "instructions": instruction,
-            "input": prompt_with_cacheable_prefix(input_text, options),
-            "text": {
-                "format": {
-                    "type": "json_schema",
-                    "name": "structured_output",
-                    "schema": openai_output_schema(output_schema),
-                    "strict": True,
-                }
-            },
-        }
-        if options.max_tokens is not None:
-            payload["max_output_tokens"] = options.max_tokens
-        if options.temperature is not None:
-            payload["temperature"] = options.temperature
-        if model.startswith("gpt-5.6"):
-            payload["reasoning"] = {"effort": "none"}
-        response = self._request(api_key, payload)
-        return self._generated_text(response, model)
-
     def test_connection(
         self,
         api_key: str,
@@ -192,9 +100,6 @@ class OpenAIProvider:
         payload = response_object(response, self.name)
         return openai_style_model_ids(payload, self.name, response)
 
-    def capabilities_for_model(self, model: str) -> ProviderCapabilities:
-        return self.capabilities
-
     def _request(
         self,
         api_key: str,
@@ -213,22 +118,6 @@ class OpenAIProvider:
         response: httpx.Response,
         requested_model: str,
     ) -> CleanResult:
-        generated = self._generated_text(response, requested_model)
-        return CleanResult(
-            text=generated.text,
-            provider=generated.provider,
-            model=generated.model,
-            request_id=generated.request_id,
-            input_tokens=generated.input_tokens,
-            output_tokens=generated.output_tokens,
-            cost_microusd=generated.cost_microusd,
-        )
-
-    def _generated_text(
-        self,
-        response: httpx.Response,
-        requested_model: str,
-    ) -> GeneratedText:
         payload = response_object(response, self.name)
         if payload.get("status") != "completed":
             raise invalid_response(self.name, response)
@@ -267,7 +156,7 @@ class OpenAIProvider:
         returned_model = payload.get("model", requested_model)
         if not isinstance(returned_model, str) or not returned_model:
             raise invalid_response(self.name, response)
-        return GeneratedText(
+        return CleanResult(
             text=cleaned,
             provider=self.name,
             model=returned_model,

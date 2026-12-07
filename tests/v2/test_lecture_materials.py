@@ -25,7 +25,6 @@ def prepared(tmp_path, kind=UploadKind.TRANSCRIPTS):
         study_root=tmp_path / "study",
         icloud_staging_root=tmp_path / "icloud",
         database_url=f"sqlite:///{tmp_path / 'hub.db'}",
-        anki_enabled=False,
     )
     app = create_app(settings)
     if not any(getattr(route, "name", "") == "remove_material" for route in app.routes):

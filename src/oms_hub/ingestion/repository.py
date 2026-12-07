@@ -98,11 +98,7 @@ class IngestionRepository:
         artifact_v2_root: Path | None = None,
         study_root: Path | None = None,
         icloud_root: Path | None = None,
-        transcript_backend: str = "legacy_api",
     ):
-        if transcript_backend not in {"legacy_api", "codex_subscription"}:
-            raise ValueError("unsupported transcript backend")
-        self.transcript_backend = transcript_backend
         self.database = database
         self.artifact_v2_root = artifact_v2_root
         self.study_root = study_root
@@ -591,14 +587,9 @@ class IngestionRepository:
             for job in jobs:
                 if recover_hold(session, "ingestion", str(job.id)):
                     continue
-                gpt = job.backend == "codex_subscription"
-                job.state = (UploadState.NEEDS_REVIEW if gpt else UploadState.QUEUED).value
+                job.state = UploadState.QUEUED.value
                 job.next_attempt_at = None
-                job.error = (
-                    "GPT processing interrupted; inspect the retained attempt "
-                    "before explicit resume"
-                    if gpt else "requeued after an interrupted Hub process"
-                )
+                job.error = "requeued after an interrupted Hub process"
                 item = session.get(UploadItemModel, job.upload_item_id)
                 if item is not None and item.state == UploadState.PROCESSING.value:
                     item.state = job.state
@@ -1266,11 +1257,7 @@ class IngestionRepository:
                 IngestionJobModel(
                     upload_item_id=item_id,
                     action=action,
-                    backend=(
-                        self.transcript_backend
-                        if item.kind == UploadKind.TRANSCRIPTS.value
-                        else "legacy_api"
-                    ),
+                    backend="legacy_api",
                     state=UploadState.QUEUED.value,
                 )
             )

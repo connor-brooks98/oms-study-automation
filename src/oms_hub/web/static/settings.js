@@ -10,14 +10,11 @@
     return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : "";
   };
 
-  const togglePassword = (input, button, providerLabel) => {
+  const togglePassword = (input, button, label) => {
     const revealing = input.type === "password";
     input.type = revealing ? "text" : "password";
     button.textContent = revealing ? "Hide" : "Show";
-    button.setAttribute(
-      "aria-label",
-      `${revealing ? "Hide" : "Show"} ${providerLabel} credential`,
-    );
+    button.setAttribute("aria-label", `${revealing ? "Hide" : "Show"} ${label}`);
   };
 
   const testPresentation = (state) => {
@@ -36,11 +33,11 @@
   const sourceLabels = {
     study_hub: "Study Hub issue",
     network: "Network issue",
-    provider_authentication: "Provider authentication issue",
-    provider_model: "Provider model issue",
-    provider_request: "Provider request issue",
-    provider_quota: "Provider quota issue",
-    provider_service: "Provider service issue",
+    provider_authentication: "OpenAI key issue",
+    provider_model: "OpenAI model issue",
+    provider_request: "OpenAI request issue",
+    provider_quota: "OpenAI quota issue",
+    provider_service: "OpenAI service issue",
   };
 
   const diagnosticLines = (diagnostic, correlationId) => {
@@ -142,56 +139,6 @@
     select.value === CUSTOM_MODEL_VALUE ? customInput.value.trim() : select.value
   );
 
-  const renderNotebookStatus = (card, status) => {
-    const badge = card.querySelector("[data-notebook-badge]");
-    const message = card.querySelector("[data-notebook-status]");
-    const connected = status.state === "connected";
-    const connecting = status.state === "connecting";
-    const unverified = status.state === "unverified";
-    const failed = status.state === "failed";
-
-    badge.textContent = connecting
-      ? "Connecting"
-      : connected ? "Connected" : unverified ? "Not verified"
-        : failed ? "Connection failed" : "Not connected";
-    badge.classList.toggle("sh-pill--ok", connected);
-    badge.classList.toggle("sh-pill--info", connecting || unverified);
-    badge.classList.toggle("sh-pill--err", failed);
-
-    if (connecting) {
-      message.textContent = status.message
-        || "Finish signing in using the browser window on this Study Hub device.";
-    } else if (connected) {
-      message.textContent = "Gemini Notebook is connected.";
-    } else if (unverified) {
-      message.textContent = status.message
-        || "Notebook connection could not be verified. Use Test connection to try again.";
-    } else if (failed) {
-      message.textContent = status.message || "Notebook connection failed. Try again.";
-    } else if (status.message) {
-      message.textContent = status.message;
-    }
-  };
-
-  const promptPathAction = (value) => (
-    String(value || "").trim() ? "save" : "select"
-  );
-
-  const promptRoutes = (kind) => ({
-    select: `/settings/generation/prompts/${kind}/select`,
-    save: `/settings/generation/prompts/${kind}`,
-    test: `/settings/generation/prompts/${kind}/test`,
-  });
-
-  const catalogMessage = (result) => {
-    const count = Number(result?.choice_count || 0);
-    const issues = Array.isArray(result?.issues) ? result.issues : [];
-    const choiceText = `${count} prompt ${count === 1 ? "choice is" : "choices are"} ready.`;
-    if (!issues.length) return choiceText;
-    const warning = issues.map((item) => item.message).join(" · ");
-    return `${choiceText} ${issues.length} ${issues.length === 1 ? "warning" : "warnings"}: ${warning}`;
-  };
-
   const setTestState = (button, state, statusBadge) => {
     const presentation = testPresentation(state);
     button.textContent = state === "testing" ? presentation.label : "Test connection";
@@ -225,451 +172,141 @@
     callback();
   };
 
+  const initializeOpenAI = (documentRef, fetchImpl, token) => {
+    const card = documentRef.querySelector("[data-provider-card]");
+    if (!card) return;
+    const credential = card.querySelector("[data-credential-input]");
+    const toggle = card.querySelector("[data-toggle-password]");
+    const configured = card.querySelector("[data-configured-state]");
+    const message = card.querySelector("[data-provider-message]");
+    const diagnostic = card.querySelector("[data-diagnostic]");
+    const testButton = card.querySelector("[data-test-connection]");
+    const connectionState = card.querySelector("[data-connection-state]");
+    const model = card.querySelector("[data-model-select]");
+    const customModel = card.querySelector("[data-model-custom]");
+    const initialModel = model.value;
+    let fetchedModels = [];
+
+    const refreshModelOptions = (currentModel) => {
+      populateModelSelect(documentRef, model, customModel, fetchedModels, currentModel);
+    };
+    const resetTest = () => {
+      setTestState(testButton, "neutral", connectionState);
+      renderDiagnostic(diagnostic, null, null);
+    };
+
+    model.addEventListener("change", () => syncCustomModelVisibility(model, customModel));
+    void getJson(fetchImpl, "/api/settings/openai/models")
+      .then((result) => {
+        fetchedModels = Array.isArray(result.models) ? result.models : [];
+        refreshModelOptions(initialModel);
+      })
+      .catch(() => refreshModelOptions(initialModel));
+
+    toggle.addEventListener("click", () => togglePassword(credential, toggle, "OpenAI API key"));
+
+    card.querySelector("[data-save-credential]").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      message.textContent = "Saving key…";
+      try {
+        const result = await postJson(
+          fetchImpl, "/settings/openai/credential", { credential: credential.value }, token(),
+        );
+        credential.value = "";
+        credential.type = "password";
+        toggle.textContent = "Show";
+        configured.textContent = result.configured ? "Key saved" : "No key saved";
+        configured.classList.toggle("sh-pill--ok", result.configured);
+        message.textContent = result.configured ? "Key saved to the keychain." : "No key is saved.";
+        resetTest();
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    card.querySelector("[data-save-model]").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      message.textContent = "Saving model…";
+      try {
+        const result = await postJson(
+          fetchImpl,
+          "/settings/openai/model",
+          { model: resolvedModelValue(model, customModel) },
+          token(),
+        );
+        refreshModelOptions(result.model);
+        message.textContent = "Model saved.";
+        resetTest();
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    testButton.addEventListener("click", async () => {
+      testButton.disabled = true;
+      setTestState(testButton, "testing", connectionState);
+      message.textContent = "Testing the selected model with a small request…";
+      renderDiagnostic(diagnostic, null, null);
+      try {
+        const result = await postJson(fetchImpl, "/settings/openai/test", {}, token());
+        setTestState(testButton, result.state, connectionState);
+        message.textContent = result.state === "connected"
+          ? "OpenAI key and model are ready."
+          : "The connection test found a problem.";
+        renderDiagnostic(diagnostic, result.diagnostic, result.correlation_id);
+      } catch (error) {
+        setTestState(testButton, "failed", connectionState);
+        message.textContent = error.message;
+      } finally {
+        testButton.disabled = false;
+      }
+    });
+  };
+
+  const promptSavedMessage = (result) => (
+    result.changed
+      ? `Saved as version ${result.version}. New transcripts use it.`
+      : `No changes. Version ${result.version} is current.`
+  );
+
+  const initializePrompt = (documentRef, fetchImpl, token) => {
+    const card = documentRef.querySelector("[data-prompt-card]");
+    if (!card) return;
+    const text = card.querySelector("[data-prompt-text]");
+    const status = card.querySelector("[data-prompt-status]");
+    const message = card.querySelector("[data-prompt-message]");
+    const save = card.querySelector("[data-save-prompt]");
+    text.addEventListener("input", () => { message.textContent = "Unsaved changes."; });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      message.textContent = "Saving prompt…";
+      try {
+        const result = await postJson(
+          fetchImpl, "/settings/transcript-prompt", { text: text.value }, token(),
+        );
+        status.textContent = `Version ${result.version} · saved`;
+        message.textContent = promptSavedMessage(result);
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    });
+  };
+
   const initialize = (documentRef, fetchImpl) => {
     const token = () => csrfToken(documentRef);
-    documentRef.querySelectorAll("[data-provider-card]").forEach((card) => {
-      const provider = card.dataset.provider;
-      const providerLabel = card.querySelector("h3").textContent.trim();
-      const credential = card.querySelector("[data-credential-input]");
-      const toggle = card.querySelector("[data-toggle-password]");
-      const configured = card.querySelector("[data-configured-state]");
-      const message = card.querySelector("[data-provider-message]");
-      const diagnostic = card.querySelector("[data-diagnostic]");
-      const testButton = card.querySelector("[data-test-connection]");
-      const connectionState = card.querySelector("[data-connection-state]");
-      const model = card.querySelector("[data-model-select]");
-      const customModel = card.querySelector("[data-model-custom]");
-      const initialModel = model.value;
-      let fetchedModels = [];
-
-      const refreshModelOptions = (currentModel) => {
-        populateModelSelect(documentRef, model, customModel, fetchedModels, currentModel);
-      };
-
-      model.addEventListener("change", () => syncCustomModelVisibility(model, customModel));
-
-      void getJson(fetchImpl, `/api/settings/providers/${provider}/models`)
-        .then((result) => {
-          fetchedModels = Array.isArray(result.models) ? result.models : [];
-          refreshModelOptions(initialModel);
-        })
-        .catch(() => {
-          refreshModelOptions(initialModel);
-        });
-
-      toggle.addEventListener("click", () => {
-        togglePassword(credential, toggle, providerLabel);
-      });
-
-      card.querySelector("[data-save-credential]").addEventListener("click", async (event) => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        message.textContent = "Saving credential…";
-        try {
-          const result = await postJson(
-            fetchImpl,
-            `/settings/ai/${provider}/credential`,
-            { credential: credential.value },
-            token(),
-          );
-          credential.value = "";
-          credential.type = "password";
-          toggle.textContent = "Show";
-          configured.textContent = result.configured ? "Configured" : "Not configured";
-          configured.classList.toggle("sh-pill--ok", result.configured);
-          message.textContent = result.configured
-            ? "Credential saved securely."
-            : "No credential is configured.";
-          setTestState(testButton, "neutral", connectionState);
-          renderDiagnostic(diagnostic, null, null);
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          button.disabled = false;
-        }
-      });
-
-      card.querySelector("[data-save-model]").addEventListener("click", async (event) => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        message.textContent = "Saving model…";
-        try {
-          const result = await postJson(
-            fetchImpl,
-            `/settings/ai/${provider}/model`,
-            { model: resolvedModelValue(model, customModel) },
-            token(),
-          );
-          refreshModelOptions(result.model);
-          message.textContent = "Model saved.";
-          setTestState(testButton, "neutral", connectionState);
-          renderDiagnostic(diagnostic, null, null);
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          button.disabled = false;
-        }
-      });
-
-      testButton.addEventListener("click", async () => {
-        testButton.disabled = true;
-        setTestState(testButton, "testing", connectionState);
-        message.textContent = "Testing the selected model with a small request…";
-        renderDiagnostic(diagnostic, null, null);
-        try {
-          const result = await postJson(
-            fetchImpl,
-            `/settings/ai/${provider}/test`,
-            {},
-            token(),
-          );
-          setTestState(testButton, result.state, connectionState);
-          message.textContent = result.state === "connected"
-            ? "Provider and model are ready."
-            : "The connection test found a problem.";
-          renderDiagnostic(
-            diagnostic,
-            result.diagnostic,
-            result.correlation_id,
-          );
-        } catch (error) {
-          setTestState(testButton, "failed", connectionState);
-          message.textContent = error.message;
-        } finally {
-          testButton.disabled = false;
-        }
-      });
-    });
-
-    const voyageCard = documentRef.querySelector("[data-voyage-card]");
-    if (voyageCard) {
-      const credential = voyageCard.querySelector("[data-voyage-credential]");
-      const toggle = voyageCard.querySelector("[data-voyage-toggle]");
-      const configured = voyageCard.querySelector("[data-voyage-configured]");
-      const message = voyageCard.querySelector("[data-voyage-message]");
-      toggle.addEventListener("click", () => togglePassword(credential, toggle, "Voyage AI"));
-      voyageCard.querySelector("[data-save-voyage]").addEventListener("click", async (event) => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        message.textContent = "Saving credential…";
-        try {
-          const result = await postJson(
-            fetchImpl,
-            "/settings/anki/voyage/credential",
-            { credential: credential.value },
-            token(),
-          );
-          credential.value = "";
-          credential.type = "password";
-          toggle.textContent = "Show";
-          configured.textContent = result.configured ? "Configured" : "Not configured";
-          configured.classList.toggle("sh-pill--ok", result.configured);
-          message.textContent = result.configured ? "Credential saved securely." : "No credential is configured.";
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          button.disabled = false;
-        }
-      });
-    }
-
-    documentRef.querySelectorAll("[data-assignment-row]").forEach((row) => {
-      const task = row.dataset.task;
-      const providerSelect = row.querySelector("[data-assignment-provider]");
-      const modelSelect = row.querySelector("[data-assignment-model]");
-      const customModel = row.querySelector("[data-assignment-custom]");
-      const saveButton = row.querySelector("[data-save-assignment]");
-      const keyState = row.querySelector("[data-assignment-key]");
-      const message = row.querySelector("[data-assignment-message]");
-      const gate = row.querySelector("[data-openrouter-gate]");
-      const initialModel = modelSelect.value;
-      let fetchedModels = [];
-
-      const controls = [providerSelect, modelSelect, customModel, saveButton, gate]
-        .filter(Boolean);
-      const setBusy = (busy) => {
-        controls.forEach((control) => {
-          control.disabled = busy;
-        });
-      };
-
-      const refreshModelOptions = (currentModel) => {
-        populateModelSelect(documentRef, modelSelect, customModel, fetchedModels, currentModel);
-      };
-
-      const loadModelsForProvider = async (provider, currentModel) => {
-        try {
-          const result = await getJson(fetchImpl, `/api/settings/providers/${provider}/models`);
-          fetchedModels = Array.isArray(result.models) ? result.models : [];
-        } catch (error) {
-          fetchedModels = [];
-          message.textContent = error.message;
-        }
-        refreshModelOptions(currentModel);
-      };
-
-      modelSelect.addEventListener("change", () => {
-        syncCustomModelVisibility(modelSelect, customModel);
-      });
-
-      providerSelect.addEventListener("change", () => {
-        void loadModelsForProvider(providerSelect.value, "");
-      });
-
-      saveButton.addEventListener("click", async () => {
-        setBusy(true);
-        message.textContent = "Saving assignment…";
-        try {
-          const result = await postJson(
-            fetchImpl,
-            `/api/settings/task-assignments/${task}`,
-            {
-              provider: providerSelect.value,
-              model: resolvedModelValue(modelSelect, customModel),
-            },
-            token(),
-            "PUT",
-          );
-          keyState.textContent = result.key_configured
-            ? "Key configured"
-            : "Key not configured";
-          keyState.classList.toggle("sh-pill--ok", result.key_configured);
-          refreshModelOptions(result.model);
-          message.textContent = "Assignment saved.";
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          setBusy(false);
-        }
-      });
-
-      if (gate) {
-        gate.addEventListener("change", async () => {
-          try {
-            const result = await postJson(
-              fetchImpl,
-              "/settings/accuracy-gate",
-              { enabled: gate.checked },
-              token(),
-            );
-            gate.checked = result.enabled;
-            message.textContent = result.enabled
-              ? "Publication will wait for medical review."
-              : "Medical review gate disabled.";
-          } catch (error) {
-            gate.checked = !gate.checked;
-            message.textContent = error.message;
-          }
-        });
-      }
-
-      void loadModelsForProvider(providerSelect.value, initialModel);
-    });
-
-    documentRef.querySelectorAll("[data-prompt-card]").forEach((card) => {
-      const kind = card.dataset.prompt;
-      const routes = promptRoutes(kind);
-      const input = card.querySelector("[data-prompt-path]");
-      const message = card.querySelector("[data-prompt-message]");
-      const pathButton = card.querySelector("[data-save-prompt]");
-      const updatePromptAction = () => {
-        pathButton.textContent = promptPathAction(input.value) === "select"
-          ? "Select Path"
-          : "Save Path";
-      };
-      input.addEventListener("input", updatePromptAction);
-      pathButton.addEventListener("click", async () => {
-        pathButton.disabled = true;
-        try {
-          if (promptPathAction(input.value) === "select") {
-            message.textContent = "Choose the Obsidian prompt on the NUC…";
-            const result = await postJson(
-              fetchImpl,
-              routes.select,
-              {},
-              token(),
-            );
-            if (result.selected) {
-              input.value = result.path;
-              updatePromptAction();
-              message.textContent = "Path selected. Click Save Path to keep it.";
-            } else {
-              message.textContent = "No prompt file was selected.";
-            }
-            return;
-          }
-          await postJson(
-            fetchImpl,
-            routes.save,
-            { path: input.value },
-            token(),
-          );
-          message.textContent = "Prompt path saved.";
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          pathButton.disabled = false;
-        }
-      });
-      const testPromptButton = card.querySelector("[data-test-prompt]");
-      testPromptButton.addEventListener("click", async () => {
-        testPromptButton.disabled = true;
-        try {
-          const result = await postJson(
-            fetchImpl,
-            routes.test,
-            {},
-            token(),
-          );
-          message.textContent = result.state === "valid"
-            ? "Prompt file is ready."
-            : result.message;
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          testPromptButton.disabled = false;
-        }
-      });
-    });
-
-    const ankiPromptCard = documentRef.querySelector("[data-anki-prompt-directory]");
-    if (ankiPromptCard) {
-      const input = ankiPromptCard.querySelector("[data-anki-prompt-directory-path]");
-      const action = ankiPromptCard.querySelector("[data-save-anki-prompt-directory]");
-      const testButton = ankiPromptCard.querySelector("[data-test-anki-prompt-directory]");
-      const message = ankiPromptCard.querySelector("[data-anki-prompt-directory-message]");
-      const updateAction = () => {
-        action.textContent = promptPathAction(input.value) === "select"
-          ? "Select Folder"
-          : "Save Path";
-      };
-      input.addEventListener("input", updateAction);
-      action.addEventListener("click", async () => {
-        action.disabled = true;
-        try {
-          if (promptPathAction(input.value) === "select") {
-            const result = await postJson(
-              fetchImpl,
-              "/settings/anki/prompts/directory/select",
-              {},
-              token(),
-            );
-            if (!result.selected) {
-              message.textContent = "No prompt folder was selected.";
-              return;
-            }
-            input.value = result.path;
-            updateAction();
-            message.textContent = "Folder selected. Click Save Path to keep it.";
-            return;
-          }
-          await postJson(
-            fetchImpl,
-            "/settings/anki/prompts/directory",
-            { path: input.value },
-            token(),
-          );
-          message.textContent = "Anki prompt directory saved.";
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          action.disabled = false;
-        }
-      });
-      testButton.addEventListener("click", async () => {
-        testButton.disabled = true;
-        try {
-          const result = await postJson(
-            fetchImpl,
-            "/settings/anki/prompts/directory/test",
-            {},
-            token(),
-          );
-          message.textContent = catalogMessage(result);
-        } catch (error) {
-          message.textContent = error.message;
-        } finally {
-          testButton.disabled = false;
-        }
-      });
-    }
-
-    const runtimePortCard = documentRef.querySelector("[data-runtime-anki-port]");
-    if (runtimePortCard) {
-      const input = runtimePortCard.querySelector("[data-runtime-port-input]");
-      const saveButton = runtimePortCard.querySelector("[data-runtime-save]");
-      const clearButton = runtimePortCard.querySelector("[data-runtime-clear]");
-      const source = runtimePortCard.querySelector("[data-runtime-port-source]");
-      const message = runtimePortCard.querySelector("[data-runtime-message]");
-
-      const renderRuntime = (result) => {
-        input.value = String(result.anki_connect_port);
-        const staged = result.source === "staged_override";
-        const active = result.source === "active_override";
-        source.textContent = staged
-          ? "Staged override"
-          : active ? "Active override" : "Deployment value";
-        source.classList.toggle("sh-pill--ok", staged || active);
-        clearButton.disabled = result.source === "environment";
-        message.textContent = result.message || (
-          active
-            ? "The audited AnkiConnect override is active; no restart is required."
-            : result.restart_required && result.source === "environment"
-              ? "The deployment value will take effect after Study Hub restarts."
-              : result.restart_required
-                ? "A restart is required before the staged override takes effect."
-                : "Using the managed deployment value."
-        );
-      };
-
-      saveButton.addEventListener("click", async () => {
-        saveButton.disabled = true;
-        clearButton.disabled = true;
-        message.textContent = "Staging AnkiConnect port…";
-        try {
-          const result = await postJson(
-            fetchImpl,
-            "/settings/runtime/anki-connect-port",
-            { port: Number(input.value) },
-            token(),
-            "PUT",
-          );
-          renderRuntime(result);
-        } catch (error) {
-          message.textContent = error.message;
-          clearButton.disabled = source.textContent === "Deployment value";
-        } finally {
-          saveButton.disabled = false;
-        }
-      });
-
-      clearButton.addEventListener("click", async () => {
-        saveButton.disabled = true;
-        clearButton.disabled = true;
-        message.textContent = "Resetting to the deployment value…";
-        try {
-          const result = await postJson(
-            fetchImpl,
-            "/settings/runtime/anki-connect-port",
-            {},
-            token(),
-            "DELETE",
-          );
-          renderRuntime(result);
-        } catch (error) {
-          message.textContent = error.message;
-          clearButton.disabled = false;
-        } finally {
-          saveButton.disabled = false;
-        }
-      });
-    }
-
-
+    initializeOpenAI(documentRef, fetchImpl, token);
+    initializePrompt(documentRef, fetchImpl, token);
   };
 
   const api = {
-    catalogMessage,
     csrfToken,
     diagnosticLines,
     getJson,
@@ -677,17 +314,15 @@
     modelOptionValues,
     populateModelSelect,
     postJson,
-    promptPathAction,
-    promptRoutes,
-    renderNotebookStatus,
+    promptSavedMessage,
     resolvedModelValue,
     runWhenReady,
     setTestState,
     syncCustomModelVisibility,
     testPresentation,
     togglePassword,
+    CUSTOM_MODEL_VALUE,
   };
-
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   }

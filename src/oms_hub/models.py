@@ -295,19 +295,6 @@ class LLMProviderSettingModel(Base):
     )
 
 
-class LLMTaskAssignmentModel(Base):
-    __tablename__ = "llm_task_assignments"
-
-    task: Mapped[str] = mapped_column(String(30), primary_key=True)
-    provider: Mapped[str] = mapped_column(String(30))
-    model: Mapped[str] = mapped_column(String(200))
-    updated_at: Mapped[str] = mapped_column(
-        String(40),
-        default=utc_now,
-        onupdate=utc_now,
-    )
-
-
 class IngestionJobModel(Base):
     __tablename__ = "ingestion_jobs"
     __table_args__ = (UniqueConstraint("upload_item_id", "action"),)
@@ -333,14 +320,18 @@ class IngestionJobModel(Base):
     )
 
 
-class StudyPromptSettingModel(Base):
-    __tablename__ = "study_prompt_settings"
+class TranscriptPromptVersionModel(Base):
+    """Each saved transcript cleaning prompt; the newest one cleans new transcripts.
 
-    kind: Mapped[str] = mapped_column(String(30), primary_key=True)
-    path: Mapped[str] = mapped_column(Text, default="")
-    last_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    last_modified_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    updated_at: Mapped[str] = mapped_column(String(40), default=utc_now, onupdate=utc_now)
+    Cleaned transcript revisions record the prompt's sha256 in ``prompt_sha256``.
+    """
+
+    __tablename__ = "transcript_prompt_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[str] = mapped_column(String(40), default=utc_now)
 
 
 class LectureArtifactWriteClaimModel(Base):

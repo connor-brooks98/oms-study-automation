@@ -1954,6 +1954,13 @@ code { overflow-wrap: anywhere; }
   font-weight: 700;
 }
 .tracker-settings { margin-top: 1.5rem; }
+.prompt-textarea {
+  width: 100%;
+  min-height: 18rem;
+  resize: vertical;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  line-height: 1.5;
+}
 
 .studio-source-grid {
   display: grid;

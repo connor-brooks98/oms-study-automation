@@ -20,7 +20,7 @@ from oms_hub.repositories import CatalogRepository
 from oms_hub.routing import expanded_path
 from oms_hub.security.secret_store import KeyringSecretStore
 from oms_hub.tracker_import import TrackerImporter
-from oms_hub.transcripts.prompt import PromptLoader
+from oms_hub.transcripts.prompt import MAX_PROMPT_BYTES, PromptInvalid, TranscriptPromptStore
 
 logger = logging.getLogger(__name__)
 
@@ -107,45 +107,36 @@ def openai_set_key(args: argparse.Namespace) -> int:
     if not value:
         raise SystemExit("API key cannot be empty")
     KeyringSecretStore().set("openai-api-key", value)
-    print("OpenAI API key stored in Windows Credential Manager")
+    print("OpenAI API key stored in the system keychain")
     return 0
 
 
-def prompt_initialize(args: argparse.Namespace) -> int:
-    del args
+def prompt_import(args: argparse.Namespace) -> int:
+    """Save a prompt file (such as the NUC's Obsidian prompt) as the next version."""
+    path = Path(args.path)
+    try:
+        with path.open("rb") as source:
+            payload = source.read(MAX_PROMPT_BYTES + 1)
+        text = payload.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise SystemExit(f"Cannot read a UTF-8 prompt from {path}") from error
     settings = Settings()
-    if settings.transcript_prompt_path is None:
-        raise SystemExit("OMS_HUB_TRANSCRIPT_PROMPT_PATH is required")
-    path = PromptLoader(
-        expanded_path(settings.transcript_prompt_path),
-        None,
-    ).initialize()
-    print(f"prompt={path}")
-    return 0
-
-
-def prompt_fingerprint(args: argparse.Namespace) -> int:
-    del args
-    settings = Settings()
-    if settings.transcript_prompt_path is None:
-        raise SystemExit("OMS_HUB_TRANSCRIPT_PROMPT_PATH is required")
-    prompt = PromptLoader(
-        expanded_path(settings.transcript_prompt_path),
-        None,
-    ).inspect()
-    print(f"OMS_HUB_TRANSCRIPT_PROMPT_SHA256={prompt.sha256}")
+    database = Database(settings.database_url)
+    database.migrate()
+    try:
+        version = TranscriptPromptStore(database).save(text)
+    except PromptInvalid as error:
+        raise SystemExit(str(error)) from error
+    finally:
+        database.close()
+    print(f"transcript_prompt_version={version.number} sha256={version.sha256}")
     return 0
 
 
 def validate_config(args: argparse.Namespace) -> int:
     del args
     settings = Settings()
-    if settings.transcript_prompt_path is None:
-        raise SystemExit("OMS_HUB_TRANSCRIPT_PROMPT_PATH is required")
-    required_paths = {
-        "study root": expanded_path(settings.study_root),
-        "transcript prompt": expanded_path(settings.transcript_prompt_path),
-    }
+    required_paths = {"study root": expanded_path(settings.study_root)}
     if settings.icloud_staging_root is None:
         raise SystemExit("OMS_HUB_ICLOUD_STAGING_ROOT is required")
     required_paths["iCloud staging root"] = expanded_path(
@@ -164,12 +155,14 @@ def validate_config(args: argparse.Namespace) -> int:
     )
     if not all(access_values):
         raise SystemExit("Cloudflare hostname, issuer, audience, and email are required")
-    prompt = PromptLoader(
-        expanded_path(settings.transcript_prompt_path),
-        settings.transcript_prompt_sha256,
-    ).current()
-    Database(settings.database_url).migrate()
-    print(f"configuration=valid prompt_sha256={prompt.sha256}")
+    database = Database(settings.database_url)
+    try:
+        database.migrate()
+        prompt = TranscriptPromptStore(database).latest()
+    finally:
+        database.close()
+    version = f"version {prompt.number}" if prompt is not None else "not saved yet"
+    print(f"configuration=valid transcript_prompt={version}")
     return 0
 
 
@@ -193,11 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
     openai_key = commands.add_parser("openai-set-key")
     openai_key.set_defaults(handler=openai_set_key)
 
-    init_prompt = commands.add_parser("prompt-init")
-    init_prompt.set_defaults(handler=prompt_initialize)
-
-    fingerprint_prompt = commands.add_parser("prompt-fingerprint")
-    fingerprint_prompt.set_defaults(handler=prompt_fingerprint)
+    import_prompt = commands.add_parser("prompt-import")
+    import_prompt.add_argument("path")
+    import_prompt.set_defaults(handler=prompt_import)
 
     validate = commands.add_parser("validate-config")
     validate.set_defaults(handler=validate_config)

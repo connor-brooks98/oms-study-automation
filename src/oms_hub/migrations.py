@@ -22,16 +22,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import inspect, select, text
+from sqlalchemy import inspect, text
+from sqlalchemy.dialects import sqlite as sqlite_dialect
+from sqlalchemy.schema import CreateTable
 
-from oms_hub.llm.catalog import FALLBACK_MODELS
-from oms_hub.llm.domain import LLMTask, ProviderName
-from oms_hub.llm.repository import DEFAULT_MODELS
 from oms_hub.models import (
     Base,
     LecturePassResourceModel,
-    LLMProviderSettingModel,
-    LLMTaskAssignmentModel,
     SchemaVersionModel,
 )
 
@@ -116,13 +113,18 @@ UNMAPPED_TABLES = frozenset(
         "anki_verdict_cache",
         "course_curation_policy",
         "google_connection",
+        "llm_task_assignments",
         "runtime_setting_audit",
         "runtime_settings",
         "study_ai_settings",
         "study_chat_conversations",
         "study_chat_requests",
+        "study_prompt_settings",
     }
 )
+# Kept tables that v43 introduces; the v42 retirement creates them.
+NEW_TABLES = frozenset({"transcript_prompt_versions"})
+_SQLITE = sqlite_dialect.dialect()
 # study_revisions keeps import_id as data once the import audit is removed.
 _RETIRED_REFERENCE = "existing_artifact_imports"
 _FK_ACTIONS = (
@@ -180,35 +182,9 @@ def _schema_version(database: Database) -> int | None:
 
 def _create_baseline(database: Database) -> None:
     database.create_schema()
-    _seed_llm_task_assignments(database)
     with database.session() as session:
         session.add_all(LecturePassResourceModel(name=name) for name in DEFAULT_PASS_RESOURCES)
         session.add(SchemaVersionModel(id=1, version=LATEST_SCHEMA_VERSION))
-
-
-def _seed_llm_task_assignments(database: Database) -> None:
-    """Give every LLM task an assignment, leaving existing rows untouched."""
-    with database.session() as session:
-        existing = {row.task for row in session.scalars(select(LLMTaskAssignmentModel))}
-        missing = {task.value for task in LLMTask} - existing
-        if not missing:
-            return
-        active = session.scalar(
-            select(LLMProviderSettingModel).where(LLMProviderSettingModel.active.is_(True))
-        )
-        if active is not None:
-            default = (active.provider, active.model)
-        else:
-            default = (ProviderName.OPENAI.value, DEFAULT_MODELS[ProviderName.OPENAI])
-        seeds = {
-            LLMTask.ACCURACY_REVIEW.value: (
-                ProviderName.OPENROUTER.value,
-                FALLBACK_MODELS[ProviderName.OPENROUTER][0],
-            ),
-        }
-        for task in sorted(missing):
-            provider, model = seeds.get(task, default)
-            session.add(LLMTaskAssignmentModel(task=task, provider=provider, model=model))
 
 
 def _sqlite_path(database: Database) -> Path | None:
@@ -292,7 +268,7 @@ def _retire_in_transaction(connection: sqlite3.Connection, kept: frozenset[str])
     if version is None or version[0] != RETIREMENT_SOURCE_VERSION:
         raise MigrationRefused("database changed version during retirement")
     tables = _table_names(connection)
-    missing = sorted(kept - tables)
+    missing = sorted(kept - tables - NEW_TABLES)
     if missing:
         raise MigrationRefused("v42 database is missing kept tables: " + ", ".join(missing))
     unknown = sorted(tables - kept - RETIRED_TABLES - UNMAPPED_TABLES)
@@ -315,6 +291,12 @@ def _retire_in_transaction(connection: sqlite3.Connection, kept: frozenset[str])
         f"DELETE FROM lecture_steps WHERE name IN ({placeholders})", RETIRED_STEP_NAMES
     )
     connection.execute("DELETE FROM process_controls WHERE family <> 'ingestion'")
+    # The ChatGPT subscription backend is gone; its jobs clean through OpenAI.
+    connection.execute(
+        "UPDATE ingestion_jobs SET backend='legacy_api' WHERE backend <> 'legacy_api'"
+    )
+    for table in sorted(NEW_TABLES - tables):
+        connection.execute(str(CreateTable(Base.metadata.tables[table]).compile(dialect=_SQLITE)))
 
     dangling = _dangling_references(connection)
     if dangling:

@@ -16,7 +16,7 @@ test("password toggle reveals only the current input", () => {
   settings.togglePassword(input, button, "OpenAI");
   assert.equal(input.type, "text");
   assert.equal(button.textContent, "Hide");
-  assert.equal(button.attributes["aria-label"], "Hide OpenAI credential");
+  assert.equal(button.attributes["aria-label"], "Hide OpenAI");
 
   settings.togglePassword(input, button, "OpenAI");
   assert.equal(input.type, "password");
@@ -87,40 +87,19 @@ test("postJson sends CSRF protection and never puts a credential in the URL", as
   assert.equal(captured.options.body.includes("sentinel-secret"), true);
 });
 
-test("Voyage credential is sent only in a CSRF-protected JSON body", async () => {
-  let captured;
-  const fakeFetch = async (url, options) => {
-    captured = { url, options };
-    return { ok: true, json: async () => ({ configured: true }) };
-  };
-
-  await settings.postJson(
-    fakeFetch,
-    "/settings/anki/voyage/credential",
-    { credential: "voyage-secret" },
-    "csrf-token",
-  );
-
-  assert.equal(captured.url, "/settings/anki/voyage/credential");
-  assert.equal(captured.url.includes("voyage-secret"), false);
-  assert.equal(captured.options.headers["X-CSRF-Token"], "csrf-token");
-  assert.equal(captured.options.headers["Content-Type"], "application/json");
-  assert.equal(captured.options.body, '{"credential":"voyage-secret"}');
-});
-
 test("diagnostics return safe text fields without HTML", () => {
   const lines = settings.diagnosticLines({
     source: "provider_authentication",
-    message: "Gemini rejected the credential",
+    message: "OpenAI rejected the credential",
     http_status: 401,
-    next_action: "Replace this provider credential and test again.",
+    next_action: "Replace the OpenAI API key and test again.",
   }, "correlation-1");
 
   assert.deepEqual(lines, [
-    "Provider authentication issue",
-    "Gemini rejected the credential",
+    "OpenAI key issue",
+    "OpenAI rejected the credential",
     "HTTP 401",
-    "Replace this provider credential and test again.",
+    "Replace the OpenAI API key and test again.",
     "Study Hub reference: correlation-1",
   ]);
 });
@@ -128,16 +107,16 @@ test("diagnostics return safe text fields without HTML", () => {
 test("invalid provider requests have a distinct safe diagnostic", () => {
   const lines = settings.diagnosticLines({
     source: "provider_request",
-    message: "Anthropic rejected the request",
+    message: "OpenAI rejected the request",
     http_status: 400,
-    next_action: "Review the provider request format and try again.",
+    next_action: "Check the model name, then try again.",
   }, "correlation-2");
 
   assert.deepEqual(lines, [
-    "Provider request issue",
-    "Anthropic rejected the request",
+    "OpenAI request issue",
+    "OpenAI rejected the request",
     "HTTP 400",
-    "Review the provider request format and try again.",
+    "Check the model name, then try again.",
     "Study Hub reference: correlation-2",
   ]);
 });
@@ -176,84 +155,6 @@ test("settings wait for DOMContentLoaded while the page is loading", () => {
 
   listener();
   assert.equal(starts, 1);
-});
-
-test("Notebook connecting state is rendered without Google Docs surfaces", () => {
-  const badge = {
-    textContent: "",
-    classList: { toggle() {} },
-  };
-  const message = { textContent: "" };
-  const card = {
-    querySelector(selector) {
-      if (selector === "[data-notebook-badge]") return badge;
-      if (selector === "[data-notebook-status]") return message;
-      throw new Error(`unexpected selector: ${selector}`);
-    },
-  };
-
-  settings.renderNotebookStatus(card, {
-    state: "connecting",
-    message: "Complete Google sign-in in the browser window.",
-  });
-
-  assert.equal(badge.textContent, "Connecting");
-  assert.equal(
-    message.textContent,
-    "Complete Google sign-in in the browser window.",
-  );
-});
-
-test("Notebook failures use an error pill instead of a neutral label", () => {
-  const changes = [];
-  const badge = {
-    textContent: "",
-    classList: {
-      toggle(name, active) { changes.push(`${name}:${active}`); },
-    },
-  };
-  const message = { textContent: "" };
-  const card = {
-    querySelector(selector) {
-      if (selector === "[data-notebook-badge]") return badge;
-      if (selector === "[data-notebook-status]") return message;
-      throw new Error(`unexpected selector: ${selector}`);
-    },
-  };
-
-  settings.renderNotebookStatus(card, {
-    state: "failed",
-    message: "Google denied the connection.",
-  });
-
-  assert.equal(badge.textContent, "Connection failed");
-  assert.equal(message.textContent, "Google denied the connection.");
-  assert.ok(changes.includes("sh-pill--err:true"));
-});
-
-test("prompt action changes from select to save after a path is chosen", () => {
-  assert.equal(settings.promptPathAction(""), "select");
-  assert.equal(settings.promptPathAction("   "), "select");
-  assert.equal(
-    settings.promptPathAction("C:\\Vault\\Outline Prompt.md"),
-    "save",
-  );
-});
-
-test("transcript prompt routes use the shared prompt settings endpoints", () => {
-  assert.deepEqual(settings.promptRoutes("transcript"), {
-    select: "/settings/generation/prompts/transcript/select",
-    save: "/settings/generation/prompts/transcript",
-    test: "/settings/generation/prompts/transcript/test",
-  });
-});
-
-test("catalog status reports valid choices and warnings", () => {
-  assert.equal(settings.catalogMessage({
-    state: "valid",
-    choice_count: 3,
-    issues: [{ message: "bad.md: unsupported schema" }],
-  }), "3 prompt choices are ready. 1 warning: bad.md: unsupported schema");
 });
 
 test("postJson surfaces a friendly message when the response body is not JSON", async () => {
@@ -413,307 +314,9 @@ class FakeDocument extends FakeElement {
   }
 }
 
-test("Notebook checks transition through unverified without implying a reconnect", () => {
-  for (const detail of [undefined, "The connection check timed out. Try again."]) {
-    const card = new FakeElement("article");
-    const badge = new FakeElement("span").setDataset("notebook-badge");
-    const message = new FakeElement("p").setDataset("notebook-status");
-    card.append(badge, message);
-
-    for (const state of ["connected", "unverified", "connected"]) {
-      settings.renderNotebookStatus(card, { state, message: detail });
-      const connected = state === "connected";
-      assert.equal(badge.textContent, connected ? "Connected" : "Not verified");
-      assert.equal(badge.classList.contains("sh-pill--ok"), connected);
-      assert.equal(badge.classList.contains("sh-pill--info"), !connected);
-      assert.equal(badge.classList.contains("sh-pill--err"), false);
-      assert.equal(message.textContent, connected
-        ? "Gemini Notebook is connected."
-        : detail || "Notebook connection could not be verified. Use Test connection to try again.");
-      assert.doesNotMatch(message.textContent, /reconnect/i);
-    }
-  }
-});
-
 const flush = async () => {
   await new Promise((resolve) => { setImmediate(resolve); });
 };
-
-const buildAssignmentRow = (documentRef, { task, provider, model, gate }) => {
-  const row = documentRef.createElement("article");
-  row.setDataset("assignment-row");
-  row.dataset.task = task;
-
-  const providerSelect = documentRef.createElement("select");
-  providerSelect.setDataset("assignment-provider");
-  providerSelect.value = provider;
-  row.append(providerSelect);
-
-  const modelSelect = documentRef.createElement("select");
-  modelSelect.setDataset("assignment-model");
-  modelSelect.value = model;
-  modelSelect.append((() => {
-    const option = documentRef.createElement("option");
-    option.value = model;
-    option.textContent = model;
-    return option;
-  })());
-  row.append(modelSelect);
-
-  const customModel = documentRef.createElement("input");
-  customModel.setDataset("assignment-custom");
-  customModel.hidden = true;
-  row.append(customModel);
-
-  const saveButton = documentRef.createElement("button");
-  saveButton.setDataset("save-assignment");
-  row.append(saveButton);
-
-  const keyState = documentRef.createElement("span");
-  keyState.setDataset("assignment-key");
-  keyState.textContent = "Key not configured";
-  row.append(keyState);
-
-  const message = documentRef.createElement("p");
-  message.setDataset("assignment-message");
-  row.append(message);
-
-  if (gate !== undefined) {
-    const gateInput = documentRef.createElement("input");
-    gateInput.setDataset("openrouter-gate");
-    gateInput.checked = gate;
-    row.append(gateInput);
-  }
-
-  return row;
-};
-
-test("assignment row populates its model dropdown from a mocked models fetch", async () => {
-  const documentRef = new FakeDocument();
-  const row = buildAssignmentRow(documentRef, {
-    task: "transcripts",
-    provider: "openai",
-    model: "gpt-4o-mini",
-  });
-  documentRef.append(row);
-
-  const requestedUrls = [];
-  const fetchImpl = async (url) => {
-    requestedUrls.push(url);
-    return {
-      ok: true,
-      json: async () => ({ models: ["gpt-4o", "gpt-4o-mini"], source: "live" }),
-    };
-  };
-
-  settings.initialize(documentRef, fetchImpl);
-  await flush();
-
-  assert.equal(requestedUrls[0], "/api/settings/providers/openai/models");
-  const modelSelect = row.querySelector("[data-assignment-model]");
-  assert.deepEqual(
-    modelSelect.children.map((option) => option.value),
-    ["gpt-4o", "gpt-4o-mini", "__custom__"],
-  );
-  assert.equal(modelSelect.value, "gpt-4o-mini");
-});
-
-test("quiz extraction assignment rows use the shared model dropdown behavior", async () => {
-  const documentRef = new FakeDocument();
-  const row = buildAssignmentRow(documentRef, {
-    task: "quiz_extraction",
-    provider: "openai",
-    model: "gpt-5.2",
-  });
-  documentRef.append(row);
-
-  const fetchImpl = async (url) => {
-    assert.equal(url, "/api/settings/providers/openai/models");
-    return {
-      ok: true,
-      json: async () => ({ models: ["gpt-5.2"], source: "live" }),
-    };
-  };
-
-  settings.initialize(documentRef, fetchImpl);
-  await flush();
-
-  assert.deepEqual(
-    row.querySelector("[data-assignment-model]").children.map((option) => option.value),
-    ["gpt-5.2", "__custom__"],
-  );
-});
-
-test("assignment row model dropdown repopulates when the provider changes", async () => {
-  const documentRef = new FakeDocument();
-  const row = buildAssignmentRow(documentRef, {
-    task: "anki_curation",
-    provider: "openai",
-    model: "gpt-4o-mini",
-  });
-  documentRef.append(row);
-
-  const modelsByProvider = {
-    "/api/settings/providers/openai/models": ["gpt-4o", "gpt-4o-mini"],
-    "/api/settings/providers/gemini/models": ["gemini-2.5-pro", "gemini-2.5-flash"],
-  };
-  const fetchImpl = async (url) => ({
-    ok: true,
-    json: async () => ({ models: modelsByProvider[url] || [], source: "live" }),
-  });
-
-  settings.initialize(documentRef, fetchImpl);
-  await flush();
-
-  const providerSelect = row.querySelector("[data-assignment-provider]");
-  const modelSelect = row.querySelector("[data-assignment-model]");
-  providerSelect.value = "gemini";
-  providerSelect.dispatchEvent("change");
-  await flush();
-
-  assert.deepEqual(
-    modelSelect.children.map((option) => option.value),
-    ["gemini-2.5-pro", "gemini-2.5-flash", "__custom__"],
-  );
-  assert.equal(modelSelect.value, "gemini-2.5-pro");
-});
-
-test("assignment row disables its controls while a save request is in flight", async () => {
-  const documentRef = new FakeDocument();
-  const row = buildAssignmentRow(documentRef, {
-    task: "transcripts",
-    provider: "openai",
-    model: "gpt-4o-mini",
-  });
-  documentRef.append(row);
-
-  let resolveSave;
-  const fetchImpl = async (url) => {
-    if (url === "/api/settings/providers/openai/models") {
-      return { ok: true, json: async () => ({ models: ["gpt-4o-mini"], source: "fallback" }) };
-    }
-    if (url === "/api/settings/task-assignments/transcripts") {
-      return new Promise((resolve) => {
-        resolveSave = () => resolve({
-          ok: true,
-          json: async () => ({
-            task: "transcripts",
-            provider: "openai",
-            model: "gpt-4o-mini",
-            key_configured: true,
-          }),
-        });
-      });
-    }
-    throw new Error(`unexpected fetch ${url}`);
-  };
-
-  settings.initialize(documentRef, fetchImpl);
-  await flush();
-
-  const providerSelect = row.querySelector("[data-assignment-provider]");
-  const modelSelect = row.querySelector("[data-assignment-model]");
-  const saveButton = row.querySelector("[data-save-assignment]");
-  const keyState = row.querySelector("[data-assignment-key]");
-
-  const pending = saveButton.dispatchEvent("click");
-  assert.equal(providerSelect.disabled, true);
-  assert.equal(modelSelect.disabled, true);
-  assert.equal(saveButton.disabled, true);
-
-  resolveSave();
-  await Promise.all(pending);
-  await flush();
-
-  assert.equal(providerSelect.disabled, false);
-  assert.equal(modelSelect.disabled, false);
-  assert.equal(saveButton.disabled, false);
-  assert.equal(keyState.textContent, "Key configured");
-  assert.equal(keyState.classList.contains("sh-pill--ok"), true);
-});
-
-test("assignment row accuracy gate toggle posts to the distinct gate route", async () => {
-  const documentRef = new FakeDocument();
-  const row = buildAssignmentRow(documentRef, {
-    task: "accuracy_review",
-    provider: "openrouter",
-    model: "openrouter/auto",
-    gate: false,
-  });
-  documentRef.append(row);
-
-  const posted = [];
-  const fetchImpl = async (url, options) => {
-    if (url === "/api/settings/providers/openrouter/models") {
-      return { ok: true, json: async () => ({ models: ["openrouter/auto"], source: "fallback" }) };
-    }
-    if (url === "/settings/accuracy-gate") {
-      posted.push(JSON.parse(options.body));
-      return { ok: true, json: async () => ({ enabled: true }) };
-    }
-    throw new Error(`unexpected fetch ${url}`);
-  };
-
-  settings.initialize(documentRef, fetchImpl);
-  await flush();
-
-  const gate = row.querySelector("[data-openrouter-gate]");
-  gate.checked = true;
-  await Promise.all(gate.dispatchEvent("change"));
-
-  assert.deepEqual(posted, [{ enabled: true }]);
-  assert.equal(gate.checked, true);
-});
-
-test("anki prompt directory test button disables while its request is in flight", async () => {
-  const documentRef = new FakeDocument();
-  const card = documentRef.createElement("article");
-  card.setDataset("anki-prompt-directory");
-
-  const input = documentRef.createElement("input");
-  input.setDataset("anki-prompt-directory-path");
-  input.value = "C:\\Vault\\Anki Prompts";
-  card.append(input);
-
-  const saveButton = documentRef.createElement("button");
-  saveButton.setDataset("save-anki-prompt-directory");
-  card.append(saveButton);
-
-  const testButton = documentRef.createElement("button");
-  testButton.setDataset("test-anki-prompt-directory");
-  card.append(testButton);
-
-  const message = documentRef.createElement("p");
-  message.setDataset("anki-prompt-directory-message");
-  card.append(message);
-
-  documentRef.append(card);
-
-  let resolveTest;
-  const fetchImpl = async (url) => {
-    if (url === "/settings/anki/prompts/directory/test") {
-      return new Promise((resolve) => {
-        resolveTest = () => resolve({
-          ok: true,
-          json: async () => ({ choice_count: 2, issues: [] }),
-        });
-      });
-    }
-    throw new Error(`unexpected fetch ${url}`);
-  };
-
-  settings.initialize(documentRef, fetchImpl);
-
-  const pending = testButton.dispatchEvent("click");
-  assert.equal(testButton.disabled, true);
-
-  resolveTest();
-  await Promise.all(pending);
-  await flush();
-
-  assert.equal(testButton.disabled, false);
-  assert.equal(message.textContent, "2 prompt choices are ready.");
-});
 
 test("populateModelSelect inserts a saved model missing from the list and keeps it selected", () => {
   const documentRef = new FakeDocument();
@@ -768,4 +371,123 @@ test("resolvedModelValue reads the free-text field only when custom is selected"
   select.value = "__custom__";
   customInput.value = "  custom/model-id  ";
   assert.equal(settings.resolvedModelValue(select, customInput), "custom/model-id");
+});
+
+const element = (documentRef, tag, dataName, extra = {}) => {
+  const node = documentRef.createElement(tag).setDataset(dataName);
+  Object.assign(node, extra);
+  return node;
+};
+
+const buildOpenAICard = (documentRef, model) => {
+  const card = element(documentRef, "article", "provider-card");
+  const select = element(documentRef, "select", "model-select", { value: model });
+  card.append(
+    select,
+    element(documentRef, "input", "model-custom", { hidden: true, labels: [] }),
+    element(documentRef, "input", "credential-input", { type: "password" }),
+    element(documentRef, "button", "toggle-password", { setAttribute() {} }),
+    element(documentRef, "span", "configured-state"),
+    element(documentRef, "p", "provider-message"),
+    element(documentRef, "div", "diagnostic", { ownerDocument: documentRef }),
+    element(documentRef, "button", "test-connection"),
+    element(documentRef, "span", "connection-state"),
+    element(documentRef, "button", "save-credential"),
+    element(documentRef, "button", "save-model"),
+  );
+  return card;
+};
+
+const buildPromptCard = (documentRef, text) => {
+  const card = element(documentRef, "article", "prompt-card");
+  card.append(
+    element(documentRef, "textarea", "prompt-text", { value: text }),
+    element(documentRef, "p", "prompt-status"),
+    element(documentRef, "p", "prompt-message"),
+    element(documentRef, "button", "save-prompt"),
+  );
+  return card;
+};
+
+const recordingFetch = (responder) => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => responder(url, options) };
+  };
+  return { calls, fetchImpl };
+};
+
+test("OpenAI card loads its model list and saves the chosen model with CSRF", async () => {
+  const documentRef = new FakeDocument();
+  const card = buildOpenAICard(documentRef, "gpt-5.2");
+  documentRef.append(card);
+  const { calls, fetchImpl } = recordingFetch((url) => (
+    url === "/api/settings/openai/models"
+      ? { models: ["gpt-4.1", "gpt-5.2"], source: "live" }
+      : { model: "gpt-4.1" }
+  ));
+
+  settings.initialize(documentRef, fetchImpl);
+  await flush();
+  const select = card.querySelector("[data-model-select]");
+  assert.deepEqual(select.children.map((option) => option.value), ["gpt-4.1", "gpt-5.2", "__custom__"]);
+  assert.equal(select.value, "gpt-5.2");
+
+  select.value = "gpt-4.1";
+  await Promise.all(card.querySelector("[data-save-model]").dispatchEvent("click", {
+    currentTarget: card.querySelector("[data-save-model]"),
+  }));
+
+  const save = calls.find((call) => call.url === "/settings/openai/model");
+  assert.equal(save.options.headers["X-CSRF-Token"], "test-csrf-token");
+  assert.deepEqual(JSON.parse(save.options.body), { model: "gpt-4.1" });
+  assert.equal(card.querySelector("[data-provider-message]").textContent, "Model saved.");
+});
+
+test("OpenAI key is sent only in the JSON body and the field is cleared", async () => {
+  const documentRef = new FakeDocument();
+  const card = buildOpenAICard(documentRef, "gpt-5.2");
+  documentRef.append(card);
+  const { calls, fetchImpl } = recordingFetch(() => ({ configured: true, models: [] }));
+  settings.initialize(documentRef, fetchImpl);
+  const credential = card.querySelector("[data-credential-input]");
+  credential.value = "sk-private";
+
+  const button = card.querySelector("[data-save-credential]");
+  await Promise.all(button.dispatchEvent("click", { currentTarget: button }));
+
+  const save = calls.find((call) => call.url === "/settings/openai/credential");
+  assert.ok(!save.url.includes("sk-private"));
+  assert.deepEqual(JSON.parse(save.options.body), { credential: "sk-private" });
+  assert.equal(credential.value, "");
+  assert.equal(card.querySelector("[data-configured-state]").textContent, "Key saved");
+});
+
+test("saving the prompt posts the textarea text and reports the version", async () => {
+  const documentRef = new FakeDocument();
+  const card = buildPromptCard(documentRef, "Keep every fact.");
+  documentRef.append(card);
+  const { calls, fetchImpl } = recordingFetch(() => ({ version: 3, changed: true }));
+  settings.initialize(documentRef, fetchImpl);
+
+  card.querySelector("[data-prompt-text]").dispatchEvent("input");
+  assert.equal(card.querySelector("[data-prompt-message]").textContent, "Unsaved changes.");
+  await Promise.all(card.querySelector("[data-save-prompt]").dispatchEvent("click"));
+
+  assert.equal(calls[0].url, "/settings/transcript-prompt");
+  assert.equal(calls[0].options.headers["X-CSRF-Token"], "test-csrf-token");
+  assert.deepEqual(JSON.parse(calls[0].options.body), { text: "Keep every fact." });
+  assert.equal(card.querySelector("[data-prompt-status]").textContent, "Version 3 · saved");
+  assert.equal(
+    card.querySelector("[data-prompt-message]").textContent,
+    "Saved as version 3. New transcripts use it.",
+  );
+});
+
+test("an unchanged prompt says which version stays current", () => {
+  assert.equal(
+    settings.promptSavedMessage({ version: 2, changed: false }),
+    "No changes. Version 2 is current.",
+  );
 });

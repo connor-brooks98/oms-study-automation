@@ -1,122 +1,93 @@
 {% extends "base.html" %}
 {% block title %}Settings · Study Hub{% endblock %}
 {% block content %}
+{% set months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") %}
+{% macro when(stamp) %}{{ months[(stamp[5:7]|int) - 1] }} {{ stamp[8:10]|int }}, {{ stamp[:4] }} · {{ stamp[11:16] }}{% endmacro %}
 <section class="page-shell sh-container settings-page">
   <div class="page-heading sh-header">
     <div>
       <p class="eyebrow sh-eyebrow">Configuration</p>
       <h1 class="sh-title">Settings</h1>
-      <p class="page-summary sh-subtitle">Manage AI providers, credentials, and local pipeline inputs.</p>
+      <p class="page-summary sh-subtitle">OpenAI key, transcript cleaning prompt, and lecture exam tracker.</p>
     </div>
   </div>
-
 
   <details class="settings-disclosure t-accordion" open>
     <summary>
       <span class="settings-disclosure-summary">
-        <span class="mono-label">Credentials and connections</span>
-        <h2 id="ai-provider-heading" class="settings-disclosure-title">AI Providers</h2>
-        <span class="settings-disclosure-description">Secure credentials, embedding access, and the notebook delivery settings.</span>
+        <span class="mono-label">Transcript cleaning model</span>
+        <h2 id="openai-heading" class="settings-disclosure-title">OpenAI</h2>
+        <span class="settings-disclosure-description">The API key and model that clean lecture transcripts.</span>
       </span>
     </summary>
-    <section class="settings-section settings-disclosure-content" aria-labelledby="ai-provider-heading">
-
-      <div class="provider-grid">
-        {% for provider in providers %}
-        {% set test_state = provider.last_test_state or "neutral" %}
-        {% set months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") %}
-        <article class="card sh-card provider-card" data-provider-card data-provider="{{ provider.name }}">
-          <div class="provider-card-heading">
-            <div>
-              <p class="provider-kicker">
-                {% if provider.used_by_count == 0 %}Not assigned{% elif provider.used_by_count == 1 %}Used by 1 task{% else %}Used by {{ provider.used_by_count }} tasks{% endif %}
-              </p>
-              <h3>{{ provider.label }}</h3>
-            </div>
-            <div class="provider-card-status">
-              <span class="credential-state sh-pill {{ 'sh-pill--ok' if provider.configured else '' }}" data-configured-state>
-                {{ "Configured" if provider.configured else "Not configured" }}
-              </span>
-              <span class="credential-state sh-pill {% if test_state == 'connected' %}sh-pill--ok{% elif test_state == 'failed' %}sh-pill--err{% elif test_state == 'testing' %}sh-pill--info{% endif %}" data-connection-state>{% if test_state == "connected" %}Connected{% elif test_state == "failed" %}Connection failed{% elif test_state == "testing" %}Testing…{% else %}Not tested{% endif %}</span>
-            </div>
+    <section class="settings-section settings-disclosure-content" aria-labelledby="openai-heading">
+      {% set test_state = openai.last_test_state or "neutral" %}
+      <article class="card sh-card provider-card" data-provider-card>
+        <div class="provider-card-heading">
+          <h3>OpenAI API</h3>
+          <div class="provider-card-status">
+            <span class="credential-state sh-pill {{ 'sh-pill--ok' if configured else '' }}" data-configured-state>{{ "Key saved" if configured else "No key saved" }}</span>
+            <span class="credential-state sh-pill {% if test_state == 'connected' %}sh-pill--ok{% elif test_state == 'failed' %}sh-pill--err{% endif %}" data-connection-state>{% if test_state == "connected" %}Connected{% elif test_state == "failed" %}Connection failed{% else %}Not tested{% endif %}</span>
           </div>
+        </div>
 
-          <div class="provider-field">
-            <label for="model-{{ provider.name }}">Model</label>
-            <div class="provider-action-row">
-              <select class="sh-select" id="model-{{ provider.name }}" data-model-select>
-                <option value="{{ provider.model }}">{{ provider.model }}</option>
-              </select>
-              <button class="button secondary sh-btn sh-btn--secondary compact-button" type="button" data-save-model>Save model</button>
-            </div>
-            <label class="sh-field-label" for="custom-model-{{ provider.name }}" hidden>Custom model ID</label>
-            <input class="sh-input" id="custom-model-{{ provider.name }}" type="text" maxlength="200" autocomplete="off" placeholder="provider/model-id" value="" data-model-custom hidden>
+        <div class="provider-field">
+          <label for="openai-model">Model</label>
+          <div class="provider-action-row">
+            <select class="sh-select" id="openai-model" data-model-select>
+              <option value="{{ openai.model }}">{{ openai.model }}</option>
+            </select>
+            <button class="button secondary sh-btn sh-btn--secondary compact-button" type="button" data-save-model>Save model</button>
           </div>
+          <label class="sh-field-label" for="openai-custom-model" hidden>Custom model ID</label>
+          <input class="sh-input" id="openai-custom-model" type="text" maxlength="200" autocomplete="off" placeholder="model-id" value="" data-model-custom hidden>
+        </div>
 
-          <div class="provider-field">
-            <label for="credential-{{ provider.name }}">API credential</label>
-            <div class="password-control">
-              <input class="sh-input" id="credential-{{ provider.name }}" type="password" maxlength="8192" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="{{ 'Replace stored credential' if provider.configured else 'Paste credential' }}" data-credential-input>
-              <button class="password-toggle sh-btn sh-btn--secondary" type="button" aria-label="Show {{ provider.label }} credential" data-toggle-password>Show</button>
-            </div>
-            <p class="field-help">Stored in Windows Credential Manager. Leave blank to keep the current credential.</p>
+        <div class="provider-field">
+          <label for="openai-credential">API key</label>
+          <div class="password-control">
+            <input class="sh-input" id="openai-credential" type="password" maxlength="8192" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="{{ 'Replace saved key' if configured else 'Paste key' }}" data-credential-input>
+            <button class="password-toggle sh-btn sh-btn--secondary" type="button" aria-label="Show OpenAI API key" data-toggle-password>Show</button>
           </div>
+          <p class="field-help">Stored in the system keychain. Leave blank to keep the saved key.</p>
+        </div>
 
-          <div class="provider-buttons">
-            <button class="button primary sh-btn sh-btn--primary" type="button" data-save-credential>Save credential</button>
-            <button class="button secondary sh-btn sh-btn--secondary connection-button" type="button" data-test-connection>Test connection</button>
-          </div>
+        <div class="provider-buttons">
+          <button class="button primary sh-btn sh-btn--primary" type="button" data-save-credential>Save key</button>
+          <button class="button secondary sh-btn sh-btn--secondary connection-button" type="button" data-test-connection>Test connection</button>
+        </div>
 
-          <p class="field-message" data-provider-message aria-live="polite"></p>
-          <div class="provider-diagnostic" data-diagnostic aria-live="polite" {% if not provider.diagnostic_message %}hidden{% endif %}>
-            {% if provider.diagnostic_message %}
-            <p>{{ provider.diagnostic_message }}</p>
-            {% if provider.http_status %}<p>HTTP {{ provider.http_status }}</p>{% endif %}
-            {% if provider.provider_request_id %}<p>Provider request: {{ provider.provider_request_id }}</p>{% endif %}
-            {% endif %}
-          </div>
-          {% if provider.last_tested_at %}<p class="last-tested sh-mono">Last tested {{ months[(provider.last_tested_at[5:7]|int) - 1] }} {{ provider.last_tested_at[8:10]|int }}, {{ provider.last_tested_at[:4] }} · {{ provider.last_tested_at[11:16] }}</p>{% endif %}
-        </article>
-        {% endfor %}
-      </div>
-
+        <p class="field-message" data-provider-message aria-live="polite"></p>
+        <div class="provider-diagnostic" data-diagnostic aria-live="polite" {% if not openai.diagnostic_message %}hidden{% endif %}>
+          {% if openai.diagnostic_message %}
+          <p>{{ openai.diagnostic_message }}</p>
+          {% if openai.http_status %}<p>HTTP {{ openai.http_status }}</p>{% endif %}
+          {% if openai.provider_request_id %}<p>Request: {{ openai.provider_request_id }}</p>{% endif %}
+          {% endif %}
+        </div>
+        {% if openai.last_tested_at %}<p class="last-tested sh-mono">Last tested {{ when(openai.last_tested_at) }}</p>{% endif %}
+      </article>
     </section>
   </details>
 
-  <details class="settings-disclosure t-accordion">
+  <details class="settings-disclosure t-accordion" open>
     <summary>
       <span class="settings-disclosure-summary">
-        <span class="mono-label">Per-task routing</span>
-        <h2 id="assignments-heading" class="settings-disclosure-title">Task Assignments</h2>
-        <span class="settings-disclosure-description">Choose providers for transcript cleanup, imported question extraction, and other supporting tasks. Main lecture generation uses ChatGPT.</span>
+        <span class="mono-label">Cleaning instructions</span>
+        <h2 id="prompt-heading" class="settings-disclosure-title">Transcript cleaning prompt</h2>
+        <span class="settings-disclosure-description">Each save becomes a new version; new transcripts use the latest one.</span>
       </span>
     </summary>
-    <section class="settings-section settings-disclosure-content" aria-labelledby="assignments-heading">
-      <div class="provider-grid">
-        {% set task_labels = {"transcripts": "Transcript cleaning", "anki_curation": "Anki curation", "accuracy_review": "Accuracy review", "quiz_extraction": "Quiz question extraction", "quiz_answer_generation": "Missing-answer generation"} %}
-        {% for row in assignments %}
-        <article class="card sh-card provider-card" data-assignment-row data-task="{{ row.task }}">
-          {% if row.task == "quiz_answer_generation" %}<p class="field-help">Missing-answer generation is currently unavailable. This assignment is retained for future use.</p>{% endif %}
-          <div class="provider-card-heading">
-            <div><p class="provider-kicker">Task</p><h3>{{ task_labels.get(row.task, row.task) }}</h3></div>
-            <span class="credential-state sh-pill {{ 'sh-pill--ok' if row.key_configured else '' }}" data-assignment-key>{{ "Key configured" if row.key_configured else "Key not configured" }}</span>
-          </div>
-          <div class="provider-field">
-            <label for="assignment-provider-{{ row.task }}">Provider</label>
-            <select class="sh-select" id="assignment-provider-{{ row.task }}" data-assignment-provider>
-              {% for provider in providers %}<option value="{{ provider.name }}" {% if provider.name == row.provider %}selected{% endif %}>{{ provider.label }}</option>{% endfor %}
-            </select>
-          </div>
-          <div class="provider-field">
-            <label for="assignment-model-{{ row.task }}">Model</label>
-            <div class="provider-action-row"><select class="sh-select" id="assignment-model-{{ row.task }}" data-assignment-model><option value="{{ row.model }}">{{ row.model }}</option></select><button class="button secondary sh-btn sh-btn--secondary compact-button" type="button" data-save-assignment>Save assignment</button></div>
-            <label class="sh-field-label" for="assignment-custom-{{ row.task }}" hidden>Custom model ID</label>
-            <input class="sh-input" id="assignment-custom-{{ row.task }}" type="text" maxlength="200" autocomplete="off" placeholder="provider/model-id" value="" data-assignment-custom hidden>
-          </div>
-          <p class="field-message" data-assignment-message aria-live="polite"></p>
-        </article>
-        {% endfor %}
-      </div>
+    <section class="settings-section settings-disclosure-content" aria-labelledby="prompt-heading">
+      <article class="card sh-card settings-card" data-prompt-card>
+        <p class="field-help" data-prompt-status>{% if prompt %}Version {{ prompt.number }} · saved {{ when(prompt.created_at) }}{% else %}No prompt saved yet. Transcripts wait for review until you save one; the starter text below is a suggestion.{% endif %}</p>
+        <label class="sh-field-label" for="transcript-prompt">Prompt</label>
+        <textarea class="sh-input prompt-textarea" id="transcript-prompt" rows="16" maxlength="65536" spellcheck="true" data-prompt-text>{{ prompt_text }}</textarea>
+        <div class="provider-buttons">
+          <button class="button primary sh-btn sh-btn--primary" type="button" data-save-prompt>Save prompt</button>
+        </div>
+        <p class="field-message" data-prompt-message aria-live="polite"></p>
+      </article>
     </section>
   </details>
 
@@ -141,5 +112,5 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="/static/settings.js?v=20261008.1" defer></script>
+<script src="/static/settings.js?v=20261207.1" defer></script>
 {% endblock %}

@@ -31,7 +31,7 @@ from oms_hub.routing import (
     expanded_path,
 )
 from oms_hub.transcripts.cleaner import TranscriptCleaner
-from oms_hub.transcripts.prompt import ApprovedPrompt, PromptLoader
+from oms_hub.transcripts.prompt import ApprovedPrompt, PromptSource
 
 
 class TranscriptValidationError(RuntimeError):
@@ -60,7 +60,7 @@ class TranscriptPipeline:
         self,
         database: Database,
         settings: Settings,
-        prompt: PromptLoader,
+        prompt: PromptSource,
         cleaner: TranscriptCleaner,
         artifact_writes: ArtifactWriteCoordinator | None = None,
     ):

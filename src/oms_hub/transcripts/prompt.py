@@ -1,7 +1,18 @@
+"""The transcript cleaning prompt, edited in Settings and kept as numbered versions.
+
+Saving the prompt is the owner's approval of it: the newest saved version cleans
+new transcripts, and each cleaned revision records that version's sha256.
+Until a prompt has been saved, cleaning stops for review instead of calling the
+model with an unreviewed prompt.
+"""
+
 import hashlib
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
+
+from sqlalchemy import select
+
+from oms_hub.models import TranscriptPromptVersionModel
 
 if TYPE_CHECKING:
     from oms_hub.db import Database
@@ -34,59 +45,66 @@ class ApprovedPrompt:
     sha256: str
 
 
-class PromptLoader:
-    def __init__(self, path: Path | None, approved_sha256: str | None):
-        self.path = path
-        self.approved_sha256 = approved_sha256
+@dataclass(frozen=True, slots=True)
+class PromptVersion:
+    number: int
+    text: str
+    sha256: str
+    created_at: str
 
-    def initialize(self) -> Path:
-        if self.path is None:
-            raise PromptInvalid(
-                "Transcript cleaning prompt path is not configured; "
-                "set OMS_HUB_TRANSCRIPT_PROMPT_PATH"
-            )
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with self.path.open("x", encoding="utf-8", newline="\n") as destination:
-                destination.write(STARTER_PROMPT)
-        except FileExistsError:
-            pass
-        return self.path
 
-    def inspect(self) -> ApprovedPrompt:
-        if self.path is None:
-            raise PromptInvalid(
-                "Transcript cleaning prompt path is not configured; "
-                "set OMS_HUB_TRANSCRIPT_PROMPT_PATH"
+class PromptSource(Protocol):
+    def current(self) -> ApprovedPrompt: ...
+
+
+def normalized_prompt(text: str) -> str:
+    """Textareas submit CRLF; store one line-ending form so versions compare."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized.strip():
+        raise PromptInvalid("Transcript cleaning prompt is empty")
+    if len(normalized.encode("utf-8")) > MAX_PROMPT_BYTES:
+        raise PromptInvalid("Transcript cleaning prompt is larger than 64 KB")
+    return normalized
+
+
+class TranscriptPromptStore:
+    def __init__(self, database: "Database") -> None:
+        self.database = database
+
+    def latest(self) -> PromptVersion | None:
+        with self.database.session() as session:
+            row = session.scalar(
+                select(TranscriptPromptVersionModel)
+                .order_by(TranscriptPromptVersionModel.id.desc())
+                .limit(1)
             )
-        try:
-            with self.path.open("rb") as source:
-                payload = source.read(MAX_PROMPT_BYTES + 1)
-        except OSError as error:
-            raise PromptInvalid("Transcript cleaning prompt is not readable") from error
-        if not payload or len(payload) > MAX_PROMPT_BYTES:
-            raise PromptInvalid("Transcript cleaning prompt size is invalid")
-        try:
-            text = payload.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise PromptInvalid("Transcript cleaning prompt is not UTF-8") from error
-        if not text.strip():
-            raise PromptInvalid("Transcript cleaning prompt is empty")
-        return ApprovedPrompt(text, hashlib.sha256(payload).hexdigest())
+            return None if row is None else _version(row)
 
     def current(self) -> ApprovedPrompt:
-        prompt = self.inspect()
-        if not self.approved_sha256 or prompt.sha256 != self.approved_sha256:
+        latest = self.latest()
+        if latest is None:
             raise PromptNotApproved(
-                "Transcript cleaning prompt has not been approved in its current form"
+                "Save a transcript cleaning prompt in Settings, then restart this transcript"
             )
-        return prompt
+        return ApprovedPrompt(latest.text, latest.sha256)
+
+    def save(self, text: str) -> PromptVersion:
+        """Store ``text`` as the next version unless it matches the newest one."""
+        normalized = normalized_prompt(text)
+        sha256 = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+        with self.database.session() as session:
+            newest = session.scalar(
+                select(TranscriptPromptVersionModel)
+                .order_by(TranscriptPromptVersionModel.id.desc())
+                .limit(1)
+            )
+            if newest is not None and newest.sha256 == sha256:
+                return _version(newest)
+            row = TranscriptPromptVersionModel(text=normalized, sha256=sha256)
+            session.add(row)
+            session.flush()
+            return _version(row)
 
 
-def saved_transcript_prompt_path(database: "Database") -> str | None:
-    """The transcript prompt path chosen in the retired prompt-file settings, if any."""
-    from oms_hub.models import StudyPromptSettingModel
-
-    with database.session() as session:
-        model = session.get(StudyPromptSettingModel, "transcript")
-        return model.path if model is not None and model.path else None
+def _version(row: TranscriptPromptVersionModel) -> PromptVersion:
+    return PromptVersion(row.id, row.text, row.sha256, row.created_at)
