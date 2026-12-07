@@ -1,9 +1,10 @@
-"""Schema baseline v43: lecture materials, ingestion, tracker and settings only.
+"""Schema v44: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
 
 Accepted starting points:
 
 * an empty database, which is created at the current version;
-* a database already at v43, which is validated and left unchanged.
+* a v43 database, which gains the Level 1 Hub tables and their seed (v44);
+* a database already at v44, which is validated and left unchanged.
 
 Anything else is refused. The Mac mini Hub starts from an empty database: the
 NUC's v42 data is not carried over (owner, Dec 7 2026: "those dont need to be
@@ -18,6 +19,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import inspect, text
 
+from oms_hub.boards.models import BOARDS_MODELS
+from oms_hub.boards.seed import seed_boards
 from oms_hub.models import (
     Base,
     LecturePassResourceModel,
@@ -27,7 +30,8 @@ from oms_hub.models import (
 if TYPE_CHECKING:
     from oms_hub.db import Database
 
-LATEST_SCHEMA_VERSION = 43
+LATEST_SCHEMA_VERSION = 44
+_LEVEL1_BASE_VERSION = 43
 
 # Exam tracker resources offered before the owner adds their own.
 DEFAULT_PASS_RESOURCES = ("Lecture", "Anki", "Lecture outline", "Practice questions")
@@ -45,6 +49,8 @@ def migrate_database(database: Database) -> None:
     version = _schema_version(database)
     if version is None:
         _create_baseline(database)
+    elif version == _LEVEL1_BASE_VERSION:
+        _add_level1_tables(database)
     elif version != LATEST_SCHEMA_VERSION:
         raise MigrationRefused(
             f"schema version {version}: this Study Hub starts from an empty database; "
@@ -78,6 +84,21 @@ def _create_baseline(database: Database) -> None:
     with database.session() as session:
         session.add_all(LecturePassResourceModel(name=name) for name in DEFAULT_PASS_RESOURCES)
         session.add(SchemaVersionModel(id=1, version=LATEST_SCHEMA_VERSION))
+    seed_boards(database)
+
+
+def _add_level1_tables(database: Database) -> None:
+    """v43 → v44: create the ``boards_*`` tables, seed them, then record the version."""
+    Base.metadata.create_all(
+        database.engine,
+        tables=[Base.metadata.tables[model.__tablename__] for model in BOARDS_MODELS],
+    )
+    seed_boards(database)
+    with database.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE schema_version SET version=:version WHERE id=1"),
+            {"version": LATEST_SCHEMA_VERSION},
+        )
 
 
 def _table_names(connection: sqlite3.Connection) -> set[str]:

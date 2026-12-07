@@ -1,4 +1,4 @@
-"""Schema v43: the Hub starts from an empty database and refuses anything else."""
+"""Schema baseline: the Hub starts from an empty database (or v43) and refuses anything else."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -49,10 +49,10 @@ def _migrate(path: Path) -> None:
         database.close()
 
 
-def test_fresh_database_is_created_at_v43_with_only_kept_tables(tmp_path):
+def test_fresh_database_is_created_at_v44_with_only_kept_tables(tmp_path):
     path = tmp_path / "hub.db"
     _migrate(path)
-    assert _version(path) == LATEST_SCHEMA_VERSION == 43
+    assert _version(path) == LATEST_SCHEMA_VERSION == 44
     assert _tables(path) == set(kept_tables())
     with _connect(path) as connection:
         resources = connection.execute("SELECT name FROM lecture_pass_resources ORDER BY id")
@@ -69,7 +69,7 @@ def test_migrating_twice_is_a_no_op(tmp_path):
 
     _migrate(path)
 
-    assert _version(path) == 43
+    assert _version(path) == 44
     assert _tables(path) == tables
     with _connect(path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM lecture_pass_resources").fetchone() == (
@@ -77,7 +77,7 @@ def test_migrating_twice_is_a_no_op(tmp_path):
         )
 
 
-@pytest.mark.parametrize("version", [41, 42, 44])
+@pytest.mark.parametrize("version", [41, 42, 45])
 def test_other_schema_versions_are_refused_without_changes(tmp_path, version):
     path = tmp_path / "hub.db"
     _migrate(path)
@@ -92,7 +92,7 @@ def test_other_schema_versions_are_refused_without_changes(tmp_path, version):
     assert _tables(path) == tables
 
 
-def test_unknown_table_at_v43_is_refused(tmp_path):
+def test_unknown_table_at_current_version_is_refused(tmp_path):
     path = tmp_path / "hub.db"
     _migrate(path)
     with _connect(path) as connection:
