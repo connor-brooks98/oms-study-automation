@@ -1,14 +1,16 @@
-# Study Hub Redesign Shell + Level 1 Hub MVP 1 Implementation Plan
+# Study Hub on the Mac mini: Port, Redesign Shell + Level 1 Hub MVP 1 Implementation Plan
+
+> **Revision 2 (Dec 6, 2026):** the owner moved hosting from the Windows NUC to the Mac mini. Part 0 (port) is new and runs first. B6 (agent endpoints) is dropped. B7 becomes local `oms-hub boards …` commands. No DeckCraft/WordCraft testing: the converter is a CLI-backed implementation of the existing `OfficeConverter` protocol.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Put the whole Study Hub behind the new sidebar design and ship the MVP 1 Level 1 backend and pages (DOSYS 790 compliance, <30 s block logging, QID enrichment, capped AnKing queue, Mac companion scripts) before Jan 4, 2027.
 
-**Architecture:** One FastAPI app on the Windows NUC, extended in place. A new `oms_hub.boards` package owns the Level 1 tables (schema v43), pure compliance math, JSON API under `/api/boards`, server-rendered pages under `/boards`, and agent endpoints under `/agent/v1/boards` (existing agent hostname + bearer token). Two stdlib-only Python scripts on the Mac mini talk to loopback AnkiConnect and to those agent endpoints. The new shell (sidebar, tokens) replaces `base.html`; old page CSS keeps working underneath until Part C restyles each page.
+**Architecture:** One FastAPI app, moved from the Windows NUC to the Mac mini (Apple Silicon, macOS 27) and extended in place. PowerPoint/Word conversion goes through command-line converters (LibreOffice headless by default, the pure-Rust `office2pdf` CLI as an option) behind the existing `OfficeConverter` protocol. Dropped features lose their pages, routers and workers; their tables stay until a later cleanup migration. A new `oms_hub.boards` package owns the Level 1 tables (schema v43), pure compliance math, JSON API under `/api/boards`, and server-rendered pages under `/boards`. Anki sync runs as local `oms-hub boards anki-export` / `anki-pull` commands against loopback AnkiConnect on the same machine. The new shell (sidebar, tokens) replaces `base.html`; old page CSS keeps working underneath until Part C restyles each page.
 
 **Tech Stack:** Python 3.12/3.13, FastAPI, SQLAlchemy 2 on SQLite (WAL), Jinja2, vanilla JS (`node --test`), pytest, ruff, mypy strict.
 
-**Spec:** `docs/specs/level1/mvp_1_technical_spec_core_compliance_logging_anki_queue.md`. Design: `docs/design/study-hub-redesign-preview.html`. Owner decisions (Dec 6, 2026): hub stays on NUC, Mac runs scripts only; nav drops Anki curation, Study chat, Study progress, Question-bank imports; Quiz Builder becomes "Add Practice Questions" on Practice Questions; Unmatched uploads + Processes merge into one page reached from Lectures; order is Shell → MVP 1 → page restyle; DOSYS weeks seeded as a provisional ramp. Implements the board-prep tracker idea in `docs/future-implementation-ideas.md`.
+**Spec:** `docs/specs/level1/mvp_1_technical_spec_core_compliance_logging_anki_queue.md`. Design: `docs/design/study-hub-redesign-preview.html`. Owner decisions (Dec 6, 2026): the whole app runs on the Mac mini (revision 2; supersedes "hub on NUC"); background deliveries to NotebookLM/Gemini Notebook and Clinical Notebook are not carried over; nav drops Anki curation, Study chat, Study progress, Question-bank imports; Quiz Builder becomes "Add Practice Questions" on Practice Questions; Unmatched uploads + Processes merge into one page reached from Lectures; order is Shell → MVP 1 → page restyle; DOSYS weeks seeded as a provisional ramp. Implements the board-prep tracker idea in `docs/future-implementation-ideas.md`.
 
 ## Global Constraints
 
@@ -19,14 +21,17 @@
 - Mac scripts never reset intervals or touch FSRS: allowed AnkiConnect actions are exactly `version`, `findNotes`, `notesInfo`, `findCards`, `areSuspended`, `unsuspend`.
 - Seeded config: `target_exam_date=2027-06-05`, `comsa1_date=2027-05-24`, `daily_card_cap=10`, `overdue_pause_threshold=50`, `last_mac_pull_at=''`, `last_mac_overdue_count=0`.
 - Existing gates stay green: `.venv/bin/mypy`, `.venv/bin/ruff check src tests scripts`, `.venv/bin/pytest -q`, `node --test tests/js`.
-- Hidden features keep their routes; deleting their code is a separate, owner-approved cleanup.
+- Dropped features (Anki curation + `oms_anki_agent`, NotebookLM/ExtendLM, Clinical Notebook, Study chat, Study progress pages, Question-bank imports) lose routes, pages, workers and tests. Their SQLAlchemy models and tables stay so existing databases still migrate; a later migration drops them after the NUC data is safely on the mini.
+- Kept features: lecture intake + matching + quarantine, slide/doc → PDF, transcript cleaning via configured LLM provider, lecture passes, Quiz Builder (Studio), published quizzes and practice questions (including attempt tracking they depend on), settings, processes.
+- Accepted intake formats: `.pptx`, `.ppt`, `.pps`, `.ppsx`, `.docx`, `.doc`, `.odt`, `.rtf`, `.pdf`. Output is always PDF; a PDF input is filed as-is.
+- Converters are external processes with a hard timeout, an isolated per-run profile directory, no network, and the existing single-slot admission; a converter failure quarantines the upload with the converter's stderr tail (≤2 KB), never a crash.
 
 ## Deliberate deviations from the MVP 1 spec
 
 | Spec | This plan | Why |
 | --- | --- | --- |
 | Tables `requirement_week`, `question_block`, … | Same columns, `boards_` prefix (`boards_requirement_week`, …) | Shared SQLite DB already has many tables; avoid collisions. |
-| Mac calls `/api/boards/queue/pull`, `/ack`, `/anking-index/upload` | `/agent/v1/boards/queue/pull`, `/agent/v1/boards/queue/ack`, `/agent/v1/boards/anking-index/upload` | Reuses the existing agent hostname, bearer token, size limit, and CSRF exemption instead of a second auth path. |
+| Mac scripts call `/api/boards/queue/pull`, `/ack`, `/anking-index/upload` over HTTPS | `oms-hub boards anki-export` and `oms-hub boards anki-pull` call `BoardsService` in-process; no pull/ack/upload HTTP endpoints | Hub and Anki share one machine, so no network auth surface is needed. |
 | `reviewed INTEGER 0/1` | `review_status TEXT` ∈ `not_reviewed`, `in_review`, `reviewed` | Preview has three states. |
 | Hard delete of blocks | Soft delete (`deleted_at`) + `POST /api/boards/blocks/{id}/restore` | Preview's Undo → Restore must not lose QIDs and tags. |
 | — | `counts_toward_dosys INTEGER NOT NULL DEFAULT 1` | Preview's "Counts toward DOSYS 790" checkbox. Enabled for both banks (spec counts UWorld toward totals); open question below. |
@@ -42,8 +47,70 @@ Week 1 = Tue 2027-01-05 → Sun 2027-01-10. Weeks 2–15 run Mon→Sun from 2027
 1. A block saved 23:45 ET Sunday (04:45Z Monday) belongs to that Sunday's week and that day's cap; 00:15 ET Monday belongs to the next. → B2 and B5 tests.
 2. A flaky phone retries Save with the same UUID, including after an edit → no double count; a retry whose payload differs from the stored row → 409, not a silent overwrite. → B3 tests.
 3. Messy QID paste (`" 0123, 0123\n456 ,,QID 789"`, 500 IDs) → `["0123","456","789"]`, leading zeros kept, deduped, clear 422 when the total exceeds `attempted − correct`. → B4 + JS test in B8.
-4. AnkiConnect drops mid-run, or the Hub is unreachable → script exits non-zero without acking unprocessed items; approved items stay `approved` and retry next run. → B7 tests.
+4. AnkiConnect drops mid-run → `anki-pull` exits non-zero having marked only the items it finished; the rest stay `approved` and retry next run. → B7 tests.
+6. A converter hangs, crashes, or writes a 0-byte/non-PDF file (password-protected deck, corrupt `.ppt`) → upload is quarantined with a readable reason; the worker slot is released; no orphaned `soffice` process remains. → P1 tests.
 5. Editing a past week's `min_questions` or undoing a block → compliance recomputes from rows on every request (no cached totals). → B3 test.
+
+---
+
+## Part 0 — Port to the Mac mini
+
+### Task P1: Command-line document converter
+
+**Files:**
+- Create: `src/oms_hub/files/cli_converter.py`
+- Modify: `src/oms_hub/files/office.py` (POSIX process-group kill in `_terminate_office_process_tree`; neutral error text "Document conversion …" instead of "Microsoft Office …"; accepted suffixes `.ppt .pptx .pps .ppsx .doc .docx .odt .rtf`), `src/oms_hub/config.py` (fields below), `src/oms_hub/app.py` (the three `SerialOfficeConverter(...)` sites pass `worker=office_worker_for(resolved)`), `src/oms_hub/document_processing/lecture_intake.py` (`SUPPORTED_LECTURE_SUFFIXES` adds `.ppt .pps .ppsx .doc .odt`; Office branch covers every Office suffix), `src/oms_hub/document_processing/presentation_render.py` (presentation suffixes `.ppt .pptx .pps .ppsx`)
+- Test: `tests/test_cli_converter.py`, update `tests/test_office_converter.py`
+
+**Interfaces:**
+- Config: `converter_backend: Literal["soffice", "office2pdf"] = "soffice"`, `soffice_path: Path | None = None` (auto: `/Applications/LibreOffice.app/Contents/MacOS/soffice`, then `shutil.which("soffice")`), `office2pdf_path: Path | None = None` (auto: `shutil.which("office2pdf")`).
+- Produces: `office_worker_for(settings: Settings) -> OfficeWorker` — Windows keeps `convert_office_file` (COM); every other platform returns `functools.partial(convert_with_cli, backend=…, soffice=…, office2pdf=…)` (module-level function so the spawn child can pickle it).
+- Produces: `convert_with_cli(source: Path, destination: Path, report_pid: OfficeProcessReporter, *, backend: str, soffice: Path | None, office2pdf: Path | None) -> None`.
+  - `soffice`: `[soffice, "--headless", "--norestore", "--nologo", "--nodefault", "--nolockcheck", f"-env:UserInstallation={tmp.as_uri()}/profile", "--convert-to", "pdf", "--outdir", str(tmp/"out"), str(source)]`, `start_new_session=True`, `report_pid(proc.pid)`, then move `tmp/out/<stem>.pdf` to `destination` atomically.
+  - `office2pdf`: used for `.pptx`/`.docx`; other suffixes fall back to `soffice` if configured, else `OfficeUnavailableError`. Confirm the CLI's input/output flags from its README (`cargo install office2pdf-cli`) and pin them in a test.
+  - Output must exist, be >0 bytes, and start with `%PDF-`; otherwise `OfficeConversionError` with the last 2 KB of stderr. Missing binary → `OfficeUnavailableError("No document converter is installed: install LibreOffice or office2pdf")`.
+
+- [ ] **Step 1: Failing tests** using fake converter executables written into `tmp_path` (shell scripts):
+  - `test_soffice_command_line_and_isolated_profile` (fake records argv; asserts flags above and a per-run `UserInstallation` under the temp dir).
+  - `test_output_is_moved_to_destination_and_validated` (fake writes `%PDF-1.7…` → destination has it).
+  - `test_non_pdf_or_empty_output_is_conversion_error_with_stderr_tail` (fake writes `hello`, prints 5 KB to stderr → error text ends with its last 2 KB).
+  - `test_missing_binary_is_unavailable`.
+  - `test_office2pdf_handles_pptx_and_falls_back_to_soffice_for_ppt`.
+  - `test_timeout_kills_the_converter_process_group` (fake `sleep 60` spawning a child; `SerialOfficeConverter(timeout_seconds=1, worker=…)` raises `OfficeTimeoutError`; afterwards neither pid exists).
+  - `test_lecture_intake_accepts_legacy_office_formats` (`.ppt`, `.doc`, `.pps`, `.odt` are accepted; `.key` → `ValueError`).
+  - `@pytest.mark.mac_converter` `test_real_soffice_converts_a_generated_pptx` (skips unless a real `soffice` exists; generate a 2-slide deck with `python-pptx`, convert, assert PDF page count 2 with `pypdf`). Register the marker in `pyproject.toml`.
+- [ ] **Step 2:** `.venv/bin/pytest tests/test_cli_converter.py tests/test_office_converter.py -q` → FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Converter tests (including the real-soffice test on this MacBook, which has LibreOffice) + `tests/v2/test_lecture_intake_formats.py` + `tests/v2/test_lecture_materials.py` green; `mypy`, `ruff` clean.
+- [ ] **Step 5: Commit** `feat(files): convert Office documents with command-line converters on macOS`.
+
+### Task P2: Remove dropped features
+
+**Files (delete):** `src/oms_hub/web/anki_routes.py`, `src/oms_hub/web/anki_agent_routes.py`, `src/oms_hub/web/extendlm_routes.py`, `src/oms_hub/web/clinical_notebook_routes.py`, `src/oms_hub/extendlm.py`, `src/oms_hub/extendlm_service.py`, `src/oms_hub/clinical_notebook.py`, `src/oms_hub/clinical_notebook_service.py`, `src/oms_anki_agent/`, `scripts/macos/` (anki-agent installer), templates `anki.html`, `anki_review.html`, `extendlm.html`, `clinical_notebook.html`, `study_chat.html`, `study_progress.html`, `study_topics.html`, `study_review_queue.html`, `question_bank_import.html`, static `anki.js`, `extendlm.js`, `clinical_notebook.js`, `study_chat.js`, `study_chat.css`, and the `anki` package modules not imported by kept code (workers, pipeline, runtime, rehearsal, semantic, apply, index, prompts). Their tests under `tests/anki`, `tests/agent`, `tests/study_chat`, `tests/question_bank` and the matching `tests/v2` and `tests/js` files go too.
+
+**Keep (tables + shared code):** `oms_hub/anki/models.py`, `anki/contracts.py`, `anki/provider_attempts.py`, `anki/sources.py` (`NotebookSummaryParser`) and anything else still imported by `processes.py`, `migrations.py`, `existing_artifact_import.py`, `llm/structured.py`, `document_processing/run_styles.py`. Keep `study_progress/sessions.py` and `study_progress/blocks.py` (practice-question attempts) but drop its page routes. Move `study_chat.routes._owner` and `study_chat.contracts.UuidId` to `src/oms_hub/web/owner.py` and update `published_quiz_exports.py`, `quiz_source_routes.py`, `gpt_export_routes.py`. Remove `AnkiPromptCatalogService` use from `generation_routes.py`. Remove the `pyproject` script `oms-anki-agent` and package entry.
+
+- [ ] **Step 1:** Write `tests/v2/test_dropped_features.py`: each of `/anki`, `/study/chat`, `/study/progress`, `/study/review`, `/question-bank`, `/extendlm`, `/clinical-notebook` returns 404; `/studio`, `/public/quizzes`, `/public/practice-questions`, `/lectures`, `/processes`, `/settings`, `/uploads` still 200; app startup starts no Anki worker (no `AnkiCurationWorker` on `app.state`).
+- [ ] **Step 2:** Run → FAIL.
+- [ ] **Step 3:** Delete and rewire in small commits (one feature per commit); after each, run `.venv/bin/python -c "import oms_hub.app"` and the full suite.
+- [ ] **Step 4:** `vulture`-style check without new deps: `grep -rn "from oms_hub.anki" src` lists only kept modules. Full gate green.
+- [ ] **Step 5: Commits** `refactor: remove Anki curation`, `… NotebookLM/ExtendLM delivery`, `… Clinical Notebook delivery`, `… study chat`, `… study progress and question-bank pages`.
+
+### Task P3: macOS runtime and NUC data import
+
+**Files:**
+- Modify: `src/oms_hub/config.py` (platform defaults: on macOS `data_dir = ~/Library/Application Support/OMSStudyHub`, `database_url` beneath it, `study_root = ~/Library/Mobile Documents/com~apple~CloudDocs/Documents/OMS II`; Windows defaults unchanged)
+- Create: `deploy/macos/com.omsstudy.hub.plist` (LaunchAgent: `oms-hub serve`, `KeepAlive`, logs under the data dir), `deploy/macos/cloudflared-config.example.yml`, `scripts/import-nuc-data.py`, `docs/operations/mac-mini-hub-migration.md`
+- Test: `tests/test_macos_runtime.py`
+
+**Interfaces:**
+- `scripts/import-nuc-data.py --source <copied NUC data dir> --db <copied hub.db> --dest <mac data dir>`: verifies SQLite integrity (reuse `backup_sqlite_database`), copies artifacts, rewrites any stored absolute Windows paths under the old data dir to the new root, and prints a count per table of rewritten rows. Dry-run by default; `--apply` to write.
+
+- [ ] **Step 1: Audit (no code):** grep models for path columns (`staged_path`, artifact paths) and inspect one NUC DB copy to learn whether paths are absolute; record findings in the migration doc.
+- [ ] **Step 2: Failing tests:** `test_macos_defaults_live_under_application_support` (monkeypatch `sys.platform="darwin"`, `HOME`); `test_import_rewrites_windows_paths_dry_run_then_apply` (fixture DB with `C:\ProgramData\OMSStudyHub\artifacts\x.pdf` → `<dest>/artifacts/x.pdf`); `test_keyring_secret_store_round_trips_with_fake_backend`; `test_launch_agent_plist_is_valid` (`plistlib.loads`, `ProgramArguments[-1] == "serve"`).
+- [ ] **Step 3–4:** Implement → green.
+- [ ] **Step 5:** Migration doc: install `uv`, LibreOffice (`brew install --cask libreoffice`), optional `cargo install office2pdf-cli`, `cloudflared`, Anki + AnkiConnect; create venv; copy NUC data with `backup-sqlite.py`; run import dry-run then `--apply`; move the Cloudflare tunnel hostname from the NUC to the mini; re-enter API keys (they live in the Mac Keychain now); acceptance (upload a `.ppt`, `.pptx`, `.docx`, `.pdf`; clean a transcript; open a published quiz); rollback (NUC stays untouched until acceptance passes).
+- [ ] **Step 6: Commit** `feat(runtime): add macOS defaults, LaunchAgent, and NUC data import`.
 
 ---
 
@@ -182,36 +249,26 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 - [ ] **Step 2–4:** FAIL → implement → green.
 - [ ] **Step 5: Commit** `feat(boards): add capped queue approval, today summary, settings, export`.
 
-### Task B6: Agent endpoints for the Mac
+### Task B6: (removed in revision 2 — hub and Anki share the Mac mini, so no agent endpoints)
+
+### Task B7: Local Anki sync commands
 
 **Files:**
-- Create: `src/oms_hub/boards/agent_routes.py` (`APIRouter(prefix="/agent/v1/boards")`)
-- Modify: `src/oms_hub/app.py`
-- Test: `tests/boards/test_agent_api.py` (agent-host fixture from `tests/v2/test_agent_access.py`)
+- Create: `src/oms_hub/boards/anki_sync.py`, `deploy/macos/com.omsstudy.boards-pull.plist` (every 15 min), `deploy/macos/com.omsstudy.boards-export.plist` (monthly), `tests/fixtures/anking_qid_tags.json`
+- Modify: `src/oms_hub/cli.py` (subcommands `boards anki-export`, `boards anki-pull`), `src/oms_hub/boards/service.py` (`record_pull_result(...)`, `upsert_anking_index(rows)`)
+- Test: `tests/boards/test_anki_sync.py` (fake AnkiConnect via `respx`)
 
 **Interfaces:**
-- `GET /agent/v1/boards/queue/pull` → `{items: [{id, note_id}], overdue_pause_threshold, daily_card_cap}` (status `approved` only).
-- `POST /agent/v1/boards/queue/ack` `{synced_ids, already_active_ids, failed: [{id, error ≤500}], current_overdue_count ≥0}` → `synced`/`already_active` + `synced_at`; failed stays `approved` with `sync_error`; sets `last_mac_pull_at`, `last_mac_overdue_count`; unknown or non-approved ids returned in `ignored_ids`.
-- `POST /agent/v1/boards/anking-index/upload` `{rows: [...≤5000]}` → upsert by `(provider, raw_qid, note_id)`; `{upserted}`.
-
-- [ ] **Step 1: Failing tests:** bad/missing bearer → 401; browser host → 404; pull lists only approved; ack transitions + config; repeated ack ignored; 5001 rows → 422; upsert updates `card_preview`/`snapshot_date`.
-- [ ] **Step 2–4:** FAIL → implement → green.
-- [ ] **Step 5: Commit** `feat(boards): expose queue pull/ack and AnKing index upload to the Mac agent`.
-
-### Task B7: Mac companion scripts
-
-**Files:**
-- Create: `scripts/mac/boards_mac.py` (config `~/Library/Application Support/StudyHubBoards/config.json` `{hub_url, agent_id}`; token via `security find-generic-password -s study-hub-agent -w`; `HubClient`; `AnkiClient` that refuses any action outside the allowed six), `scripts/mac/export_anking_qids.py`, `scripts/mac/pull_board_queue.py`, `scripts/mac/launchd/com.studyhub.boards.pull.plist`, `scripts/mac/launchd/com.studyhub.boards.export.plist`, `scripts/mac/README.md`, `tests/fixtures/anking_qid_tags.json`
-- Test: `tests/boards/test_mac_scripts.py` (fake AnkiConnect + fake hub; import scripts by path)
-
-**Interfaces:**
+- `SafeAnkiConnect(url="http://127.0.0.1:8765")` — `invoke(action, **params)` raises `ValueError` before any HTTP for actions outside `version`, `findNotes`, `notesInfo`, `findCards`, `areSuspended`, `unsuspend`.
 - `parse_anking_qid_tag(tag: str) -> tuple[Literal["truelearn","uworld"], str] | None`.
-- `export_anking_qids.main(argv) -> int`; `pull_board_queue.main(argv) -> int` (0 = done or Anki closed; 1 = error after partial work, having acked only completed items).
+- `export_anking_index(service: BoardsService, anki: SafeAnkiConnect, today: date) -> int` (rows upserted; `notesInfo` in batches of 500).
+- `pull_approved_queue(service: BoardsService, anki: SafeAnkiConnect) -> PullResult` (`synced`, `already_active`, `failed`, `paused: bool`, `overdue_count`); CLI exit 0 when done or Anki closed, 1 on error after partial work.
+- `BoardsService.record_pull_result(synced_ids, already_active_ids, failed: list[tuple[str, str]], overdue_count: int) -> None` sets statuses, `synced_at`, `sync_error`, `last_mac_pull_at`, `last_mac_overdue_count`.
 
 - [ ] **Step 1: Confirm real tag shapes (read-only).** Use the Anki MCP `getTags`; record three real UWorld and three COMBANK/TrueLearn leaf-tag examples in `tests/fixtures/anking_qid_tags.json`. No Anki writes.
-- [ ] **Step 2: Failing tests:** `test_parse_anking_qid_tag_fixture`; `test_export_batches_notesinfo_by_500_and_uploads_in_chunks_of_5000`; `test_pull_exits_zero_when_anki_closed`; `test_pull_pauses_when_overdue_meets_threshold` (no `unsuspend`, ack with count); `test_pull_marks_already_active_and_unsuspends_suspended`; `test_pull_only_acks_processed_items_when_anki_drops_midway`; `test_anki_client_refuses_disallowed_actions` (`forgetCards`, `setEaseFactors`, `setDueDate` → `ValueError` before HTTP).
-- [ ] **Step 3–4:** Implement (stdlib only) → green; `ruff check scripts` clean.
-- [ ] **Step 5: Commit** `feat(boards): add Mac AnkiConnect export and capped unsuspend scripts`.
+- [ ] **Step 2: Failing tests:** `test_parse_anking_qid_tag_fixture`; `test_export_batches_notesinfo_by_500`; `test_pull_exits_zero_when_anki_closed`; `test_pull_pauses_when_overdue_meets_threshold` (no `unsuspend`; overdue count recorded); `test_pull_marks_already_active_and_unsuspends_suspended`; `test_pull_records_only_processed_items_when_anki_drops_midway`; `test_safe_anki_refuses_disallowed_actions` (`forgetCards`, `setEaseFactors`, `setDueDate`).
+- [ ] **Step 3–4:** Implement → green.
+- [ ] **Step 5: Commit** `feat(boards): add local AnkiConnect export and capped unsuspend commands`.
 
 ### Task B8: Level 1 pages
 
@@ -232,12 +289,12 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 ### Task B9: Rollout guide (not executed without owner approval)
 
 **Files:**
-- Create: `docs/operations/level1-hub-nuc-rollout.md`
-- Modify: `README.md` (one paragraph + link), `docs/future-implementation-ideas.md` (link the board-prep entry to this plan)
+- Create: `docs/operations/level1-hub-rollout.md`
+- Modify: `README.md` (Mac mini is the host; one paragraph + link), `docs/future-implementation-ideas.md` (link the board-prep entry to this plan)
 
-Guide contents: back up the NUC SQLite DB; deploy the branch; first start runs migration v43; set `OMS_HUB_ANKI_AGENT_HOSTNAME` and store the agent token in Credential Manager; Cloudflare tunnel route for the agent hostname; Mac config file, Keychain item, `launchctl bootstrap` of both plists; acceptance checklist mapped 1:1 to spec §8; rollback (previous revision + DB restore).
+Guide contents: back up the mini's SQLite DB; deploy the branch; first start runs migration v43; install Anki + AnkiConnect on the mini; `launchctl bootstrap gui/$UID` both boards plists; acceptance checklist mapped 1:1 to spec §8; rollback (previous revision + DB restore).
 
-- [ ] **Step 1:** Write the guide. **Step 2:** Full gate (`mypy`, `ruff`, `pytest -q`, `node --test tests/js`). **Step 3: Commit** `docs(boards): add Level 1 Hub NUC and Mac rollout guide`.
+- [ ] **Step 1:** Write the guide. **Step 2:** Full gate (`mypy`, `ruff`, `pytest -q`, `node --test tests/js`). **Step 3: Commit** `docs(boards): add Level 1 Hub rollout guide`.
 
 ---
 
