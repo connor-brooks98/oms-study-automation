@@ -180,11 +180,11 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 
 ## Part B — Level 1 Hub MVP 1
 
-### Task B1: Schema v43, models, and seed
+### Task B1: Schema v44, models, and seed
 
 **Files:**
 - Create: `src/oms_hub/boards/__init__.py`, `src/oms_hub/boards/models.py`, `src/oms_hub/boards/seed.py`
-- Modify: `src/oms_hub/migrations.py` (`LATEST_SCHEMA_VERSION = 43`; import `oms_hub.boards.models`; call `seed_boards(database)` after `create_schema()` in both the upgrade branch and the fresh-database path; add `_validate_boards_v43` beside `_validate_process_controls_v42` and call it on every start)
+- Modify: `src/oms_hub/migrations.py` (`LATEST_SCHEMA_VERSION = 44`; import `oms_hub.boards.models`; call `seed_boards(database)` after `create_schema()` in both the upgrade branch and the fresh-database path; add `_validate_boards_v43` beside `_validate_process_controls_v42` and call it on every start)
 - Test: `tests/boards/__init__.py`, `tests/boards/test_schema.py`
 
 **Interfaces:**
@@ -194,13 +194,13 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 - [ ] **Step 1: Failing tests:**
   - `test_fresh_database_seeds_fifteen_provisional_weeks`: week 1 = (`2027-W01`, 1, `2027-01-05`, end `2027-01-10`, deadline `2027-01-10T23:59:00-05:00`, 40, `untimed`); week 6 = 80 `timed`; week 11 = 120; week 15 start `2027-04-12`; all `provisional`.
   - `test_fresh_database_seeds_default_config` (Global Constraints values).
-  - `test_v42_database_upgrades_to_v43_and_seeds` (migrate, set version 42, drop `boards_*` tables, migrate again).
+  - `test_v43_database_upgrades_to_v44_and_seeds` (migrate, set version 43, drop `boards_*` tables, migrate again).
   - `test_migrate_is_idempotent_and_preserves_edits` (week 3 min → 60, migrate → still 60).
   - `test_constraints_reject_bad_rows`: provider `amboss`, `correct > attempted`, duplicate `(block_id, raw_qid)` → `IntegrityError`.
 - [ ] **Step 2:** `.venv/bin/pytest tests/boards/test_schema.py -q` → FAIL.
 - [ ] **Step 3:** Implement models, seed, migration wiring.
 - [ ] **Step 4:** Boards tests + `tests/v2/test_baseline_smoke.py` + `tests/test_sqlite_backup.py` green; `mypy`, `ruff` clean.
-- [ ] **Step 5: Commit** `feat(boards): add Level 1 schema v43 with provisional DOSYS seed`.
+- [ ] **Step 5: Commit** `feat(boards): add Level 1 schema v44 with provisional DOSYS seed`.
 
 ### Task B2: Eastern-time helpers and compliance math
 
