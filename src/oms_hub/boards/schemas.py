@@ -141,3 +141,84 @@ class WeekPatch(_Strict):
     min_questions: int | None = Field(default=None, ge=1, le=2000)
     required_mode: TimingMode | None = None
     rule_status: RuleStatus | None = None
+
+
+SystemTag = Literal[
+    "Unknown",
+    "Cardio",
+    "Resp",
+    "Renal",
+    "GI",
+    "Endo",
+    "Repro",
+    "MSK",
+    "Neuro",
+    "Psych",
+    "Heme/Onc",
+    "Immuno",
+    "Derm",
+    "Multisystem",
+]
+DisciplineTag = Literal["Unknown", "Path", "Pharm", "Micro", "Physio", "Biochem", "OMM", "Other"]
+ErrorType = Literal["knowledge", "reasoning", "test_taking"]
+ErrorSubtype = Literal["misread", "premature_closure", "pacing"]
+
+
+class QidPaste(_Strict):
+    provider: Provider
+    raw_qids: list[str] | None = Field(default=None, max_length=500)
+    raw_text: str | None = Field(default=None, max_length=20000)
+
+    @model_validator(mode="after")
+    def _exactly_one_source(self) -> Self:
+        if (self.raw_qids is None) == (self.raw_text is None):
+            raise ValueError("send raw_qids or raw_text, not both")
+        return self
+
+
+class AnkingMatch(BaseModel):
+    note_id: int
+    card_preview: str | None
+    source_tag: str
+    queued: bool
+
+
+class MissedOut(BaseModel):
+    id: str
+    block_id: str
+    provider: Provider
+    raw_qid: str
+    system_tag: SystemTag
+    discipline_tag: DisciplineTag
+    is_omm: bool
+    error_type: ErrorType | None
+    error_subtype: ErrorSubtype | None
+    takeaway: str | None
+    created_at: str
+    matches: list[AnkingMatch]
+
+
+class MissedList(BaseModel):
+    block_id: str
+    missed_count: int
+    items: list[MissedOut]
+
+
+class MissedPatch(_Strict):
+    system_tag: SystemTag | None = None
+    discipline_tag: DisciplineTag | None = None
+    is_omm: bool | None = None
+    error_type: ErrorType | None = None
+    error_subtype: ErrorSubtype | None = None
+    takeaway: str | None = Field(default=None, max_length=220)
+
+    _blank_takeaway = field_validator("takeaway", mode="before")(_blank_to_none)
+
+
+class AnkingIndexRow(_Strict):
+    provider: Provider
+    raw_qid: str = Field(min_length=1, max_length=32)
+    note_id: int = Field(gt=0)
+    card_preview: str | None = Field(default=None, max_length=200)
+    source_tag: str = Field(min_length=1, max_length=300)
+    snapshot_date: date

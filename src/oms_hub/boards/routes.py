@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
-from oms_hub.boards.schemas import BlockIn, BlockPatch, WeekPatch
+from oms_hub.boards.qids import InvalidQid, parse_qids
+from oms_hub.boards.schemas import BlockIn, BlockPatch, MissedPatch, QidPaste, WeekPatch
 from oms_hub.boards.service import BoardsConflict, BoardsInvalid, BoardsNotFound, BoardsService
 from oms_hub.web.csrf import require_form_csrf
 
@@ -111,6 +112,32 @@ def restore_block(request: Request, block_id: str) -> JSONResponse:
     service = _mutation(request)
     with _errors():
         return _json(service.restore_block(block_id))
+
+
+@router.post("/api/boards/blocks/{block_id}/qids")
+def add_missed_qids(request: Request, block_id: str, paste: QidPaste) -> JSONResponse:
+    service = _mutation(request)
+    raw = paste.raw_text if paste.raw_text is not None else "\n".join(paste.raw_qids or [])
+    try:
+        qids = parse_qids(raw)
+    except InvalidQid as error:
+        raise HTTPException(422, str(error)) from error
+    with _errors():
+        return _json(service.add_missed_qids(block_id, paste.provider, qids))
+
+
+@router.get("/api/boards/blocks/{block_id}/qids")
+def list_missed_qids(request: Request, block_id: str) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json(service.list_missed(block_id))
+
+
+@router.patch("/api/boards/missed/{missed_id}")
+def tag_missed(request: Request, missed_id: str, patch: MissedPatch) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.tag_missed(missed_id, patch))
 
 
 @router.get("/api/boards/weeks")

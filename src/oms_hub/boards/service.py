@@ -9,7 +9,8 @@ from datetime import date, datetime
 from typing import Any, cast
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,12 +22,23 @@ from oms_hub.boards.compliance import (
     compute_week_compliance,
     week_for_date,
 )
-from oms_hub.boards.models import QuestionBlockModel, RequirementWeekModel
+from oms_hub.boards.models import (
+    AnkingQidIndexModel,
+    AnkiQueueItemModel,
+    MissedQuestionModel,
+    QuestionBlockModel,
+    RequirementWeekModel,
+)
 from oms_hub.boards.schemas import (
+    AnkingIndexRow,
+    AnkingMatch,
     BlockIn,
     BlockOut,
     BlockPage,
     BlockPatch,
+    MissedList,
+    MissedOut,
+    MissedPatch,
     SavedBlock,
     WeekComplianceOut,
     WeekPatch,
@@ -189,6 +201,128 @@ class BoardsService:
                 session.flush()
             return self._saved(session, block_id, created=False, warnings=[])
 
+    # -- missed questions -------------------------------------------------
+
+    def add_missed_qids(self, block_id: str, provider: str, qids: Sequence[str]) -> MissedList:
+        """Log missed QIDs and queue (pending approval) every exactly matched AnKing note.
+
+        Re-pasting is harmless: a QID already logged on the block and a note
+        already in the queue are both left alone.
+        """
+        with self._database.session() as session:
+            block = self._live_block(session, block_id)
+            if provider != block.provider:
+                raise BoardsInvalid(
+                    f"This block was logged as {_provider_name(block.provider)}; "
+                    f"these QIDs are marked {_provider_name(provider)}."
+                )
+            logged = set(
+                session.scalars(
+                    select(MissedQuestionModel.raw_qid).where(
+                        MissedQuestionModel.block_id == block_id
+                    )
+                )
+            )
+            new = [qid for qid in dict.fromkeys(qids) if qid not in logged]
+            missed = block.attempted - block.correct
+            if len(logged) + len(new) > missed:
+                pasted = len(logged) + len(new)
+                raise BoardsInvalid(
+                    f"This block has {missed} missed question{'s' if missed != 1 else ''}; "
+                    f"{pasted} QID{'s' if pasted != 1 else ''} were pasted."
+                )
+            stamp = self._stamp()
+            for qid in new:
+                row = MissedQuestionModel(
+                    id=str(uuid4()),
+                    block_id=block_id,
+                    provider=provider,
+                    raw_qid=qid,
+                    created_at=stamp,
+                )
+                session.add(row)
+                session.flush()
+                self._queue_matches(session, row, stamp)
+            return self._missed_list(session, block)
+
+    def list_missed(self, block_id: str) -> MissedList:
+        with self._database.session() as session:
+            return self._missed_list(session, _block(session, block_id))
+
+    def tag_missed(self, missed_id: str, patch: MissedPatch) -> MissedOut:
+        changes = patch.model_dump(exclude_unset=True)
+        for name in ("system_tag", "discipline_tag", "is_omm"):
+            if name in changes and changes[name] is None:
+                raise BoardsInvalid(f"{name} cannot be empty.")
+        with self._database.session() as session:
+            row = session.get(MissedQuestionModel, missed_id)
+            if row is None:
+                raise BoardsNotFound(missed_id)
+            self._live_block(session, row.block_id)
+            for name, value in changes.items():
+                setattr(row, name, value)
+            session.flush()
+            return _missed_out(session, row)
+
+    def upsert_anking_index(self, rows: Sequence[AnkingIndexRow]) -> int:
+        if not rows:
+            return 0
+        with self._database.session() as session:
+            for start in range(0, len(rows), 500):
+                values = [
+                    {**row.model_dump(), "snapshot_date": row.snapshot_date.isoformat()}
+                    for row in rows[start : start + 500]
+                ]
+                statement = insert(AnkingQidIndexModel).values(values)
+                session.execute(
+                    statement.on_conflict_do_update(
+                        index_elements=["provider", "raw_qid", "note_id"],
+                        set_={
+                            "card_preview": statement.excluded.card_preview,
+                            "source_tag": statement.excluded.source_tag,
+                            "snapshot_date": statement.excluded.snapshot_date,
+                        },
+                    )
+                )
+        return len(rows)
+
+    def _queue_matches(self, session: Session, missed: MissedQuestionModel, stamp: str) -> None:
+        note_ids = session.scalars(
+            select(AnkingQidIndexModel.note_id).where(
+                AnkingQidIndexModel.provider == missed.provider,
+                AnkingQidIndexModel.raw_qid == missed.raw_qid,
+            )
+        ).all()
+        for note_id in note_ids:
+            already = session.scalar(
+                select(AnkiQueueItemModel.id).where(AnkiQueueItemModel.note_id == note_id)
+            )
+            if already is None:
+                session.add(
+                    AnkiQueueItemModel(
+                        id=str(uuid4()),
+                        missed_q_id=missed.id,
+                        note_id=note_id,
+                        status="pending_approval",
+                        created_at=stamp,
+                    )
+                )
+                session.flush()
+
+    def _missed_list(self, session: Session, block: QuestionBlockModel) -> MissedList:
+        rows = session.scalars(
+            select(MissedQuestionModel)
+            .where(MissedQuestionModel.block_id == block.id)
+            .order_by(
+                MissedQuestionModel.created_at, literal_column("boards_missed_question.rowid")
+            )
+        ).all()
+        return MissedList(
+            block_id=block.id,
+            missed_count=block.attempted - block.correct,
+            items=[_missed_out(session, row) for row in rows],
+        )
+
     # -- weeks ------------------------------------------------------------
 
     def list_weeks(self) -> list[WeekComplianceOut]:
@@ -296,6 +430,53 @@ def _block(session: Session, block_id: str) -> QuestionBlockModel:
     if row is None:
         raise BoardsNotFound(block_id)
     return row
+
+
+def _provider_name(provider: str) -> str:
+    return {"truelearn": "TrueLearn", "uworld": "UWorld"}.get(provider, provider)
+
+
+def _missed_out(session: Session, row: MissedQuestionModel) -> MissedOut:
+    matches = session.scalars(
+        select(AnkingQidIndexModel)
+        .where(
+            AnkingQidIndexModel.provider == row.provider,
+            AnkingQidIndexModel.raw_qid == row.raw_qid,
+        )
+        .order_by(AnkingQidIndexModel.note_id)
+    ).all()
+    queued = set(
+        session.scalars(
+            select(AnkiQueueItemModel.note_id).where(
+                AnkiQueueItemModel.note_id.in_([match.note_id for match in matches]),
+                AnkiQueueItemModel.status != "skipped",
+            )
+        )
+    )
+    return MissedOut.model_validate(
+        {
+            "id": row.id,
+            "block_id": row.block_id,
+            "provider": row.provider,
+            "raw_qid": row.raw_qid,
+            "system_tag": row.system_tag,
+            "discipline_tag": row.discipline_tag,
+            "is_omm": row.is_omm,
+            "error_type": row.error_type,
+            "error_subtype": row.error_subtype,
+            "takeaway": row.takeaway,
+            "created_at": row.created_at,
+            "matches": [
+                AnkingMatch(
+                    note_id=match.note_id,
+                    card_preview=match.card_preview,
+                    source_tag=match.source_tag,
+                    queued=match.note_id in queued,
+                )
+                for match in matches
+            ],
+        }
+    )
 
 
 def _rule(row: RequirementWeekModel) -> WeekRule:
