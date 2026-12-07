@@ -1,7 +1,5 @@
 import hashlib
 import json
-import shutil
-import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,7 +24,6 @@ from oms_hub.files.promotion import PromotionRecoveryError, PromotionSourceError
 from oms_hub.ingestion.domain import StagedUpload, UploadKind, UploadState
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.worker import IngestionWorker
-from oms_hub.models import StudyRevisionModel
 from oms_hub.progress import SLIDE_PIPELINE_STEPS
 from oms_hub.repositories import CatalogRepository, LectureInput
 from oms_hub.routing import build_slide_destinations
@@ -141,61 +138,8 @@ def test_ordinary_current_slide_repair_reconverts_only_missing_immutable_pdf(
     assert revision.immutable_derived_path is not None
     converter.calls = 0
     revision.immutable_derived_path.unlink()
-    repaired = pipeline.process(item_id)
-    assert repaired.provenance_kind != "imported_derived"
+    pipeline.process(item_id)
     assert converter.calls == 1
-
-
-def _as_imported_revision(pipeline: SlidePipeline, revision_id: int, archived: Path) -> None:
-    """Turn a processed revision into one imported with an archived derived PDF."""
-    import_id = str(uuid.UUID(int=11))
-    archive = pipeline.settings.data_dir / "artifacts" / "existing-imports" / import_id
-    archive.mkdir(parents=True)
-    shutil.copyfile(archived, archive / "derived-slide.pdf")
-    with pipeline.database.session() as session:
-        row = session.get(StudyRevisionModel, revision_id)
-        row.provenance_kind = "imported_derived"
-        row.import_id = import_id
-        row.immutable_derived_path = str(archive / "derived-slide.pdf")
-
-
-def test_imported_slide_repair_restores_from_archive_without_office(tmp_path: Path) -> None:
-    converter = CountingConverter()
-    pipeline, item_id = _slide_pipeline(tmp_path, converter=converter)
-    revision = pipeline.process(item_id)
-    assert revision.immutable_derived_path is not None
-    assert revision.canonical_derived_path is not None
-    _as_imported_revision(pipeline, revision.id, revision.immutable_derived_path)
-    revision.canonical_derived_path.unlink()
-    converter.calls = 0
-
-    repaired = pipeline.process(item_id)
-
-    assert converter.calls == 0
-    assert repaired.provenance_kind == "imported_derived"
-    assert (
-        hashlib.sha256(revision.canonical_derived_path.read_bytes()).hexdigest()
-        == revision.derived_sha256
-    )
-
-
-def test_imported_slide_repair_refuses_a_tampered_archive(tmp_path: Path) -> None:
-    converter = CountingConverter()
-    pipeline, item_id = _slide_pipeline(tmp_path, converter=converter)
-    revision = pipeline.process(item_id)
-    assert revision.immutable_derived_path is not None
-    assert revision.canonical_derived_path is not None
-    _as_imported_revision(pipeline, revision.id, revision.immutable_derived_path)
-    archived = tmp_path / "artifacts" / "existing-imports" / str(uuid.UUID(int=11))
-    (archived / "derived-slide.pdf").write_bytes(b"not the imported pdf")
-    revision.canonical_derived_path.unlink()
-    converter.calls = 0
-
-    with pytest.raises(PromotionSourceError, match="archive is incomplete"):
-        pipeline.process(item_id)
-
-    assert converter.calls == 0
-    assert not revision.canonical_derived_path.exists()
 
 
 def test_transient_office_failure_keeps_revision_promotable_for_retry(

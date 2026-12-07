@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.engine import CursorResult
@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from oms_hub.db import Database
 from oms_hub.files.atomic import sha256_file
-from oms_hub.files.trusted_paths import is_indirection, trusted_managed_path
 from oms_hub.ingestion.domain import (
     IngestionJob,
     MatchDecision,
@@ -91,97 +90,8 @@ def _immutable_derived_matches(revision: StudyRevisionModel) -> bool:
 
 
 class IngestionRepository:
-    def __init__(
-        self,
-        database: Database,
-        *,
-        artifact_v2_root: Path | None = None,
-        study_root: Path | None = None,
-        icloud_root: Path | None = None,
-    ):
+    def __init__(self, database: Database):
         self.database = database
-        self.artifact_v2_root = artifact_v2_root
-        self.study_root = study_root
-        self.icloud_root = icloud_root
-
-    def imported_derived_archive_matches(
-        self,
-        revision: StudyRevision,
-        *,
-        allow_repair_destinations: bool = False,
-    ) -> bool:
-        """Return whether an imported slide PDF can be restored from its archive.
-
-        Imported slide PDFs differ from what Office would produce, so they are
-        repaired only from the immutable archive written at import time.  The
-        import audit tables (and the outlines they covered) were retired in
-        schema v43; the archive location and every checksum remain mandatory.
-        Slide repair alone may tolerate a damaged mutable PDF destination.
-        """
-        if revision.provenance_kind != "imported_derived" or revision.import_id is None:
-            return False
-        if (
-            revision.kind is not UploadKind.SLIDES
-            or revision.derived_sha256 is None
-            or revision.immutable_derived_path is None
-            or revision.canonical_source_path is None
-            or revision.canonical_derived_path is None
-            or revision.icloud_path is None
-            or self.artifact_v2_root is None
-            or self.study_root is None
-            or self.icloud_root is None
-        ):
-            return False
-        try:
-            import_id = str(UUID(revision.import_id))
-        except ValueError:
-            return False
-        immutable_root = self.artifact_v2_root
-        import_root = immutable_root.parent / "existing-imports"
-        try:
-            if (
-                import_id != revision.import_id
-                or any(
-                    is_indirection(path) or not path.is_dir()
-                    for path in (immutable_root, import_root, self.study_root, self.icloud_root)
-                )
-                or revision.immutable_derived_path
-                != import_root / import_id / "derived-slide.pdf"
-                or not trusted_managed_path(
-                    revision.immutable_source_path, immutable_root, require_regular_file=True
-                )
-                or not trusted_managed_path(
-                    revision.immutable_derived_path, import_root, require_regular_file=True
-                )
-                or not trusted_managed_path(
-                    revision.canonical_source_path, self.study_root, require_regular_file=True
-                )
-                or not trusted_managed_path(
-                    revision.canonical_derived_path,
-                    self.study_root,
-                    require_regular_file=not allow_repair_destinations,
-                )
-                or not trusted_managed_path(
-                    revision.icloud_path,
-                    self.icloud_root,
-                    require_regular_file=not allow_repair_destinations,
-                )
-            ):
-                return False
-            if not (
-                sha256_file(revision.immutable_source_path) == revision.source_sha256
-                and sha256_file(revision.canonical_source_path) == revision.source_sha256
-                and sha256_file(revision.immutable_derived_path) == revision.derived_sha256
-            ):
-                return False
-            if allow_repair_destinations:
-                return True
-            return (
-                sha256_file(revision.canonical_derived_path) == revision.derived_sha256
-                and sha256_file(revision.icloud_path) == revision.derived_sha256
-            )
-        except OSError:
-            return False
 
     def create_batch(
         self,
@@ -1212,7 +1122,6 @@ class IngestionRepository:
             state=revision.state,
             current=revision.current,
             provenance_kind=revision.provenance_kind,
-            import_id=revision.import_id,
         )
 
     def _complete_revision_item(

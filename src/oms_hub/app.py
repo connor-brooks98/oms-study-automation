@@ -30,7 +30,6 @@ from oms_hub.llm.service import LLMService
 from oms_hub.migrations import LATEST_SCHEMA_VERSION
 from oms_hub.processes import ProcessService
 from oms_hub.repositories import CatalogRepository
-from oms_hub.routing import expanded_path
 from oms_hub.runtime import WorkerSupervisor, configure_application_logging
 from oms_hub.security.access import (
     AccessIdentityForbidden,
@@ -281,16 +280,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
     )
     app.state.catalog_repository = CatalogRepository(database)
-    app.state.ingestion_repository = IngestionRepository(
-        database,
-        artifact_v2_root=expanded_path(resolved.data_dir) / "artifacts" / "v2",
-        study_root=expanded_path(resolved.study_root),
-        icloud_root=(
-            expanded_path(resolved.icloud_staging_root)
-            if resolved.icloud_staging_root is not None
-            else None
-        ),
-    )
+    app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(
         resolved.data_dir / "staging",
         resolved.max_upload_file_bytes,

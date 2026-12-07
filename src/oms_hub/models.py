@@ -225,15 +225,10 @@ class StudyRevisionModel(Base):
         String(64),
         nullable=True,
     )
-    # ``llm_cleaned`` is deliberately the compatibility value: historical
-    # revisions were produced by the cleaning pipeline.  Imports never claim
-    # that provenance.
+    # Every revision comes from the Hub's own pipelines.
     provenance_kind: Mapped[str] = mapped_column(
         String(40), default="llm_cleaned", server_default="llm_cleaned"
     )
-    # Historical id of the retired existing-artifact import audit (dropped in
-    # schema v43). Kept as plain data; nothing references it any more.
-    import_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     state: Mapped[str] = mapped_column(String(30), default="proposed")
     current: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[str] = mapped_column(String(40), default=utc_now)
