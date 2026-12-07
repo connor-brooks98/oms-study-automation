@@ -22,7 +22,7 @@
 - Seeded config: `target_exam_date=2027-06-05`, `comsa1_date=2027-05-24`, `daily_card_cap=10`, `overdue_pause_threshold=50`, `last_mac_pull_at=''`, `last_mac_overdue_count=0`.
 - Existing gates stay green: `.venv/bin/mypy`, `.venv/bin/ruff check src tests scripts`, `.venv/bin/pytest -q`, `node --test tests/js`.
 - Dropped features (Anki curation + `oms_anki_agent`, NotebookLM/ExtendLM, Clinical Notebook, Study chat, Study progress pages, Question-bank imports) lose routes, pages, workers and tests. Their SQLAlchemy models and tables stay so existing databases still migrate; a later migration drops them after the NUC data is safely on the mini.
-- Kept features: lecture intake + matching + quarantine, slide/doc → PDF, transcript cleaning via configured LLM provider, lecture passes, Quiz Builder (Studio), published quizzes and practice questions (including attempt tracking they depend on), settings, processes.
+- Kept features: lecture intake + matching + quarantine, slide/doc → PDF, transcript cleaning via configured LLM provider, lecture passes, settings, processes, lecture exam tracker (courses). Quiz Builder, practice questions and all study generation were dropped Dec 6 (see P2).
 - Accepted intake formats: `.pptx`, `.ppt`, `.pps`, `.ppsx`, `.docx`, `.doc`, `.odt`, `.rtf`, `.pdf`. Output is always PDF; a PDF input is filed as-is.
 - Converters are external processes with a hard timeout, an isolated per-run profile directory, no network, and the existing single-slot admission; a converter failure quarantines the upload with the converter's stderr tail (≤2 KB), never a crash.
 
@@ -90,13 +90,13 @@ Week 1 = Tue 2027-01-05 → Sun 2027-01-10. Weeks 2–15 run Mon→Sun from 2027
 
 **Keep (tables + shared code):** `oms_hub/anki/models.py`, `anki/contracts.py`, `anki/provider_attempts.py`, `anki/sources.py` (`NotebookSummaryParser`) and anything else still imported by `processes.py`, `migrations.py`, `existing_artifact_import.py`, `llm/structured.py`, `document_processing/run_styles.py`. Keep `study_progress/sessions.py` and `study_progress/blocks.py` (practice-question attempts) but drop its page routes. Move `study_chat.routes._owner` and `study_chat.contracts.UuidId` to `src/oms_hub/web/owner.py` and update `published_quiz_exports.py`, `quiz_source_routes.py`, `gpt_export_routes.py`. Remove `AnkiPromptCatalogService` use from `generation_routes.py`. Remove the `pyproject` script `oms-anki-agent` and package entry.
 
-**Slide-based generation (owner decision, Dec 6):** remove lecture-quiz and outline generation from slides, whatever its engine: NotebookLM (`study_generation/notebook*.py`, `worker.py` `GenerationWorker`), the ChatGPT subscription path (`gpt_lecture.py`, `gpt_outline.py`, `llm/codex_session.py`), `outline.py`/`outline_markup.py`, `prompts.py`/`path_picker.py` prompt-folder plumbing, the generation pages and routes in `generation_routes.py`, and the studio's slide-to-quiz flow. Keep the practice-question path: `practice_*.py`, `native_quiz.py`, `quiz_import_worker.py`, `quiz_images.py`, `quiz_export.py`, `quiz_presets.py` if the practice flow uses it, `domain.py` records still read by kept code (`OutlineRecord`, `PublishedQuizRecord`, `NativeQuiz`), and every table. Before deleting, trace which `studio_service`/`studio_worker` entry points serve practice-question import versus slide generation, and split them if one module serves both. Existing outlines and quizzes in the database stay readable (artifact pages keep rendering stored outlines).
+**Quiz and practice-question system (owner decisions, Dec 6):** nothing is generated from lecture slides (no lecture quizzes, outlines or quiz summaries), and the quiz / practice-question tools go entirely: Quiz Builder (Studio), "Add Practice Questions", practice-question extraction and answer generation, quiz import, quiz presets, GPT quiz export, and the NotebookLM and ChatGPT-subscription engines behind them. In practice that is all of `src/oms_hub/study_generation/` except what kept code still reads, plus `web/generation_routes.py`, `studio_routes.py`, `quiz_preset_routes.py`, `quiz_source_routes.py`, `gpt_export_routes.py`, `llm/codex_session.py` and their templates, static files and tests. Shared helpers that kept code imports (`quiz_images.sanitize_quiz_image` from `document_processing/assets.py` and `snapshots.py`; `domain.OutlineRecord` from `existing_artifact_import.py` and `anki/sources.py`; `StudioRepository` from `processes.py`) are moved or kept as small modules, never left dangling. Every table stays, so stored quizzes and outlines are kept in the database. Whether a read-only page for already-published quizzes survives (`/public/quizzes`, `/public/practice-questions`, `study_progress` attempts) is an open owner question; until answered, P2 removes everything else first and leaves those routes in place.
 
-- [ ] **Step 1:** Write `tests/v2/test_dropped_features.py`: each of `/anki`, `/study/chat`, `/study/progress`, `/study/review`, `/question-bank`, `/extendlm`, `/clinical-notebook` and the slide-generation start endpoints return 404; `/studio`, `/public/quizzes`, `/public/practice-questions`, `/lectures`, `/processes`, `/settings`, `/uploads` still 200; app startup starts no Anki worker (no `AnkiCurationWorker` on `app.state`).
+- [ ] **Step 1:** Write `tests/v2/test_dropped_features.py`: each of `/anki`, `/study/chat`, `/study/progress`, `/study/review`, `/question-bank`, `/extendlm`, `/clinical-notebook`, `/studio` and the generation, quiz-preset and quiz-import endpoints return 404; `/lectures`, `/processes`, `/settings`, `/uploads` still 200; app startup starts no Anki worker (no `AnkiCurationWorker` on `app.state`).
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Delete and rewire in small commits (one feature per commit); after each, run `.venv/bin/python -c "import oms_hub.app"` and the full suite.
 - [ ] **Step 4:** `vulture`-style check without new deps: `grep -rn "from oms_hub.anki" src` lists only kept modules. Full gate green.
-- [ ] **Step 5: Commits** `refactor: remove Anki curation`, `… NotebookLM/ExtendLM delivery`, `… Clinical Notebook delivery`, `… study chat`, `… study progress and question-bank pages`, `… slide-based quiz and outline generation`.
+- [ ] **Step 5: Commits** `refactor: remove Anki curation`, `… NotebookLM/ExtendLM delivery`, `… Clinical Notebook delivery`, `… study chat`, `… study progress and question-bank pages`, `… quiz and practice-question generation`.
 
 ### Task P3: macOS runtime and NUC data import
 
@@ -124,7 +124,7 @@ Settings keeps exactly these: **OpenAI API key** (one slot, stored in the Keycha
 
 Removed from Settings and from the code behind them: the ChatGPT subscription connection (Codex), the Gemini, Anthropic and OpenRouter providers, Voyage embeddings, Clinical Notebook and ExtendLM upload slots, Task Assignments (every LLM task routes to OpenAI with the configured model), Prompt Files and Anki AI prompts, and Runtime & Remote Access (the Cloudflare Access JWT check stays, configured through `.env` only).
 
-**Owner decision (Dec 6):** nothing is generated from lecture slides any more: no lecture quizzes and no outlines or quiz summaries. Lecture-quiz and outline generation is removed in P2 (see "Slide-based generation" there). Practice-question import from documents (quiz extraction + answer generation) stays and runs on the OpenAI key; published quizzes and practice-question attempts stay.
+**Owner decisions (Dec 6):** nothing is generated from lecture slides, and the quiz / practice-question tools are removed (P2). The OpenAI key therefore serves transcript cleaning only.
 
 ---
 
@@ -142,7 +142,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 - Produces: Jinja blocks `page_title`, `page_subtitle`, `topbar_actions`, `content`, `scripts`; nav item `data-nav="level1"` with subnav `#l1Subnav`.
 
 - [ ] **Step 1: Write failing tests** in `tests/v2/test_shell_redesign.py`, rendering through `create_app` on the local host (fixture pattern from `tests/v2/test_agent_access.py`):
-  - `test_sidebar_lists_exactly_the_approved_destinations`: hrefs in `<nav aria-label="Primary navigation">` == `["/", "/lectures", "/practice", "/boards", "/settings"]`.
+  - `test_sidebar_lists_exactly_the_approved_destinations`: hrefs in `<nav aria-label="Primary navigation">` == `["/", "/lectures", "/boards", "/settings"]` (Practice Questions removed with the quiz tools, Dec 6).
   - `test_level1_subnav_lists_mvp1_pages_and_marks_mvp2_pages_unavailable`: subnav hrefs `["/boards", "/boards/log", "/boards/queue", "/boards/plan"]`; "Strengths & Blueprint" and "Assessments & Clearance" are `<span aria-disabled="true">` containing "MVP 2".
   - `test_removed_destinations_are_not_linked_from_shell`: none of `href="/anki"`, `"/studio"`, `"/study/chat"`, `"/study/progress"`, `"/question-bank"`, `"/quarantine"`, `"/processes"`, `"/review"` in the shell markup.
   - `test_active_destination_has_aria_current`: `/lectures/<id>` → Lectures active; `/boards/log` → Level 1 head and "Block Logger & Review" active.
@@ -153,19 +153,17 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 - [ ] **Step 5:** Browser check (temp data dir, `oms-hub serve`): `/`, `/lectures`, `/settings` at 1280 px and 375 px; sidebar renders; no horizontal overflow.
 - [ ] **Step 6: Commit** `feat(shell): adopt redesign sidebar and navigation`.
 
-### Task A2: Dashboard, Practice Questions page, Lectures entry point
+### Task A2: Dashboard and Lectures entry point
 
 **Files:**
-- Modify: `src/oms_hub/web/templates/home.html`, `src/oms_hub/web/routes.py` (add `GET /practice`), `src/oms_hub/web/templates/dashboard.html` (library header actions)
-- Create: `src/oms_hub/web/templates/practice.html`
+- Modify: `src/oms_hub/web/templates/home.html`, `src/oms_hub/web/templates/dashboard.html` (library header actions)
 - Test: `tests/v2/test_shell_redesign.py`
 
 - [ ] **Step 1: Failing tests:**
-  - `test_dashboard_has_redesign_cards`: `/` contains "Upload lecture materials", "Recent lectures", "Level 1 Hub", "Practice questions"; Level 1 card links `/boards`.
-  - `test_practice_page_links_sets_and_add_button`: `/practice` 200; contains `href="/public/practice-questions"`, `href="/public/quizzes"`, primary button "Add Practice Questions" → `/studio`.
+  - `test_dashboard_has_redesign_cards`: `/` contains "Upload lecture materials", "Recent lectures", "Level 1 Hub" and no "Practice questions"; Level 1 card links `/boards`.
   - `test_lecture_library_links_unmatched_and_processes`: `/lectures` has "Unmatched uploads & processes" → `/processes`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement with existing `_dashboard_context`; Level 1 card is static until B8. **Step 4:** Full suite green.
-- [ ] **Step 5: Commit** `feat(shell): redesign dashboard and add practice hub page`.
+- [ ] **Step 5: Commit** `feat(shell): redesign dashboard and lectures entry point`.
 
 ---
 
