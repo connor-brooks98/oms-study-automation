@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Study Hub LaunchAgent for the Mac mini. install-launch-agent.sh replaces
+  @HUB_ROOT@ (the checkout holding .venv and .env) and @HOME@, then loads it.
+  launchd restarts the Hub whenever it exits (KeepAlive).
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.omsstudy.hub</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@HUB_ROOT@/.venv/bin/oms-hub</string>
+    <string>serve</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@HUB_ROOT@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/OMSStudyHub/hub.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/OMSStudyHub/hub.err.log</string>
+</dict>
+</plist>

@@ -1,0 +1,13 @@
+# Locally managed Cloudflare Tunnel for the Study Hub on the Mac mini.
+# Only needed if you do not reuse the NUC's dashboard-managed tunnel token
+# (see docs/operations/mac-mini-hub-migration.md). Copy to
+# ~/.cloudflared/config.yml and fill in the tunnel ID and hostname.
+tunnel: YOUR-TUNNEL-ID
+credentials-file: /Users/YOUR-USER/.cloudflared/YOUR-TUNNEL-ID.json
+
+ingress:
+  # Must match OMS_HUB_PUBLIC_HOSTNAME; Cloudflare Access protects it.
+  - hostname: hub.example.com
+    service: http://127.0.0.1:8787
+  # Anything else is refused.
+  - service: http_status:404

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,16 +23,22 @@ def _normalize_hostname(value: str | None, field_name: str) -> str | None:
     return normalized
 
 
+def _default_data_dir() -> Path:
+    # The Hub runs on the Mac mini; its private store, database and logs live here.
+    return Path.home() / "Library" / "Application Support" / "OMSStudyHub"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="OMS_HUB_", env_file=".env", extra="ignore")
 
-    data_dir: Path = Path(r"C:\ProgramData\OMSStudyHub")
-    database_url: str = "sqlite:///C:/ProgramData/OMSStudyHub/hub.db"
+    data_dir: Path = Field(default_factory=_default_data_dir)
+    # Empty means <data_dir>/hub.db.
+    database_url: str = ""
     timezone: str = "America/New_York"
     dashboard_host: str = "127.0.0.1"
     dashboard_port: int = Field(default=8787, ge=1024, le=65535)
-    # Set by the Windows launcher for diagnostics only; these fields do not change
-    # bind, auth, storage, or any other deployment behavior.
+    # Reported on /health for diagnostics only; these fields do not change bind,
+    # auth, storage, or any other deployment behavior.
     deployment_root: Path | None = None
     build_revision: str | None = Field(default=None, max_length=128)
     build_tree: str | None = Field(default=None, max_length=128)
@@ -62,6 +68,17 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.2"
     openai_input_usd_per_million: float = Field(default=2.50, ge=0)
     openai_output_usd_per_million: float = Field(default=15.00, ge=0)
+
+    @field_validator("data_dir")
+    @classmethod
+    def expand_data_dir(cls, value: Path) -> Path:
+        return value.expanduser()
+
+    @model_validator(mode="after")
+    def default_database_beside_data(self) -> "Settings":
+        if not self.database_url:
+            self.database_url = f"sqlite:///{self.data_dir / 'hub.db'}"
+        return self
 
     @field_validator("timezone")
     @classmethod
