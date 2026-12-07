@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% block title %}Block Logger · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Block Logger &amp; Review{% endblock %}
+{% block page_subtitle %}Level 1 Hub · {% if week %}DOSYS week {{ week.week_number }}: {{ week.completed_questions }} / {{ week.required_questions }} Qs{% else %}outside the DOSYS 790 weeks{% endif %}{% endblock %}
+{% block topbar_actions %}{% endblock %}
+{% block content %}
+<div class="hub l1-page">
+  <section class="card-white" aria-labelledby="l1-log-title">
+    {{ l1.heading("①  Log a Block", "Save it in under 30 seconds; reviewing can wait.", l1.pill("Under 30 seconds", "blue")) }}
+    <form id="l1-block-form" novalidate>
+      <div class="l1-form six">
+        <div class="l1-field"><span id="l1-bank-label">Question bank</span>{{ l1.seg("provider", "Question bank", (("truelearn", "TrueLearn"), ("uworld", "UWorld")), "truelearn") }}</div>
+        <label class="l1-field">Attempted<input name="attempted" type="number" inputmode="numeric" min="1" max="500" required value="{{ default_attempted }}"></label>
+        <label class="l1-field">Correct<input name="correct" type="number" inputmode="numeric" min="0" max="500" required></label>
+        <div class="l1-field"><span>Mode</span>{{ l1.seg("timing_mode", "Timing mode", (("timed", "Timed"), ("untimed", "Untimed")), default_mode) }}</div>
+        <div class="l1-field"><span>Set type</span>{{ l1.seg("selection_mode", "Set type", (("targeted", "Targeted"), ("mixed", "Mixed")), "mixed") }}</div>
+        <label class="l1-field">Review status<select name="review_status"><option value="not_reviewed">Not reviewed</option><option value="in_review">In review</option><option value="reviewed">Reviewed</option></select></label>
+      </div>
+      <div class="l1-form-foot">
+        <label class="l1-field">Topic (optional)<input name="block_topic" maxlength="80" placeholder="e.g. Cardio, Antibiotics"></label>
+        <label class="l1-field">Date<input name="date" type="date" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}"></label>
+        <button type="submit" class="btn-primary" data-l1-save>Save block</button>
+      </div>
+      <div class="l1-actions" style="margin-top:10px">
+        <label class="l1-check"><input type="checkbox" name="counts_toward_dosys" checked>Counts toward DOSYS 790</label>
+        <label class="l1-check"><input type="checkbox" name="repeat">Repeat / previously seen questions</label>
+        <button type="button" class="text-link" data-l1-cancel hidden>Cancel edit</button>
+      </div>
+      <p class="l1-status" id="l1-block-status" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section class="card-white" id="review" aria-labelledby="l1-review-title">
+    {% if selected %}
+    {% set missed_total = selected.attempted - selected.correct %}
+    {{ l1.heading("②  Missed Questions (optional)", l1.provider_name(selected.provider) ~ " · " ~ selected.eastern_date.strftime("%a, %b %-d") ~ " · " ~ selected.correct ~ "/" ~ selected.attempted ~ " · " ~ missed_total ~ " missed", l1.pill("Saved", "green")) }}
+    {% if duplicate %}<p class="l1-note">Another block already has this vendor test ID. It was saved anyway; undo one if it's a duplicate.</p>{% endif %}
+    {% if selected.deleted_at %}
+    <p class="l1-note">This block was undone. <button type="button" class="text-link" data-l1-restore="{{ selected.id }}">Restore block</button></p>
+    {% elif missed_total == 0 %}
+    <p class="l1-hint">No misses on this block. Nice.</p>
+    {% else %}
+    <form id="l1-qid-form" data-block-id="{{ selected.id }}" data-provider="{{ selected.provider }}" data-missed="{{ missed_total }}">
+      <label class="l1-field">Missed QIDs (paste from {{ l1.provider_name(selected.provider) }})<textarea name="raw_text" placeholder="Comma-, space- or line-separated QIDs" spellcheck="false"></textarea></label>
+      <div class="l1-form-foot"><p class="l1-hint" data-l1-qid-count></p><button type="submit" class="btn-outline">Look up QIDs</button></div>
+      <p class="l1-status" role="status" aria-live="polite"></p>
+    </form>
+    {% if missed and missed.items %}
+    {% set matched = missed.items | selectattr("matches") | list %}
+    <h3 style="margin-top:14px">{{ missed.items | length }} logged · {{ matched | length }} matched to AnKing</h3>
+    {% for item in missed.items %}
+    <form class="l1-missed" data-l1-missed="{{ item.id }}">
+      <div><strong>QID {{ item.raw_qid }}</strong><p class="l1-hint">{% if item.matches %}{{ item.matches | length }} AnKing card{{ "" if item.matches | length == 1 else "s" }}{% else %}No AnKing match{% endif %}</p></div>
+      <label class="l1-field">System<select name="system_tag">{% for tag in system_tags %}<option {{ "selected" if tag == item.system_tag }}>{{ tag }}</option>{% endfor %}</select></label>
+      <label class="l1-field">Discipline<select name="discipline_tag">{% for tag in discipline_tags %}<option {{ "selected" if tag == item.discipline_tag }}>{{ tag }}</option>{% endfor %}</select></label>
+      <div class="l1-field"><span>Error type</span>{{ l1.seg("error_type", "Error type for QID " ~ item.raw_qid, (("knowledge", "Knowledge"), ("reasoning", "Reasoning"), ("test_taking", "Test-taking")), item.error_type or "") }}</div>
+      <div class="l1-actions"><label class="l1-check"><input type="checkbox" name="is_omm" {{ "checked" if item.is_omm }}>OMM</label></div>
+      <label class="l1-field" style="grid-column:1/-2">Takeaway (optional)<input name="takeaway" maxlength="220" value="{{ item.takeaway or '' }}" placeholder="One line: what will you remember next time?"></label>
+      <div class="l1-actions end"><button type="submit" class="btn-outline">Save</button><span class="l1-status" role="status" aria-live="polite"></span></div>
+      {% if item.matches %}<p class="l1-hint l1-match-note">{% for match in item.matches %}{{ "Queued: " if match.queued else "" }}{{ match.card_preview or ("Note " ~ match.note_id) }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+    </form>
+    {% endfor %}
+    {% endif %}
+    {% endif %}
+    {% else %}
+    {{ l1.heading("②  Missed Questions (optional)", "Save a block, or pick Review in the history below, to paste its missed QIDs.", l1.pill("Optional")) }}
+    {% endif %}
+  </section>
+
+  <section class="card-white" aria-labelledby="l1-history-title">
+    <div class="l1-heading"><div><h2 id="l1-history-title">Block History</h2><p class="l1-hint">{{ blocks.total }} block{{ "" if blocks.total == 1 else "s" }}{% if filtered %} match these filters{% endif %}.</p></div>
+      <form class="l1-filters" method="get" action="/boards/log" aria-label="Filter blocks">
+        <select class="l1-input" name="provider" aria-label="Question bank"><option value="">All banks</option>{% for value, label in (("truelearn", "TrueLearn"), ("uworld", "UWorld")) %}<option value="{{ value }}" {{ "selected" if filters.provider == value }}>{{ label }}</option>{% endfor %}</select>
+        <select class="l1-input" name="review_status" aria-label="Review status"><option value="">All statuses</option>{% for value, label in review_labels.items() %}<option value="{{ value }}" {{ "selected" if filters.review_status == value }}>{{ label }}</option>{% endfor %}</select>
+        <select class="l1-input" name="week_id" aria-label="DOSYS week"><option value="">All weeks</option>{% for item in weeks %}<option value="{{ item.week_id }}" {{ "selected" if filters.week_id == item.week_id }}>Week {{ item.week_number }}</option>{% endfor %}</select>
+        <button type="submit" class="btn-outline">Filter</button>
+      </form>
+    </div>
+    {% if undone %}<div class="l1-note">Block undone; it no longer counts. <button type="button" class="text-link" data-l1-restore="{{ undone }}">Restore block</button></div>{% endif %}
+    <div class="l1-table-wrap">
+      <table class="l1-table">
+        <thead><tr><th>Date</th><th>Bank</th><th>Attempted</th><th>Correct</th><th>% Correct</th><th>Mode</th><th>Set type</th><th>Topic</th><th>Review</th><th>Actions</th></tr></thead>
+        <tbody>
+        {% for block in blocks.items %}
+          <tr class="{{ 'l1-selected' if selected and selected.id == block.id }}">
+            <td>{{ block.eastern_date.strftime("%b %-d") }}{% if not block.week_id %}<div class="l1-hint">Outside DOSYS</div>{% elif not block.counts_toward_dosys %}<div class="l1-hint">Not counted</div>{% endif %}</td>
+            <td>{{ l1.provider_name(block.provider) }}</td>
+            <td>{{ block.attempted }}</td>
+            <td>{{ block.correct }}</td>
+            <td>{{ l1.pill(l1.pct(block.correct / block.attempted), "green" if block.correct / block.attempted >= 0.7 else "amber") }}</td>
+            <td>{{ block.timing_mode | capitalize }}</td>
+            <td>{{ block.selection_mode | capitalize }}{% if block.pass_type == "repeat" %} · Repeat{% endif %}</td>
+            <td>{{ block.block_topic or "—" }}</td>
+            <td>{{ l1.pill(review_labels[block.review_status], "green" if block.review_status == "reviewed" else "amber") }}</td>
+            <td><div class="l1-actions"><a class="text-link" href="/boards/log?block={{ block.id }}#review">Review</a><button type="button" class="text-link" data-l1-edit="{{ block.model_dump(mode='json') | tojson | forceescape }}">Edit</button><button type="button" class="text-link" data-l1-undo="{{ block.id }}">Undo</button></div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% if not blocks.items %}<p class="empty-state">{% if filtered %}No blocks match these filters.{% else %}No blocks yet. Log your first block above.{% endif %}</p>{% endif %}
+    </div>
+    {% if blocks.total > blocks.items | length %}<p class="l1-hint">Showing the newest {{ blocks.items | length }}. Filter by week to see older blocks.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

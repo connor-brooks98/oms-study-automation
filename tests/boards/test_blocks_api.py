@@ -170,6 +170,8 @@ def test_editing_week_dates_moves_blocks_and_refuses_overlap(boards):
     )
     weeks = boards.get("/api/boards/weeks").json()["weeks"]
     assert weeks[0]["completed_questions"] == 40
+    moved = boards.patch("/api/boards/weeks/2027-W02", json={"end_date": "2027-01-16"}).json()
+    assert moved["deadline_at"] == "2027-01-16T23:59:00-05:00"
     assert weeks[0]["rule_status"] == "verified"
     assert weeks[1]["completed_questions"] == 0
     assert boards.patch("/api/boards/weeks/2027-W99", json={"min_questions": 5}).status_code == 404

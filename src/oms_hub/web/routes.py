@@ -169,45 +169,12 @@ def _dashboard_context(request: Request) -> dict[str, object]:
 
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request) -> HTMLResponse:
+    context = _dashboard_context(request)
+    context["level1"] = request.app.state.boards_service.today()
     return templates.TemplateResponse(
         request=request,
         name="home.html",
-        context=_dashboard_context(request),
-    )
-
-
-# Level 1 Hub pages land in MVP 1 (plan task B8); until then each one shows
-# what it will hold, so the sidebar never links to a missing page.
-_LEVEL1_PLACEHOLDERS = {
-    "": (
-        "Today / Overview",
-        "This week's DOSYS 790 progress, today's question count and the Anki cards waiting.",
-    ),
-    "log": (
-        "Block Logger & Review",
-        "Log a TrueLearn or UWorld block in under 30 seconds and paste the missed QIDs.",
-    ),
-    "queue": (
-        "Anki Remediation Queue",
-        "AnKing cards matched to missed questions, capped at 10 a day.",
-    ),
-    "plan": (
-        "Schedule & Settings",
-        "The provisional DOSYS 790 week table, exam dates and queue limits.",
-    ),
-}
-
-
-@router.get("/boards", response_class=HTMLResponse)
-@router.get("/boards/{page}", response_class=HTMLResponse)
-def level1_placeholder(request: Request, page: str = "") -> HTMLResponse:
-    if page not in _LEVEL1_PLACEHOLDERS:
-        raise HTTPException(404, "Page not found")
-    heading, summary = _LEVEL1_PLACEHOLDERS[page]
-    return templates.TemplateResponse(
-        request=request,
-        name="boards_placeholder.html",
-        context={"heading": heading, "summary": summary},
+        context=context,
     )
 
 

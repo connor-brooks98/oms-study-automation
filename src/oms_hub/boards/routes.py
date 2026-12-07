@@ -6,23 +6,28 @@ import json
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Annotated, Literal, cast
+from pathlib import Path
+from typing import Annotated, Literal, cast, get_args
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
+from oms_hub.boards.clock import EASTERN, parse_utc_iso
 from oms_hub.boards.qids import InvalidQid, parse_qids
 from oms_hub.boards.schemas import (
     BlockIn,
     BlockPatch,
+    DisciplineTag,
     EventIn,
     EventPatch,
     MissedPatch,
     QidPaste,
     QueueDecision,
     SettingsPatch,
+    SystemTag,
     WeekPatch,
 )
 from oms_hub.boards.service import (
@@ -36,6 +41,7 @@ from oms_hub.models import Base
 from oms_hub.web.csrf import require_form_csrf
 
 router = APIRouter()
+templates = Jinja2Templates(directory=str(Path(__file__).parents[1] / "web" / "templates"))
 _NO_STORE = {"Cache-Control": "private, no-store"}
 
 
@@ -274,3 +280,117 @@ def _csv_zip(tables: dict[str, list[dict[str, object]]]) -> bytes:
             writer.writerows(rows)
             archive.writestr(f"{name}.csv", text.getvalue())
     return buffer.getvalue()
+
+
+# -- pages -----------------------------------------------------------------
+
+_REVIEW_LABELS = {"not_reviewed": "Not reviewed", "in_review": "In review", "reviewed": "Reviewed"}
+
+
+def _last_sync(value: str) -> str:
+    if not value:
+        return "Never"
+    moment = parse_utc_iso(value).astimezone(EASTERN)
+    return moment.strftime("%b %-d, %-I:%M %p").replace("AM", "am").replace("PM", "pm")
+
+
+def _page(request: Request, name: str, context: dict[str, object]) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request, name=name, context=context, headers=_NO_STORE
+    )
+
+
+@router.get("/boards", response_class=HTMLResponse)
+def today_page(request: Request) -> HTMLResponse:
+    service = _service(request)
+    today = service.today()
+    weeks = service.list_weeks()
+    return _page(
+        request,
+        "boards_today.html",
+        {
+            "today": today,
+            "first_week": weeks[0] if weeks else None,
+            "last_sync": _last_sync(today.queue_summary.last_mac_pull_at),
+        },
+    )
+
+
+@router.get("/boards/log", response_class=HTMLResponse)
+def log_page(
+    request: Request,
+    block: str | None = None,
+    undone: str | None = None,
+    duplicate: bool = False,
+    provider: str = "",
+    review_status: str = "",
+    week_id: str = "",
+) -> HTMLResponse:
+    service = _service(request)
+    filters = {
+        "provider": provider if provider in {"truelearn", "uworld"} else "",
+        "review_status": review_status if review_status in _REVIEW_LABELS else "",
+        "week_id": week_id,
+    }
+    weeks = service.list_weeks()
+    today = service.eastern_today()
+    week = next((item for item in weeks if item.start_date <= today <= item.end_date), None)
+    blocks = service.list_blocks(
+        week_id=filters["week_id"] or None,
+        provider=filters["provider"] or None,
+        review_status=filters["review_status"] or None,
+        limit=100,
+    )
+    selected = missed = None
+    if block:
+        try:
+            selected = service.find_block(block)
+            missed = service.list_missed(block)
+        except BoardsNotFound:
+            selected = missed = None
+    return _page(
+        request,
+        "boards_log.html",
+        {
+            "today": today,
+            "week": week,
+            "weeks": weeks,
+            "default_mode": week.required_mode if week else "timed",
+            "default_attempted": 40,
+            "blocks": blocks,
+            "filters": filters,
+            "filtered": any(filters.values()),
+            "selected": selected,
+            "missed": missed,
+            "undone": undone,
+            "duplicate": duplicate,
+            "review_labels": _REVIEW_LABELS,
+            "system_tags": get_args(SystemTag),
+            "discipline_tags": get_args(DisciplineTag),
+        },
+    )
+
+
+@router.get("/boards/queue", response_class=HTMLResponse)
+def queue_page(request: Request) -> HTMLResponse:
+    service = _service(request)
+    queue_state = service.queue()
+    return _page(
+        request,
+        "boards_queue.html",
+        {
+            "queue": queue_state,
+            "last_sync": _last_sync(queue_state.last_mac_pull_at),
+            "index_size": service.anking_index_size(),
+        },
+    )
+
+
+@router.get("/boards/plan", response_class=HTMLResponse)
+def plan_page(request: Request) -> HTMLResponse:
+    service = _service(request)
+    return _page(
+        request,
+        "boards_plan.html",
+        {"weeks": service.list_weeks(), "events": service.events(), "settings": service.settings()},
+    )

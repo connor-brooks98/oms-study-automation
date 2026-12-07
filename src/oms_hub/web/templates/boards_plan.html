@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% block title %}Schedule &amp; Settings · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Schedule &amp; Settings{% endblock %}
+{% block page_subtitle %}Level 1 Hub · DOSYS 790 weeks, exams and queue limits{% endblock %}
+{% block topbar_actions %}<a class="btn-outline" href="/api/boards/export?format=csv" download>Export CSV</a><a class="btn-outline" href="/api/boards/export?format=json" download>Export JSON</a>{% endblock %}
+{% block content %}
+<div class="hub l1-page">
+  <section class="card-white" aria-labelledby="l1-weeks-title">
+    {% set provisional = weeks | selectattr("rule_status", "equalto", "provisional") | list | length %}
+    {{ l1.heading("DOSYS 790 weeks", "Edit a row when the syllabus is published, then mark it Verified. Deadlines are the last day at 11:59 pm ET.", l1.pill(provisional ~ " provisional", "amber") if provisional else l1.pill("All verified", "green")) }}
+    <p class="l1-status" id="l1-weeks-status" role="status" aria-live="polite"></p>
+    <div class="l1-table-wrap">
+      <table class="l1-table">
+        <thead><tr><th>Week</th><th>Start</th><th>End</th><th>Min Qs</th><th>Mode</th><th>Rules</th><th>Done</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for week in weeks %}
+          <tr>
+            <td><strong>{{ week.week_number }}</strong><form id="l1-week-{{ week.week_number }}" data-l1-week="{{ week.week_id }}" data-l1-week-number="{{ week.week_number }}"></form></td>
+            <td><input class="l1-input" form="l1-week-{{ week.week_number }}" name="start_date" type="date" value="{{ week.start_date.isoformat() }}" aria-label="Week {{ week.week_number }} start"></td>
+            <td><input class="l1-input" form="l1-week-{{ week.week_number }}" name="end_date" type="date" value="{{ week.end_date.isoformat() }}" aria-label="Week {{ week.week_number }} end"></td>
+            <td><input class="l1-input" form="l1-week-{{ week.week_number }}" name="min_questions" type="number" min="1" max="2000" value="{{ week.min_questions }}" aria-label="Week {{ week.week_number }} minimum questions"></td>
+            <td><select class="l1-input" form="l1-week-{{ week.week_number }}" name="required_mode" aria-label="Week {{ week.week_number }} mode">{% for mode in ("timed", "untimed") %}<option value="{{ mode }}" {{ "selected" if week.required_mode == mode }}>{{ mode | capitalize }}</option>{% endfor %}</select></td>
+            <td><select class="l1-input" form="l1-week-{{ week.week_number }}" name="rule_status" aria-label="Week {{ week.week_number }} rules">{% for status in ("provisional", "verified") %}<option value="{{ status }}" {{ "selected" if week.rule_status == status }}>{{ status | capitalize }}</option>{% endfor %}</select></td>
+            <td>{{ week.completed_questions }}{% if week.video_completed %} · video ✓{% endif %}</td>
+            <td>{{ l1.status_pill(week) }}</td>
+            <td><button type="submit" form="l1-week-{{ week.week_number }}" class="text-link">Save</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="l1-grid equal">
+    <section class="card-white" id="events" aria-labelledby="l1-events-title">
+      {{ l1.heading("OMS-2 exams and busy days", "Exams appear on Today; a heavy or exam day marks today's load.") }}
+      <form id="l1-event-form" class="l1-form">
+        <label class="l1-field">Title<input name="title" maxlength="120" required placeholder="e.g. Renal exam"></label>
+        <label class="l1-field">Date<input name="event_date" type="date" required></label>
+        <label class="l1-field">Load<select name="capacity_flag">{% for flag in ("exam", "heavy", "normal", "light") %}<option value="{{ flag }}">{{ flag | capitalize }}</option>{% endfor %}</select></label>
+        <div class="l1-actions"><button type="submit" class="btn-primary">Add</button><span class="l1-status" role="status" aria-live="polite"></span></div>
+      </form>
+      {% for event in events %}
+      <div class="l1-kv"><span>{{ event.title }} · {{ event.event_date.strftime("%a, %b %-d") }}{% if event.days < 0 %} <span class="l1-hint">(past)</span>{% endif %}</span><span class="l1-actions">{{ l1.pill(event.capacity_flag | capitalize, "red" if event.capacity_flag == "exam" else "") }}<button type="button" class="text-link" data-l1-delete-event="{{ event.external_id }}" aria-label="Delete {{ event.title }}">Delete</button></span></div>
+      {% else %}
+      <p class="l1-hint" style="margin-top:12px">No exams entered yet.</p>
+      {% endfor %}
+    </section>
+
+    <section class="card-white" aria-labelledby="l1-settings-title">
+      {{ l1.heading("Targets and queue limits") }}
+      <form id="l1-settings-form" class="l1-form two">
+        <label class="l1-field">COMLEX Level 1 target date<input name="target_exam_date" type="date" required value="{{ settings.target_exam_date.isoformat() }}"></label>
+        <label class="l1-field">COMSAE #1 date<input name="comsa1_date" type="date" required value="{{ settings.comsa1_date.isoformat() }}"></label>
+        <label class="l1-field">Daily AnKing card cap<input name="daily_card_cap" type="number" min="0" max="100" required value="{{ settings.daily_card_cap }}"></label>
+        <label class="l1-field">Pause when Anki has this many overdue<input name="overdue_pause_threshold" type="number" min="0" max="10000" required value="{{ settings.overdue_pause_threshold }}"></label>
+        <div class="l1-actions"><button type="submit" class="btn-primary">Save settings</button><span class="l1-status" role="status" aria-live="polite"></span></div>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

@@ -50,9 +50,11 @@
     </div>
     <div class="stack">
       <section class="card-ai plan-card" aria-labelledby="level1-card-title">
-        <span class="plan-tag">Jan 2027 · Being built</span>
+        {% set l1_week = level1.current_week %}
+        {% set l1_exam = level1.countdowns["target_exam"] %}
+        <span class="plan-tag">{% if l1_week %}DOSYS week {{ l1_week.week_number }}{% else %}COMLEX-USA Level 1{% endif %}</span>
         <h2 class="card-title" id="level1-card-title">Level 1 Hub</h2>
-        <p class="ai-bubble"><strong>COMLEX-USA Level 1</strong><br>Track DOSYS 790 weekly requirements, log question blocks, and turn missed questions into AnKing cards.</p>
+        <p class="ai-bubble">{% if l1_week %}<strong>{{ l1_week.completed_questions }} / {{ l1_week.required_questions }} questions this week</strong>{% if l1_week.status == "met" %} · requirement met{% elif l1_week.remaining_questions %} · {{ l1_week.remaining_questions }} to go{% endif %}<br>{% endif %}{% if l1_exam.days >= 0 %}{{ l1_exam.days }} days to your Level 1 target ({{ l1_exam.date.strftime("%b %-d") }}).{% endif %}{% if level1.queue_summary.pending %} {{ level1.queue_summary.pending }} AnKing card{{ "" if level1.queue_summary.pending == 1 else "s" }} waiting.{% endif %}</p>
         <a class="btn-primary" href="/boards">Open Level 1 Hub <span aria-hidden="true">→</span></a>
       </section>
     </div>

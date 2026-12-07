@@ -132,7 +132,7 @@ def test_command_palette_and_mobile_navigation_reach_the_same_places(hub):
     assert search is not None
 
 
-def test_level1_pages_render_inside_the_shell_until_mvp1_ships(hub):
+def test_level1_pages_render_inside_the_shell(hub):
     for path in ("/boards", "/boards/log", "/boards/queue", "/boards/plan"):
         page = _page(hub, path)
         assert page.css_first(".app .sidebar") is not None

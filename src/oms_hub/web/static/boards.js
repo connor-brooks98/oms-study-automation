@@ -1,0 +1,432 @@
+// Level 1 Hub pages. Every save goes to /api/boards; the page then reloads
+// from the server, so what is shown is always what was stored.
+((root) => {
+  "use strict";
+
+  // Mirrors oms_hub.boards.qids.parse_qids (shared cases: tests/fixtures/boards_qid_cases.json).
+  const QID = /^[A-Za-z0-9-]{1,32}$/;
+  const PREFIX = /^(?:qid[:#-]?|#)/i;
+  const parseQids = (raw) => {
+    const seen = new Set();
+    for (const token of String(raw || "").split(/[\s,;]+/)) {
+      const qid = token.replace(PREFIX, "");
+      if (!qid) continue;
+      if (!QID.test(qid)) {
+        const error = new Error(`“${token}” is not a QID (letters, digits and dashes, up to 32).`);
+        error.token = token;
+        throw error;
+      }
+      seen.add(qid);
+    }
+    return [...seen];
+  };
+
+  const formatPct = (value) =>
+    value === null || value === undefined || Number.isNaN(Number(value)) ? "—" : `${Math.round(Number(value) * 100)}%`;
+
+  const complianceTone = (week) => {
+    if (!week) return "blue";
+    if (week.status === "met") return "green";
+    if (week.status === "deficit") return "red";
+    if (week.status === "upcoming") return "blue";
+    return week.timing_warning || (week.truelearn_share !== null && !week.truelearn_ok) ? "amber" : "blue";
+  };
+
+  const newBlockId = (cryptoRef = root.crypto) => {
+    if (cryptoRef?.randomUUID) return cryptoRef.randomUUID();
+    const bytes = new Uint8Array(16);
+    cryptoRef.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  };
+
+  // The id is made once per form and reused by every retry, so a double-click
+  // or a flaky connection can never save the same block twice.
+  const blockIdFor = (form, cryptoRef = root.crypto) => {
+    if (!form.dataset.blockId) form.dataset.blockId = newBlockId(cryptoRef);
+    return form.dataset.blockId;
+  };
+
+  const localDate = (date = new Date()) => [
+    date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+
+  // Today keeps the real time; an earlier day is logged at noon so the
+  // Eastern-time week it lands in never depends on the browser's time zone.
+  const completedAtFor = (dateValue, now = new Date()) => {
+    if (!dateValue || dateValue === localDate(now)) return now.toISOString();
+    const [year, month, day] = dateValue.split("-").map(Number);
+    return new Date(year, month - 1, day, 12, 0, 0).toISOString();
+  };
+
+  const csrfToken = (documentRef) => {
+    const prefix = "study_hub_csrf=";
+    const cookie = String(documentRef?.cookie || "").split(";").map((value) => value.trim())
+      .find((value) => value.startsWith(prefix));
+    return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : "";
+  };
+
+  const errorText = (body, fallback) => {
+    const detail = body?.detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail) && detail.length) {
+      return detail.map((item) => String(item.msg || "").replace(/^Value error, /, "")).join(" ");
+    }
+    return fallback;
+  };
+
+  const send = async (documentRef, fetchImpl, method, url, body) => {
+    const response = await fetchImpl(url, {
+      method,
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken(documentRef) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+    });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    if (!response.ok) {
+      const error = new Error(errorText(data, `The Hub answered ${response.status}.`));
+      error.status = response.status;
+      error.body = data;
+      throw error;
+    }
+    return data;
+  };
+
+  const showStatus = (element, text, tone) => {
+    if (!element) return;
+    element.textContent = text;
+    element.classList.toggle("error", tone === "error");
+    element.classList.toggle("ok", tone === "ok");
+  };
+
+  const segValue = (group) => group?.querySelector("button[aria-pressed='true']")?.dataset.value || "";
+  const setSeg = (group, value) => {
+    for (const button of group?.querySelectorAll("button[data-value]") || []) {
+      const on = button.dataset.value === value;
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("selected", on);
+    }
+  };
+
+  // Show the server's state after a save. Going to the same page with only a
+  // new #hash would just scroll, so that case reloads explicitly.
+  const navigate = (location, url) => {
+    if (!url) { location.reload(); return; }
+    const target = new URL(url, location.href);
+    if (target.pathname === location.pathname && target.search === location.search) {
+      location.hash = target.hash;
+      location.reload();
+    } else {
+      location.assign(target.href);
+    }
+  };
+
+  const checklistKey = (day) => `study-hub:l1-checklist:${day}`;
+
+  const initialize = (documentRef, { fetchImpl = root.fetch?.bind(root), storage = root.localStorage, location = root.location } = {}) => {
+    const reload = (url) => navigate(location, url);
+
+    for (const group of documentRef.querySelectorAll(".l1-seg[data-seg]")) {
+      group.addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-value]");
+        if (button) setSeg(group, button.dataset.value);
+      });
+    }
+
+    // ---- Block logger ------------------------------------------------------
+    const form = documentRef.querySelector("#l1-block-form");
+    if (form) {
+      const status = documentRef.querySelector("#l1-block-status");
+      const save = form.querySelector("[data-l1-save]");
+      const field = (name) => form.querySelector(`[name='${name}']`);
+      const seg = (name) => form.querySelector(`[data-seg='${name}']`);
+      const bankDefaultsDosys = () => {
+        const dosys = field("counts_toward_dosys");
+        if (dosys && !form.dataset.editId) dosys.checked = true;
+      };
+      seg("provider")?.addEventListener("click", bankDefaultsDosys);
+
+      const payload = () => ({
+        completed_at: completedAtFor(field("date").value),
+        provider: segValue(seg("provider")),
+        attempted: Number(field("attempted").value),
+        correct: Number(field("correct").value),
+        timing_mode: segValue(seg("timing_mode")),
+        selection_mode: segValue(seg("selection_mode")),
+        pass_type: field("repeat").checked ? "repeat" : "first_pass",
+        block_topic: field("block_topic").value,
+        review_status: field("review_status").value,
+        counts_toward_dosys: field("counts_toward_dosys").checked,
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (form.dataset.saving === "true") return;
+        const body = payload();
+        if (!(body.attempted >= 1) || !(body.correct >= 0) || body.correct > body.attempted) {
+          showStatus(status, "Correct must be between 0 and the number attempted.", "error");
+          return;
+        }
+        form.dataset.saving = "true";
+        if (save) save.disabled = true;
+        showStatus(status, "Saving…");
+        try {
+          const editId = form.dataset.editId;
+          const saved = editId
+            ? await send(documentRef, fetchImpl, "PATCH", `/api/boards/blocks/${encodeURIComponent(editId)}`, body)
+            : await send(documentRef, fetchImpl, "POST", "/api/boards/blocks", { id: blockIdFor(form), ...body });
+          const warn = saved.warnings?.includes("duplicate_external_test_id") ? "&duplicate=1" : "";
+          reload(`/boards/log?block=${encodeURIComponent(saved.block.id)}${warn}#review`);
+        } catch (error) {
+          // The same id is kept, so trying again cannot double count.
+          showStatus(status, error.status ? error.message : "Not saved: the Hub could not be reached. Try again.", "error");
+          form.dataset.saving = "false";
+          if (save) save.disabled = false;
+        }
+      });
+
+      documentRef.addEventListener("click", (event) => {
+        const edit = event.target.closest("[data-l1-edit]");
+        if (edit) {
+          const block = JSON.parse(edit.dataset.l1Edit);
+          form.dataset.editId = block.id;
+          field("date").value = block.eastern_date;
+          field("attempted").value = block.attempted;
+          field("correct").value = block.correct;
+          field("block_topic").value = block.block_topic || "";
+          field("review_status").value = block.review_status;
+          field("counts_toward_dosys").checked = block.counts_toward_dosys;
+          field("repeat").checked = block.pass_type === "repeat";
+          setSeg(seg("provider"), block.provider);
+          setSeg(seg("timing_mode"), block.timing_mode);
+          setSeg(seg("selection_mode"), block.selection_mode);
+          if (save) save.textContent = "Update block";
+          const cancel = form.querySelector("[data-l1-cancel]");
+          if (cancel) cancel.hidden = false;
+          form.scrollIntoView?.({ behavior: "smooth", block: "start" });
+          field("attempted").focus();
+        }
+        if (event.target.closest("[data-l1-cancel]")) reload("/boards/log");
+      });
+    }
+
+    // ---- Undo / restore ----------------------------------------------------
+    documentRef.addEventListener("click", async (event) => {
+      const undo = event.target.closest("[data-l1-undo]");
+      const restore = event.target.closest("[data-l1-restore]");
+      const target = undo || restore;
+      if (!target) return;
+      target.disabled = true;
+      try {
+        if (undo) {
+          await send(documentRef, fetchImpl, "DELETE", `/api/boards/blocks/${encodeURIComponent(undo.dataset.l1Undo)}`);
+          reload(`/boards/log?undone=${encodeURIComponent(undo.dataset.l1Undo)}`);
+        } else {
+          await send(documentRef, fetchImpl, "POST", `/api/boards/blocks/${encodeURIComponent(restore.dataset.l1Restore)}/restore`);
+          reload(`/boards/log?block=${encodeURIComponent(restore.dataset.l1Restore)}`);
+        }
+      } catch (error) {
+        target.disabled = false;
+        root.alert?.(error.message);
+      }
+    });
+
+    // ---- Missed QIDs -------------------------------------------------------
+    const qidForm = documentRef.querySelector("#l1-qid-form");
+    if (qidForm) {
+      const area = qidForm.querySelector("textarea");
+      const count = qidForm.querySelector("[data-l1-qid-count]");
+      const status = qidForm.querySelector(".l1-status");
+      const max = Number(qidForm.dataset.missed);
+      const update = () => {
+        try {
+          const qids = parseQids(area.value);
+          count.textContent = `${qids.length} unique ID${qids.length === 1 ? "" : "s"} · up to ${max} missed`;
+          showStatus(status, qids.length > max ? `This block has ${max} missed questions.` : "", qids.length > max ? "error" : "");
+        } catch (error) {
+          showStatus(status, error.message, "error");
+        }
+      };
+      area.addEventListener("input", update);
+      update();
+      qidForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = qidForm.querySelector("button[type='submit']");
+        button.disabled = true;
+        showStatus(status, "Looking up…");
+        try {
+          await send(documentRef, fetchImpl, "POST", `/api/boards/blocks/${encodeURIComponent(qidForm.dataset.blockId)}/qids`, {
+            provider: qidForm.dataset.provider,
+            raw_text: area.value,
+          });
+          reload(`/boards/log?block=${encodeURIComponent(qidForm.dataset.blockId)}#review`);
+        } catch (error) {
+          button.disabled = false;
+          showStatus(status, error.message, "error");
+        }
+      });
+    }
+
+    for (const row of documentRef.querySelectorAll("form[data-l1-missed]")) {
+      row.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const status = row.querySelector(".l1-status");
+        const value = (name) => row.querySelector(`[name='${name}']`);
+        const errorType = segValue(row.querySelector("[data-seg='error_type']"));
+        showStatus(status, "Saving…");
+        try {
+          await send(documentRef, fetchImpl, "PATCH", `/api/boards/missed/${encodeURIComponent(row.dataset.l1Missed)}`, {
+            system_tag: value("system_tag").value,
+            discipline_tag: value("discipline_tag").value,
+            is_omm: value("is_omm").checked,
+            error_type: errorType || null,
+            takeaway: value("takeaway").value,
+          });
+          showStatus(status, "Saved", "ok");
+        } catch (error) {
+          showStatus(status, error.message, "error");
+        }
+      });
+    }
+
+    // ---- Queue -------------------------------------------------------------
+    const queue = documentRef.querySelector("#l1-queue");
+    if (queue) {
+      const status = documentRef.querySelector("#l1-queue-status");
+      const checked = () => [...queue.querySelectorAll("input[data-l1-card]:checked")].map((box) => box.dataset.l1Card);
+      const decide = async (kind) => {
+        const ids = checked();
+        if (!ids.length) { showStatus(status, "Tick the cards first.", "error"); return; }
+        showStatus(status, kind === "approve" ? "Approving…" : "Skipping…");
+        try {
+          await send(documentRef, fetchImpl, "POST", "/api/boards/queue/approve", {
+            approve_ids: kind === "approve" ? ids : [],
+            skip_ids: kind === "skip" ? ids : [],
+          });
+          reload();
+        } catch (error) {
+          showStatus(status, error.message, "error");
+        }
+      };
+      documentRef.querySelector("[data-l1-approve]")?.addEventListener("click", () => decide("approve"));
+      documentRef.querySelector("[data-l1-skip]")?.addEventListener("click", () => decide("skip"));
+    }
+
+    // ---- Weeks, events, settings (Today and Plan) ---------------------------
+    for (const toggle of documentRef.querySelectorAll("input[data-l1-video]")) {
+      toggle.addEventListener("change", async () => {
+        toggle.disabled = true;
+        try {
+          await send(documentRef, fetchImpl, "PATCH", `/api/boards/weeks/${encodeURIComponent(toggle.dataset.l1Video)}`, { video_completed: toggle.checked });
+          reload();
+        } catch (error) {
+          toggle.checked = !toggle.checked;
+          toggle.disabled = false;
+          root.alert?.(error.message);
+        }
+      });
+    }
+
+    for (const row of documentRef.querySelectorAll("form[data-l1-week]")) {
+      row.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        // The row's inputs sit in table cells and join the form by its id.
+        const value = (name) => row.elements.namedItem(name);
+        const status = documentRef.querySelector("#l1-weeks-status");
+        try {
+          await send(documentRef, fetchImpl, "PATCH", `/api/boards/weeks/${encodeURIComponent(row.dataset.l1Week)}`, {
+            start_date: value("start_date").value,
+            end_date: value("end_date").value,
+            min_questions: Number(value("min_questions").value),
+            required_mode: value("required_mode").value,
+            rule_status: value("rule_status").value,
+          });
+          reload();
+        } catch (error) {
+          showStatus(status, `Week ${row.dataset.l1WeekNumber}: ${error.message}`, "error");
+        }
+      });
+    }
+
+    const eventForm = documentRef.querySelector("#l1-event-form");
+    eventForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = eventForm.querySelector(".l1-status");
+      const data = new root.FormData(eventForm);
+      try {
+        await send(documentRef, fetchImpl, "POST", "/api/boards/events", {
+          title: data.get("title"), event_date: data.get("event_date"), capacity_flag: data.get("capacity_flag"),
+        });
+        reload();
+      } catch (error) {
+        showStatus(status, error.message, "error");
+      }
+    });
+    documentRef.addEventListener("click", async (event) => {
+      const remove = event.target.closest("[data-l1-delete-event]");
+      if (!remove) return;
+      remove.disabled = true;
+      try {
+        await fetchImpl(`/api/boards/events/${encodeURIComponent(remove.dataset.l1DeleteEvent)}`, {
+          method: "DELETE", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
+        });
+        reload();
+      } catch {
+        remove.disabled = false;
+      }
+    });
+
+    const settingsForm = documentRef.querySelector("#l1-settings-form");
+    settingsForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = settingsForm.querySelector(".l1-status");
+      const data = new root.FormData(settingsForm);
+      try {
+        await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings", {
+          target_exam_date: data.get("target_exam_date"),
+          comsa1_date: data.get("comsa1_date"),
+          daily_card_cap: Number(data.get("daily_card_cap")),
+          overdue_pause_threshold: Number(data.get("overdue_pause_threshold")),
+        });
+        showStatus(status, "Saved", "ok");
+      } catch (error) {
+        showStatus(status, error.message, "error");
+      }
+    });
+
+    // ---- Today's checklist (this browser only; never counts toward DOSYS) ---
+    const checklist = documentRef.querySelector("[data-l1-checklist]");
+    if (checklist) {
+      const key = checklistKey(checklist.dataset.l1Checklist);
+      let ticked = [];
+      try { ticked = JSON.parse(storage?.getItem(key) || "[]"); } catch { ticked = []; }
+      const boxes = [...checklist.querySelectorAll("input[data-l1-task]")];
+      const counter = documentRef.querySelector("[data-l1-checklist-count]");
+      const render = () => {
+        const done = boxes.filter((box) => box.checked).length;
+        if (counter) counter.textContent = `${done} / ${boxes.length} done`;
+      };
+      for (const box of boxes) {
+        box.checked = ticked.includes(box.dataset.l1Task);
+        box.addEventListener("change", () => {
+          const now = boxes.filter((item) => item.checked).map((item) => item.dataset.l1Task);
+          try { storage?.setItem(key, JSON.stringify(now)); } catch { /* private browsing */ }
+          render();
+        });
+      }
+      render();
+    }
+  };
+
+  const api = {
+    blockIdFor, checklistKey, navigate, completedAtFor, complianceTone, csrfToken, errorText, formatPct, initialize, newBlockId, parseQids,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (root.document) {
+    if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", () => initialize(root.document), { once: true });
+    else initialize(root.document);
+  }
+})(typeof window !== "undefined" ? window : globalThis);

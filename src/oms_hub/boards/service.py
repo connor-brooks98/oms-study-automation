@@ -177,6 +177,11 @@ class BoardsService:
                 items=[_block_out(row) for row in rows], total=total, limit=limit, offset=offset
             )
 
+    def find_block(self, block_id: str) -> BlockOut:
+        """One block, undone or not."""
+        with self._database.session() as session:
+            return _block_out(_block(session, block_id))
+
     def update_block(self, block_id: str, patch: BlockPatch) -> SavedBlock:
         changes = patch.model_dump(exclude_unset=True)
         with self._database.session() as session:
@@ -316,6 +321,13 @@ class BoardsService:
                 )
         return len(rows)
 
+    def anking_index_size(self) -> int:
+        with self._database.session() as session:
+            return session.scalar(select(func.count()).select_from(AnkingQidIndexModel)) or 0
+
+    def eastern_today(self) -> date:
+        return self._today()
+
     def _queue_matches(self, session: Session, missed: MissedQuestionModel, stamp: str) -> None:
         note_ids = session.scalars(
             select(AnkingQidIndexModel.note_id).where(
@@ -390,6 +402,9 @@ class BoardsService:
                 ):
                     raise BoardsInvalid(f"Those dates overlap week {other.week_number}.")
             dates_changed = "start_date" in changes or "end_date" in changes
+            if "end_date" in changes and "deadline_at" not in changes:
+                # The deadline follows the last day: 23:59 Eastern.
+                changes["deadline_at"] = datetime.combine(end, time(23, 59), tzinfo=EASTERN)
             for name, value in changes.items():
                 if isinstance(value, datetime):
                     value = value.isoformat()
