@@ -218,7 +218,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 
 ## Part B — Level 1 Hub MVP 1
 
-### Task B1: Schema v44, models, and seed
+### Task B1: Schema v44, models, and seed (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/boards/__init__.py`, `src/oms_hub/boards/models.py`, `src/oms_hub/boards/seed.py`
@@ -240,7 +240,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 - [ ] **Step 4:** Boards tests + `tests/v2/test_baseline_smoke.py` + `tests/test_sqlite_backup.py` green; `mypy`, `ruff` clean.
 - [ ] **Step 5: Commit** `feat(boards): add Level 1 schema v44 with provisional DOSYS seed`.
 
-### Task B2: Eastern-time helpers and compliance math
+### Task B2: Eastern-time helpers and compliance math (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/boards/clock.py`, `src/oms_hub/boards/compliance.py`
@@ -264,7 +264,7 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 - [ ] **Step 2:** FAIL. **Step 3:** Implement (pure; no DB). **Step 4:** Green + mypy.
 - [ ] **Step 5: Commit** `feat(boards): add Eastern-time week resolution and DOSYS compliance math`.
 
-### Task B3: Block ledger service and API
+### Task B3: Block ledger service and API (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/boards/service.py` (`BoardsService`), `src/oms_hub/boards/schemas.py` (pydantic, `extra="forbid"`), `src/oms_hub/boards/routes.py` (`router = APIRouter()`)
@@ -280,7 +280,7 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 - [ ] **Step 2:** FAIL. **Step 3:** Implement; no network I/O in the save path. **Step 4:** Green.
 - [ ] **Step 5: Commit** `feat(boards): add idempotent block ledger API with live compliance`.
 
-### Task B4: Missed-QID paste, tagging, and AnKing lookup
+### Task B4: Missed-QID paste, tagging, and AnKing lookup (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/boards/qids.py`, `tests/fixtures/boards_qid_cases.json`
@@ -296,7 +296,7 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 - [ ] **Step 2–4:** FAIL → implement → green.
 - [ ] **Step 5: Commit** `feat(boards): add missed-QID enrichment with exact AnKing matching`.
 
-### Task B5: Queue approval cap, Today summary, settings, events, export
+### Task B5: Queue approval cap, Today summary, settings, events, export (done Dec 7)
 
 **Files:**
 - Modify: `src/oms_hub/boards/service.py`, `schemas.py`, `routes.py`
@@ -312,7 +312,7 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 
 ### Task B6: (removed in revision 2 — hub and Anki share the Mac mini, so no agent endpoints)
 
-### Task B7: Local Anki sync commands
+### Task B7: Local Anki sync commands (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/boards/anki_sync.py`, `deploy/macos/com.omsstudy.boards-pull.plist` (every 15 min), `deploy/macos/com.omsstudy.boards-export.plist` (monthly), `tests/fixtures/anking_qid_tags.json`
@@ -331,7 +331,7 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 - [ ] **Step 3–4:** Implement → green.
 - [ ] **Step 5: Commit** `feat(boards): add local AnkiConnect export and capped unsuspend commands`.
 
-### Task B8: Level 1 pages
+### Task B8: Level 1 pages (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/web/templates/boards_today.html`, `boards_log.html`, `boards_queue.html`, `boards_plan.html`, `src/oms_hub/web/static/boards.css` (preview `l1-*` rules), `src/oms_hub/web/static/boards.js`, `tests/js/boards.test.js`
@@ -347,7 +347,7 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 - [ ] **Step 5: Browser acceptance** (local server, temp data dir): log a 40 Q TrueLearn timed block on `/boards/log` at 375 px and 1280 px and time it (≤30 s, spec §8); double-click Save → one row; paste 10 QIDs with 3 seeded matches → 3 queue items; approve 2 on `/boards/queue`; `/boards` shows 40/40 and correct badges. Screenshot each page.
 - [ ] **Step 6: Commit** `feat(boards): add Level 1 Today, Log, Queue, and Plan pages`.
 
-### Task B9: Rollout guide (not executed without owner approval)
+### Task B9: Rollout guide (written Dec 7; not executed without owner approval)
 
 **Files:**
 - Create: `docs/operations/level1-hub-rollout.md`
@@ -356,6 +356,14 @@ Status rule: `upcoming` if ET now < start; `met` if completion_ok ∧ truelearn_
 Guide contents: back up the mini's SQLite DB; deploy the branch; first start runs migration v43; install Anki + AnkiConnect on the mini; `launchctl bootstrap gui/$UID` both boards plists; acceptance checklist mapped 1:1 to spec §8; rollback (previous revision + DB restore).
 
 - [ ] **Step 1:** Write the guide. **Step 2:** Full gate (`mypy`, `ruff`, `pytest -q`, `node --test tests/js`). **Step 3: Commit** `docs(boards): add Level 1 Hub rollout guide`.
+
+**As built (Part B, Dec 7):** commits `54b14ff1` (B1), `90c60522` (B2), `a9fdff51` (B3), `e6d33b7f` (B4), `7757d54e` (B5), `34116c26` (B7), `c53edc6f` (B8), `f66f1394` (B9).
+- Beyond the deviations table: changing a week's end date without a deadline sets the deadline to that day at 23:59 ET, and blocks are reassigned to the weeks their ET dates now fall in; a week may not overlap another. `BoardsService.find_block` backs the Log page's `?block=` review view. `system_tag` is a fixed list of 14 (the preview's options; the spec gives examples only), and `discipline_tag`, `error_type` and `error_subtype` are fixed lists too.
+- AnKing tag parsing follows the spec's shapes (`#AK_Step1_v12::#UWorld::…`, `#COMBANK`, `#TrueLearn`); `tests/fixtures/anking_qid_tags.json` is marked `"confirmed_against_collection": false` because Anki was closed. The rollout guide checks real tags with read-only `getTags` before the first export.
+- `oms-hub boards anki-export` with Anki closed prints one line and exits 1, index unchanged. The monthly 04:00 run will often find Anki closed, so the guide says to run it by hand after AnKing updates.
+- Pages: server-rendered (`boards_today.html`, `boards_log.html`, `boards_queue.html`, `boards_plan.html`, shared `boards_macros.html`), styled by `boards.css` (the preview's `l1-*` rules minus MVP 2, plus `.l1-page` overrides for `app.css`'s global `button` rule). `boards.js` saves through the JSON API, then reloads; a reload to the same URL with only a new `#hash` goes through `navigate()`, because the browser treats that as an in-page jump. Plan week rows are `<form id>` with inputs joined by `form=`, read through `form.elements`.
+- Browser check on a throwaway server at 375 px and 1280 px: a 40 Q TrueLearn block in four interactions; double-click Save → one row; 10 QIDs on a 9-miss block → 422 with the reason shown; 9 QIDs with three seeded matches → three queue cards; approve two → "2 / 10"; the week turns Met once the video is marked. Fixed along the way: the Plan row Save, button styles, the hash-only reload, the weekly-video switch (squashed by `.l1-check input`) and the TrueLearn column width.
+- Gate at `f66f1394`: 618 pytest passed, 2 skipped; 112 JS tests; ruff, mypy and the dead-code scan clean. Nothing is deployed to the mini.
 
 ---
 
