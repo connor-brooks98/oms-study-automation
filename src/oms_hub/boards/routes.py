@@ -1,17 +1,38 @@
 """``/api/boards``: the Level 1 Hub JSON API (owner only; mutations need CSRF)."""
 
+import csv
+import io
+import json
+import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from oms_hub.boards.qids import InvalidQid, parse_qids
-from oms_hub.boards.schemas import BlockIn, BlockPatch, MissedPatch, QidPaste, WeekPatch
-from oms_hub.boards.service import BoardsConflict, BoardsInvalid, BoardsNotFound, BoardsService
+from oms_hub.boards.schemas import (
+    BlockIn,
+    BlockPatch,
+    EventIn,
+    EventPatch,
+    MissedPatch,
+    QidPaste,
+    QueueDecision,
+    SettingsPatch,
+    WeekPatch,
+)
+from oms_hub.boards.service import (
+    BoardsConflict,
+    BoardsInvalid,
+    BoardsNotFound,
+    BoardsService,
+    CapExceeded,
+)
+from oms_hub.models import Base
 from oms_hub.web.csrf import require_form_csrf
 
 router = APIRouter()
@@ -152,3 +173,104 @@ def update_week(request: Request, week_id: str, patch: WeekPatch) -> JSONRespons
     service = _mutation(request)
     with _errors():
         return _json(service.update_week(week_id, patch))
+
+
+@router.get("/api/boards/queue")
+def queue(request: Request) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json(service.queue())
+
+
+@router.post("/api/boards/queue/approve")
+def decide_queue(request: Request, decision: QueueDecision) -> JSONResponse:
+    service = _mutation(request)
+    try:
+        with _errors():
+            return _json(service.decide_queue(decision))
+    except CapExceeded as error:
+        return _json({"detail": str(error), "remaining_today": error.remaining}, 409)
+
+
+@router.get("/api/boards/today")
+def today(request: Request) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json(service.today())
+
+
+@router.get("/api/boards/settings")
+def settings(request: Request) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json(service.settings())
+
+
+@router.patch("/api/boards/settings")
+def update_settings(request: Request, patch: SettingsPatch) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.update_settings(patch))
+
+
+@router.get("/api/boards/events")
+def events(request: Request) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json({"events": [event.model_dump(mode="json") for event in service.events()]})
+
+
+@router.post("/api/boards/events")
+def add_event(request: Request, event: EventIn) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.add_event(event), 201)
+
+
+@router.patch("/api/boards/events/{external_id}")
+def update_event(request: Request, external_id: str, patch: EventPatch) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.update_event(external_id, patch))
+
+
+@router.delete("/api/boards/events/{external_id}")
+def delete_event(request: Request, external_id: str) -> Response:
+    service = _mutation(request)
+    with _errors():
+        service.delete_event(external_id)
+    return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.get("/api/boards/export")
+def export(request: Request, format: Literal["json", "csv"] = "json") -> Response:
+    service = _service(request)
+    with _errors():
+        tables = service.export_tables()
+        stamp = service.export_stamp()
+    if format == "json":
+        name = f"study-hub-boards-{stamp}.json"
+        body = json.dumps(tables, indent=2).encode()
+        media = "application/json"
+    else:
+        name = f"study-hub-boards-{stamp}.zip"
+        body = _csv_zip(tables)
+        media = "application/zip"
+    return Response(
+        body,
+        media_type=media,
+        headers={**_NO_STORE, "Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+def _csv_zip(tables: dict[str, list[dict[str, object]]]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, rows in tables.items():
+            text = io.StringIO()
+            columns = [column.name for column in Base.metadata.tables[name].columns]
+            writer = csv.DictWriter(text, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(rows)
+            archive.writestr(f"{name}.csv", text.getvalue())
+    return buffer.getvalue()

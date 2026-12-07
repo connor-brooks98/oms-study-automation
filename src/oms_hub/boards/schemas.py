@@ -222,3 +222,125 @@ class AnkingIndexRow(_Strict):
     card_preview: str | None = Field(default=None, max_length=200)
     source_tag: str = Field(min_length=1, max_length=300)
     snapshot_date: date
+
+
+CapacityFlag = Literal["light", "normal", "heavy", "exam"]
+
+
+class QueueCard(BaseModel):
+    id: str
+    note_id: int
+    card_preview: str | None
+    source_tag: str | None
+    created_at: str
+
+
+class QueueGroup(BaseModel):
+    missed_q_id: str | None
+    raw_qid: str | None
+    provider: Provider | None
+    block_id: str | None
+    block_eastern_date: date | None
+    system_tag: str | None
+    discipline_tag: str | None
+    items: list[QueueCard]
+
+
+class QueueOut(BaseModel):
+    groups: list[QueueGroup]
+    pending_count: int
+    approved_waiting_count: int
+    approved_today_count: int
+    daily_card_cap: int
+    remaining_today: int
+    overdue_paused: bool
+    overdue_pause_threshold: int
+    last_mac_pull_at: str
+    last_mac_overdue_count: int
+
+
+class QueueDecision(_Strict):
+    approve_ids: list[str] = Field(default_factory=list, max_length=500)
+    skip_ids: list[str] = Field(default_factory=list, max_length=500)
+
+    @model_validator(mode="after")
+    def _disjoint(self) -> Self:
+        if set(self.approve_ids) & set(self.skip_ids):
+            raise ValueError("an item cannot be approved and skipped at once")
+        return self
+
+
+class BoardsSettings(BaseModel):
+    target_exam_date: date
+    comsa1_date: date
+    daily_card_cap: int
+    overdue_pause_threshold: int
+    last_mac_pull_at: str
+    last_mac_overdue_count: int
+
+
+class SettingsPatch(_Strict):
+    target_exam_date: date | None = None
+    comsa1_date: date | None = None
+    daily_card_cap: int | None = Field(default=None, ge=0, le=100)
+    overdue_pause_threshold: int | None = Field(default=None, ge=0, le=10000)
+
+
+class EventIn(_Strict):
+    title: str = Field(min_length=1, max_length=120)
+    event_date: date
+    capacity_flag: CapacityFlag = "heavy"
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class EventPatch(_Strict):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    event_date: date | None = None
+    capacity_flag: CapacityFlag | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class EventOut(BaseModel):
+    external_id: str
+    source: str
+    title: str
+    event_date: date
+    capacity_flag: CapacityFlag
+    manual_override: bool
+    days: int
+
+
+class Countdown(BaseModel):
+    date: date
+    days: int
+
+
+class QueueSummary(BaseModel):
+    pending: int
+    approved_today: int
+    cap: int
+    overdue_paused: bool
+    last_mac_pull_at: str
+
+
+class NextBlockHint(BaseModel):
+    remaining_questions: int
+    required_mode: TimingMode
+
+
+class TodayOut(BaseModel):
+    today: date
+    countdowns: dict[str, Countdown]
+    current_week: WeekComplianceOut | None
+    today_capacity: CapacityFlag
+    next_exam: EventOut | None
+    queue_summary: QueueSummary
+    next_block_hint: NextBlockHint | None

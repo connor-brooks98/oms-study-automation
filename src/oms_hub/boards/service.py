@@ -5,7 +5,7 @@ is recomputed from rows on every read; nothing is cached.
 """
 
 from collections.abc import Callable, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from typing import Any, cast
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from oms_hub.boards.clock import eastern_date, to_utc_iso
+from oms_hub.boards.clock import EASTERN, eastern_date, to_utc_iso
 from oms_hub.boards.compliance import (
     BlockFacts,
     TimingMode,
@@ -23,11 +23,15 @@ from oms_hub.boards.compliance import (
     week_for_date,
 )
 from oms_hub.boards.models import (
+    BOARDS_MODELS,
+    CAPACITY_FLAGS,
     AnkingQidIndexModel,
     AnkiQueueItemModel,
+    BoardsConfigModel,
     MissedQuestionModel,
     QuestionBlockModel,
     RequirementWeekModel,
+    SchoolEventModel,
 )
 from oms_hub.boards.schemas import (
     AnkingIndexRow,
@@ -36,14 +40,29 @@ from oms_hub.boards.schemas import (
     BlockOut,
     BlockPage,
     BlockPatch,
+    BoardsSettings,
+    Countdown,
+    EventIn,
+    EventOut,
+    EventPatch,
     MissedList,
     MissedOut,
     MissedPatch,
+    NextBlockHint,
+    QueueCard,
+    QueueDecision,
+    QueueGroup,
+    QueueOut,
+    QueueSummary,
     SavedBlock,
+    SettingsPatch,
+    TodayOut,
     WeekComplianceOut,
     WeekPatch,
 )
+from oms_hub.boards.seed import DEFAULT_CONFIG
 from oms_hub.db import Database
+from oms_hub.models import Base
 
 DUPLICATE_EXTERNAL_TEST_ID = "duplicate_external_test_id"
 
@@ -75,6 +94,17 @@ class BoardsConflict(RuntimeError):
 
 class BoardsInvalid(ValueError):
     """The request is well-formed but not acceptable."""
+
+
+class CapExceeded(RuntimeError):
+    """Approving these cards would pass today's card cap; nothing was changed."""
+
+    def __init__(self, remaining: int, requested: int) -> None:
+        super().__init__(
+            f"Only {remaining} more card{'s' if remaining != 1 else ''} can be approved today; "
+            f"{requested} {'were' if requested != 1 else 'was'} selected."
+        )
+        self.remaining = remaining
 
 
 class BoardsService:
@@ -371,6 +401,279 @@ class BoardsService:
                 _reassign_weeks(session)
             return self._compliance(session, row)
 
+    # -- queue ------------------------------------------------------------
+
+    def queue(self) -> QueueOut:
+        with self._database.session() as session:
+            config = _config(session)
+            pending = session.execute(
+                select(AnkiQueueItemModel, MissedQuestionModel, QuestionBlockModel)
+                .outerjoin(
+                    MissedQuestionModel,
+                    MissedQuestionModel.id == AnkiQueueItemModel.missed_q_id,
+                )
+                .outerjoin(
+                    QuestionBlockModel, QuestionBlockModel.id == MissedQuestionModel.block_id
+                )
+                .where(
+                    AnkiQueueItemModel.status == "pending_approval",
+                    QuestionBlockModel.deleted_at.is_(None),
+                )
+                .order_by(AnkiQueueItemModel.created_at, AnkiQueueItemModel.note_id)
+            ).all()
+            groups: dict[str | None, QueueGroup] = {}
+            for item, missed, block in pending:
+                key = item.missed_q_id
+                if key not in groups:
+                    groups[key] = QueueGroup(
+                        missed_q_id=key,
+                        raw_qid=missed.raw_qid if missed else None,
+                        provider=cast(Any, missed.provider) if missed else None,
+                        block_id=block.id if block else None,
+                        block_eastern_date=eastern_date(block.completed_at) if block else None,
+                        system_tag=missed.system_tag if missed else None,
+                        discipline_tag=missed.discipline_tag if missed else None,
+                        items=[],
+                    )
+                preview = session.execute(
+                    select(AnkingQidIndexModel.card_preview, AnkingQidIndexModel.source_tag)
+                    .where(AnkingQidIndexModel.note_id == item.note_id)
+                    .limit(1)
+                ).first()
+                groups[key].items.append(
+                    QueueCard(
+                        id=item.id,
+                        note_id=item.note_id,
+                        card_preview=preview[0] if preview else None,
+                        source_tag=preview[1] if preview else None,
+                        created_at=item.created_at,
+                    )
+                )
+            approved_today = self._approved_today(session)
+            cap = int(config["daily_card_cap"])
+            return QueueOut(
+                groups=list(groups.values()),
+                pending_count=len(pending),
+                approved_waiting_count=session.scalar(
+                    select(func.count()).where(AnkiQueueItemModel.status == "approved")
+                )
+                or 0,
+                approved_today_count=approved_today,
+                daily_card_cap=cap,
+                remaining_today=max(0, cap - approved_today),
+                overdue_paused=_overdue_paused(config),
+                overdue_pause_threshold=int(config["overdue_pause_threshold"]),
+                last_mac_pull_at=config["last_mac_pull_at"],
+                last_mac_overdue_count=int(config["last_mac_overdue_count"]),
+            )
+
+    def decide_queue(self, decision: QueueDecision) -> QueueOut:
+        """Approve and skip pending cards; approvals past today's cap refuse the whole request."""
+        wanted = [*decision.approve_ids, *decision.skip_ids]
+        with self._database.session() as session:
+            items = {
+                item.id: item
+                for item in session.scalars(
+                    select(AnkiQueueItemModel).where(AnkiQueueItemModel.id.in_(wanted))
+                )
+            }
+            missing = [item_id for item_id in wanted if item_id not in items]
+            if missing:
+                raise BoardsNotFound(", ".join(missing))
+            handled = [item_id for item_id in wanted if items[item_id].status != "pending_approval"]
+            if handled:
+                raise BoardsConflict("Some cards were already approved or skipped. Reload.")
+            cap = int(_config(session)["daily_card_cap"])
+            remaining = max(0, cap - self._approved_today(session))
+            approving = len(set(decision.approve_ids))
+            if approving > remaining:
+                raise CapExceeded(remaining, approving)
+            stamp = self._stamp()
+            for item_id in decision.approve_ids:
+                items[item_id].status = "approved"
+                items[item_id].approved_at = stamp
+            for item_id in decision.skip_ids:
+                items[item_id].status = "skipped"
+        return self.queue()
+
+    def _approved_today(self, session: Session) -> int:
+        start, end = self._eastern_day_bounds()
+        return (
+            session.scalar(
+                select(func.count()).where(
+                    AnkiQueueItemModel.approved_at >= start,
+                    AnkiQueueItemModel.approved_at < end,
+                )
+            )
+            or 0
+        )
+
+    def _today(self) -> date:
+        return self._clock().astimezone(EASTERN).date()
+
+    def _eastern_day_bounds(self) -> tuple[str, str]:
+        today = self._today()
+        start = datetime.combine(today, time(0), tzinfo=EASTERN)
+        end = datetime.combine(today + timedelta(days=1), time(0), tzinfo=EASTERN)
+        return to_utc_iso(start), to_utc_iso(end)
+
+    # -- today ------------------------------------------------------------
+
+    def today(self) -> TodayOut:
+        today = self._today()
+        with self._database.session() as session:
+            config = _config(session)
+            week_rule = week_for_date(_rules(session), today)
+            week = self._week_out(session, week_rule.week_id) if week_rule else None
+            todays = session.scalars(
+                select(SchoolEventModel.capacity_flag).where(
+                    SchoolEventModel.event_date == today.isoformat()
+                )
+            ).all()
+            capacity = max(todays, key=CAPACITY_FLAGS.index, default="normal")
+            exam = session.scalar(
+                select(SchoolEventModel)
+                .where(
+                    SchoolEventModel.capacity_flag == "exam",
+                    SchoolEventModel.event_date >= today.isoformat(),
+                )
+                .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
+                .limit(1)
+            )
+            pending = self._pending_count(session)
+            approved_today = self._approved_today(session)
+        countdowns = {
+            name: Countdown(date=day, days=(day - today).days)
+            for name, day in (
+                ("comsa1", date.fromisoformat(config["comsa1_date"])),
+                ("target_exam", date.fromisoformat(config["target_exam_date"])),
+            )
+        }
+        return TodayOut(
+            today=today,
+            countdowns=countdowns,
+            current_week=week,
+            today_capacity=cast(Any, capacity),
+            next_exam=_event_out(exam, today) if exam else None,
+            queue_summary=QueueSummary(
+                pending=pending,
+                approved_today=approved_today,
+                cap=int(config["daily_card_cap"]),
+                overdue_paused=_overdue_paused(config),
+                last_mac_pull_at=config["last_mac_pull_at"],
+            ),
+            next_block_hint=(
+                NextBlockHint(
+                    remaining_questions=week.remaining_questions,
+                    required_mode=week.required_mode,
+                )
+                if week
+                else None
+            ),
+        )
+
+    def _pending_count(self, session: Session) -> int:
+        return (
+            session.scalar(
+                select(func.count())
+                .select_from(AnkiQueueItemModel)
+                .outerjoin(
+                    MissedQuestionModel,
+                    MissedQuestionModel.id == AnkiQueueItemModel.missed_q_id,
+                )
+                .outerjoin(
+                    QuestionBlockModel, QuestionBlockModel.id == MissedQuestionModel.block_id
+                )
+                .where(
+                    AnkiQueueItemModel.status == "pending_approval",
+                    QuestionBlockModel.deleted_at.is_(None),
+                )
+            )
+            or 0
+        )
+
+    # -- settings and events ----------------------------------------------
+
+    def settings(self) -> BoardsSettings:
+        with self._database.session() as session:
+            return _settings_out(_config(session))
+
+    def update_settings(self, patch: SettingsPatch) -> BoardsSettings:
+        changes = patch.model_dump(exclude_unset=True)
+        if any(value is None for value in changes.values()):
+            raise BoardsInvalid("Settings cannot be empty.")
+        with self._database.session() as session:
+            stamp = self._stamp()
+            for key, value in changes.items():
+                text_value = value.isoformat() if isinstance(value, date) else str(value)
+                _set_config(session, key, text_value, stamp)
+            return _settings_out(_config(session))
+
+    def events(self) -> list[EventOut]:
+        today = self._today()
+        with self._database.session() as session:
+            rows = session.scalars(
+                select(SchoolEventModel).order_by(
+                    SchoolEventModel.event_date, SchoolEventModel.title
+                )
+            ).all()
+            return [_event_out(row, today) for row in rows]
+
+    def add_event(self, event: EventIn) -> EventOut:
+        with self._database.session() as session:
+            row = SchoolEventModel(
+                external_id=f"manual:{uuid4()}",
+                source="manual",
+                title=event.title,
+                event_date=event.event_date.isoformat(),
+                capacity_flag=event.capacity_flag,
+                manual_override=True,
+                last_seen_at=self._stamp(),
+            )
+            session.add(row)
+            session.flush()
+            return _event_out(row, self._today())
+
+    def update_event(self, external_id: str, patch: EventPatch) -> EventOut:
+        changes = patch.model_dump(exclude_unset=True)
+        if any(value is None for value in changes.values()):
+            raise BoardsInvalid("Event fields cannot be empty.")
+        with self._database.session() as session:
+            row = session.get(SchoolEventModel, external_id)
+            if row is None:
+                raise BoardsNotFound(external_id)
+            for name, value in changes.items():
+                setattr(row, name, value.isoformat() if isinstance(value, date) else value)
+            row.last_seen_at = self._stamp()
+            session.flush()
+            return _event_out(row, self._today())
+
+    def delete_event(self, external_id: str) -> None:
+        with self._database.session() as session:
+            row = session.get(SchoolEventModel, external_id)
+            if row is None:
+                raise BoardsNotFound(external_id)
+            session.delete(row)
+
+    # -- export -----------------------------------------------------------
+
+    def export_tables(self) -> dict[str, list[dict[str, Any]]]:
+        """Every Level 1 Hub table, row for row, for the owner's own backup."""
+        tables = [Base.metadata.tables[model.__tablename__] for model in BOARDS_MODELS]
+        with self._database.engine.connect() as connection:
+            return {
+                table.name: [
+                    dict(row)
+                    for row in connection.execute(
+                        select(table).order_by(*table.primary_key.columns)
+                    ).mappings()
+                ]
+                for table in tables
+            }
+
+    def export_stamp(self) -> str:
+        return self._today().strftime("%Y%m%d")
+
     # -- helpers ----------------------------------------------------------
 
     def _stamp(self) -> str:
@@ -430,6 +733,49 @@ def _block(session: Session, block_id: str) -> QuestionBlockModel:
     if row is None:
         raise BoardsNotFound(block_id)
     return row
+
+
+def _config(session: Session) -> dict[str, str]:
+    stored = {row.key: row.value for row in session.scalars(select(BoardsConfigModel))}
+    return {**DEFAULT_CONFIG, **stored}
+
+
+def _set_config(session: Session, key: str, value: str, stamp: str) -> None:
+    row = session.get(BoardsConfigModel, key)
+    if row is None:
+        session.add(BoardsConfigModel(key=key, value=value, updated_at=stamp))
+    else:
+        row.value = value
+        row.updated_at = stamp
+    session.flush()
+
+
+def _overdue_paused(config: dict[str, str]) -> bool:
+    return int(config["last_mac_overdue_count"]) >= int(config["overdue_pause_threshold"])
+
+
+def _settings_out(config: dict[str, str]) -> BoardsSettings:
+    return BoardsSettings(
+        target_exam_date=date.fromisoformat(config["target_exam_date"]),
+        comsa1_date=date.fromisoformat(config["comsa1_date"]),
+        daily_card_cap=int(config["daily_card_cap"]),
+        overdue_pause_threshold=int(config["overdue_pause_threshold"]),
+        last_mac_pull_at=config["last_mac_pull_at"],
+        last_mac_overdue_count=int(config["last_mac_overdue_count"]),
+    )
+
+
+def _event_out(row: SchoolEventModel, today: date) -> EventOut:
+    day = date.fromisoformat(row.event_date)
+    return EventOut(
+        external_id=row.external_id,
+        source=row.source,
+        title=row.title,
+        event_date=day,
+        capacity_flag=cast(Any, row.capacity_flag),
+        manual_override=row.manual_override,
+        days=(day - today).days,
+    )
 
 
 def _provider_name(provider: str) -> str:
