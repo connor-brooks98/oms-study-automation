@@ -68,6 +68,7 @@ filterwarnings = ["error"]
 markers = [
   "performance: deterministic local performance characterization",
   "windows_office: requires Windows with desktop Microsoft Office installed",
+  "mac_converter: requires a real LibreOffice soffice binary",
 ]
 
 [tool.ruff]

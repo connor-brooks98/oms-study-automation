@@ -393,7 +393,7 @@ def test_child_error_detail_is_preserved_for_job_diagnostics(tmp_path):
         converter.convert(source, destination)
 
     assert str(error.value) == (
-        "Microsoft Office could not export the PDF "
+        "The document converter could not export the PDF "
         "(TypeError: PowerPoint HWND was rejected by pywin32)"
     )
     assert not destination.exists()

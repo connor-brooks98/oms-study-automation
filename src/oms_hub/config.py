@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     study_root: Path = Path(r"%USERPROFILE%\Documents\OMS II")
     icloud_staging_root: Path | None = None
     office_timeout_seconds: int = Field(default=180, ge=30, le=600)
+    converter_backend: Literal["soffice", "office2pdf"] = "soffice"
+    soffice_path: Path | None = None
+    office2pdf_path: Path | None = None
     document_parser_mode: Literal["legacy", "shadow", "anydoc"] = "shadow"
     max_upload_file_bytes: int = Field(
         default=100 * 1024 * 1024,

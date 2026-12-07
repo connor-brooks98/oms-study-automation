@@ -46,7 +46,7 @@ class PresentationRenderer:
                 )
             except Exception as error:  # noqa: BLE001 - preserve a visible review blocker
                 return PresentationRenderResult((), (f"slide renderer unavailable: {error}",))
-        if source.path.suffix.casefold() not in {".ppt", ".pptx"}:
+        if source.path.suffix.casefold() not in {".ppt", ".pptx", ".pps", ".ppsx"}:
             return PresentationRenderResult(
                 (), ("slide renderer supports only PowerPoint sources",)
             )

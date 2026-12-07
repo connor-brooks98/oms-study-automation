@@ -77,6 +77,7 @@ from oms_hub.document_processing.text_adapter import TextProcessor
 from oms_hub.document_processing.web_adapter import WebProcessor
 from oms_hub.extendlm import ExtendLMError
 from oms_hub.extendlm_service import ExtendLMService
+from oms_hub.files.cli_converter import office_worker_for
 from oms_hub.files.office import SerialOfficeConverter
 from oms_hub.files.trusted_paths import trusted_managed_path
 from oms_hub.ingestion.matcher import UploadMatcher
@@ -1069,6 +1070,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resolved,
         SerialOfficeConverter(
             resolved.office_timeout_seconds,
+            worker=office_worker_for(resolved),
             admission_reporter=_office_admission_reporter("slides"),
         ),
         DocumentShadowEvaluator(
@@ -1195,7 +1197,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         DocumentProcessorRouter(primary=AnydocProcessor(PptxLocatorEnricher()),
             fallbacks=(PdfProcessor(), LegacyPptxProcessor(), TextProcessor()),
             mode=ParserMode.ANYDOC),
-        PresentationRenderer(SerialOfficeConverter(resolved.office_timeout_seconds)),
+        PresentationRenderer(
+            SerialOfficeConverter(
+                resolved.office_timeout_seconds, worker=office_worker_for(resolved)
+            )
+        ),
         resolved.data_dir / "codex-work" / "lectures",
         owner_id=(resolved.cloudflare_access_allowed_email or "local-owner").casefold(),
         model=app.state.codex_model,
@@ -1276,6 +1282,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         notebook_gateway,
         SerialOfficeConverter(
             resolved.office_timeout_seconds,
+            worker=office_worker_for(resolved),
             admission_reporter=_office_admission_reporter("studio"),
         ),
         app.state.notebook_connection,
