@@ -171,7 +171,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 
 ## Part A — New shell
 
-### Task A1: Sidebar shell, tokens, and navigation contract
+### Task A1: Sidebar shell, tokens, and navigation contract (done Dec 7)
 
 **Files:**
 - Create: `src/oms_hub/web/static/shell.css` (preview `:root` tokens, sidebar, topbar, card/card-white/card-ai, btn-primary/btn-outline, status-tag, pill, responsive rules — from `docs/design/study-hub-redesign-preview.html` lines 8–1045, excluding `l1-*` rules, which go to `boards.css` in B8)
@@ -194,7 +194,7 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
 - [ ] **Step 5:** Browser check (temp data dir, `oms-hub serve`): `/`, `/lectures`, `/settings` at 1280 px and 375 px; sidebar renders; no horizontal overflow.
 - [ ] **Step 6: Commit** `feat(shell): adopt redesign sidebar and navigation`.
 
-### Task A2: Dashboard and Lectures entry point
+### Task A2: Dashboard and Lectures entry point (done Dec 7)
 
 **Files:**
 - Modify: `src/oms_hub/web/templates/home.html`, `src/oms_hub/web/templates/dashboard.html` (library header actions)
@@ -204,7 +204,15 @@ Removed from Settings and from the code behind them: the ChatGPT subscription co
   - `test_dashboard_has_redesign_cards`: `/` contains "Upload lecture materials", "Recent lectures", "Level 1 Hub" and no "Practice questions"; Level 1 card links `/boards`.
   - `test_lecture_library_links_unmatched_and_processes`: `/lectures` has "Unmatched uploads & processes" → `/processes`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement with existing `_dashboard_context`; Level 1 card is static until B8. **Step 4:** Full suite green.
-- [ ] **Step 5: Commit** `feat(shell): redesign dashboard and lectures entry point`.
+- [x] **Step 5: Commit** — A1 and A2 landed together in `efa07ba4` (`feat(shell): adopt redesign sidebar, dashboard and lectures entry point`).
+
+**As built (A1 + A2):**
+- `shell.css` holds the preview tokens, sidebar, topbar, buttons and the sidebar's Level 1 subnav (`l1-nav-head`, `l1-chevron`, `l1-subnav`; the only `l1-*` rules taken now, because the shell needs them). The preview's page components (`card`, `card-white`, `card-ai`, `file-row`, `status-tag`, `dropzone`, …) are scoped under `.hub`, because `.card`, `.empty-state`, `.lecture-title` and others already style the unrestyled pages; Part C pages opt in with `<div class="hub">`.
+- `base.html`: sections are Dashboard (`/`), Lectures (`/lectures`, `/uploads`, `/processes`, `/quarantine`, `/review`, `/artifacts`), Level 1 Hub (`/boards*`) and Settings. The Level 1 head link carries `aria-current="true"`; the current subpage carries `aria-current="page"`. The subnav is open on `/boards*`; elsewhere `study_hub_shell.js` (`initializeLevel1Nav`) restores the owner's last choice from `localStorage` (`study-hub:level1-nav`). The topbar shows `page_title` as the page's `<h1>`; a page that does not set it keeps its own `<h1>`, and the topbar shows the section name as plain text. The default `topbar_actions` is "Upload materials". The sidebar search is a button that opens the command palette.
+- `/boards`, `/boards/log`, `/boards/queue` and `/boards/plan` render `boards_placeholder.html` (what each page will hold) so the new nav never 404s; B8 replaces the route. Other `/boards/*` paths are 404.
+- Processes links to `/quarantine` ("Unmatched uploads") until Part C merges the two pages.
+- Dashboard: Upload lecture materials (links `/uploads`), Recent lectures (up to five lectures with the latest materials activity, from `lecture_steps.updated_at`; the "resume last-opened lecture" link stays in its footer), and the Level 1 Hub card (`/boards`).
+- Browser check (temp data dir) at 1280 px and 375 px on `/`, `/lectures`, `/boards/log` and `/settings`: no horizontal overflow; the mobile menu opens the navigation dialog.
 
 ---
 
