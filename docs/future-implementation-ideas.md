@@ -74,6 +74,18 @@ Candidate dataset inspected on 2026-09-02:
 - `questions.json`: 3,671 unique USMLE Step 1-style medical questions; SHA-256 `7fe152c74584172262cf9a178b083a8b95a54afedca0ca322c0f1a5e495abeec`
 - Not ingested. The repository provides no verified provenance or license for the apparent UWorld-derived content; use requires a source or export Connor is authorized to store and process.
 
+### 2026-12-07 — Related-card suggestions for missed TrueLearn questions
+
+**Status:** Idea for Level 1 MVP 2. Agreed by Connor on 2026-12-07; not scheduled.
+
+Missed-QID lookup in MVP 1 matches AnKing QID tags exactly. A read-only check of Connor's collection on 2026-12-07 found 7,620 Level 1 UWorld QID tags but no Level 1 COMBANK/TrueLearn QID tags; the only TrueLearn QIDs are Step 2 COMBANK (247) and COMAT (258). DOSYS 790 needs at least half the questions from TrueLearn, so about half of all misses will show "No AnKing match". AnKing may add Level 1 TrueLearn tags later; the monthly `anki-export` would pick them up with no code change once the tag shape is added to the parser fixture.
+
+Core behavior: when a missed question has no exact match, suggest cards with `findNotes` limited to `#AK_Step1_v12` notes, searching the words of the miss's takeaway, block topic and system tag. Label the results "Related, not a QID match", cap them (about 10 per miss), and send any the user approves through the existing queue, so the 10-a-day cap and the overdue-backlog pause still apply. `findNotes` is already on the allowed AnkiConnect list; no new Anki permission is needed.
+
+Prior art: the AnkiWeb add-on "TrueLearn → AnKing: Find, Preview & Unsuspend Cards (Beta)" (code `1617452104`, https://ankiweb.net/shared/info/1617452104) does the same two steps from a Chrome extension: exact TrueLearn QID tag first, then keyword matching on the captured question and explanation. Its exact matches use the same AnKing tags, so it finds no more Level 1 exact matches than the Hub. Its unsuspend acts in Anki directly, outside the Hub's daily cap, backlog pause and history. Its Chrome extension is installed unpacked in Developer mode from a Google Drive ZIP (not the Chrome Web Store). It needs Anki 26.9.2 or later and is in beta. Using it alongside the Hub is Connor's choice; this entry does not install it.
+
+Decide during implementation: which text to search (takeaway only, or captured explanation text too), how to rank and limit keyword results, and whether the Log page should accept pasted explanation text.
+
 ### 2026-09-08 — Google AI cloud API integration
 
 **Status:** Superseded as the required backend by the approved GPT direction on 2026-09-11; existing Google artifacts retained
