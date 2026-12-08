@@ -269,3 +269,24 @@ def test_amboss_qids_are_logged_without_anking_matches(boards):
     assert [item["raw_qid"] for item in response.json()["items"]] == ["kQ1aBc", "zZ9yXw"]
     assert [item["matches"] for item in response.json()["items"]] == [[], []]
     assert _queue_rows(boards) == []
+
+
+def test_tag_missed_sets_and_clears_blueprint_overrides(boards):
+    block_id = _block(boards, attempted=40, correct=30)
+    missed_id = _paste(boards, block_id, raw_qids=["1"]).json()["items"][0]["id"]
+    url = f"/api/boards/missed/{missed_id}"
+
+    tagged = boards.patch(url, json={"dim1_competency": "patient_care", "dim2_presentation": "msk"})
+
+    assert tagged.status_code == 200
+    assert (tagged.json()["dim1_competency"], tagged.json()["dim2_presentation"]) == (
+        "patient_care",
+        "msk",
+    )
+    kept = boards.patch(url, json={"system_tag": "Cardio"}).json()
+    assert (kept["dim1_competency"], kept["dim2_presentation"]) == ("patient_care", "msk")
+    cleared = boards.patch(url, json={"dim1_competency": None, "dim2_presentation": None})
+    assert (cleared.json()["dim1_competency"], cleared.json()["dim2_presentation"]) == (None, None)
+    assert boards.patch(url, json={"dim1_competency": "msk"}).status_code == 422
+    assert boards.patch(url, json={"dim2_presentation": "opp_omt"}).status_code == 422
+    assert boards.patch(url, json={"dim2_presentation": "cardio"}).status_code == 422

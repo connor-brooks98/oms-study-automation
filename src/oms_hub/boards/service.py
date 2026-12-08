@@ -893,6 +893,8 @@ def _missed_out(session: Session, row: MissedQuestionModel) -> MissedOut:
             "error_type": row.error_type,
             "error_subtype": row.error_subtype,
             "takeaway": row.takeaway,
+            "dim1_competency": row.dim1_competency,
+            "dim2_presentation": row.dim2_presentation,
             "created_at": row.created_at,
             "matches": [
                 AnkingMatch(

@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from oms_hub.boards.models import DIM1_CODES, DIM2_CODES
+
 Provider = Literal["truelearn", "uworld", "amboss"]
 TimingMode = Literal["timed", "untimed"]
 SelectionMode = Literal["targeted", "mixed"]
@@ -198,6 +200,8 @@ class MissedOut(BaseModel):
     error_type: ErrorType | None
     error_subtype: ErrorSubtype | None
     takeaway: str | None
+    dim1_competency: str | None
+    dim2_presentation: str | None
     created_at: str
     matches: list[AnkingMatch]
 
@@ -215,8 +219,27 @@ class MissedPatch(_Strict):
     error_type: ErrorType | None = None
     error_subtype: ErrorSubtype | None = None
     takeaway: str | None = Field(default=None, max_length=220)
+    # Blueprint overrides: a code from the Feb 2025 blueprint, or null for the rollup.
+    dim1_competency: str | None = None
+    dim2_presentation: str | None = None
 
-    _blank_takeaway = field_validator("takeaway", mode="before")(_blank_to_none)
+    _blank_takeaway = field_validator(
+        "takeaway", "dim1_competency", "dim2_presentation", mode="before"
+    )(_blank_to_none)
+
+    @field_validator("dim1_competency")
+    @classmethod
+    def _dim1_code(cls, value: str | None) -> str | None:
+        if value is not None and value not in DIM1_CODES:
+            raise ValueError(f"unknown Dimension 1 code: {value}")
+        return value
+
+    @field_validator("dim2_presentation")
+    @classmethod
+    def _dim2_code(cls, value: str | None) -> str | None:
+        if value is not None and value not in DIM2_CODES:
+            raise ValueError(f"unknown Dimension 2 code: {value}")
+        return value
 
 
 class AnkingIndexRow(_Strict):
