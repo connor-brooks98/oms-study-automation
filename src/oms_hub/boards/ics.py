@@ -119,6 +119,8 @@ def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
             raise FeedInvalid("too many events")
         found: dict[str, CalendarEvent] = {}
         for component in components:
+            if str(component.get("STATUS", "")).strip().upper() == "CANCELLED":
+                continue
             title = _clean_title(component.get("SUMMARY"))
             uid = str(component.get("UID", ""))
             rec = component.get("RECURRENCE-ID")

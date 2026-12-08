@@ -211,3 +211,30 @@ def test_uidless_events_do_not_collide() -> None:
     events = parse_feed(data, date(2027, 4, 1))
     assert [e.title for e in events] == ["A", "B"]
     assert len({e.external_id for e in events}) == 2
+
+
+def test_cancelled_events_are_skipped() -> None:
+    data = _cal(
+        _ev("UID:c1", "DTSTART;VALUE=DATE:20270413", "SUMMARY:Renal exam", "STATUS:CANCELLED"),
+        _ev("UID:c2", "DTSTART;VALUE=DATE:20270414", "SUMMARY:Lab", "STATUS:cancelled"),
+        _ev("UID:c3", "DTSTART;VALUE=DATE:20270415", "SUMMARY:Cardio exam", "STATUS:CONFIRMED"),
+        _ev(
+            "UID:w1",
+            "DTSTART;VALUE=DATE:20270412",
+            "RRULE:FREQ=WEEKLY;COUNT=3",
+            "SUMMARY:Small group",
+        ),
+        _ev(
+            "UID:w1",
+            "RECURRENCE-ID;VALUE=DATE:20270419",
+            "DTSTART;VALUE=DATE:20270419",
+            "SUMMARY:Small group",
+            "STATUS:CANCELLED",
+        ),
+    )
+    events = parse_feed(data, date(2027, 4, 10))
+    assert [(e.title, e.event_date) for e in events] == [
+        ("Small group", date(2027, 4, 12)),
+        ("Cardio exam", date(2027, 4, 15)),
+        ("Small group", date(2027, 4, 26)),
+    ]
