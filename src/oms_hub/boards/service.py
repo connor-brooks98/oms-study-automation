@@ -739,7 +739,12 @@ class BoardsService:
             row = session.get(SchoolEventModel, external_id)
             if row is None:
                 raise BoardsNotFound(external_id)
-            session.delete(row)
+            if row.source == "ics":
+                # A hard delete would let the next sync add it back as Suggested.
+                if row.dismissed_at is None:
+                    row.dismissed_at = self._stamp()
+            else:
+                session.delete(row)
 
     def keep_event(self, external_id: str) -> EventOut:
         """Accept a suggested calendar event as-is; later syncs never change it."""

@@ -140,6 +140,42 @@ def test_editing_a_synced_event_keeps_it(boards):
     assert _row(boards, "a").capacity_flag == "heavy"
 
 
+def test_deleted_kept_event_does_not_come_back(boards):
+    feed = [_event("a", "Renal exam", "2027-01-12", "exam")]
+    boards.service.sync_calendar(feed, WINDOW)
+    assert boards.post("/api/boards/events/a/keep").status_code == 200
+    edited = boards.patch("/api/boards/events/a", json={"title": "Renal exam (mine)"})
+    assert edited.status_code == 200
+    assert boards.delete("/api/boards/events/a").status_code == 204
+    assert _listed(boards) == []
+    result = boards.service.sync_calendar(feed, WINDOW)
+    assert result.added == 0
+    assert _listed(boards) == []
+    row = _row(boards, "a")
+    assert row.dismissed_at is not None
+    assert row.title == "Renal exam (mine)"
+
+
+def test_deleted_suggested_event_does_not_come_back(boards):
+    feed = [_event("a", "Renal exam", "2027-01-12", "exam")]
+    boards.service.sync_calendar(feed, WINDOW)
+    assert boards.delete("/api/boards/events/a").status_code == 204
+    assert _listed(boards) == []
+    result = boards.service.sync_calendar(feed, WINDOW)
+    assert (result.added, result.kept) == (0, 1)
+    assert _listed(boards) == []
+    assert boards.get("/api/boards/today").json()["next_exam"] is None
+
+
+def test_deleting_a_manual_event_removes_the_row(boards):
+    created = boards.post(
+        "/api/boards/events", json={"title": "OMM practical", "event_date": "2027-01-10"}
+    ).json()
+    assert boards.delete(f"/api/boards/events/{created['external_id']}").status_code == 204
+    with boards.database.session() as session:
+        assert session.get(SchoolEventModel, created["external_id"]) is None
+
+
 def test_keep_and_dismiss_unknown_event_is_404(boards):
     assert boards.post("/api/boards/events/nope/keep").status_code == 404
     assert boards.post("/api/boards/events/nope/dismiss").status_code == 404
