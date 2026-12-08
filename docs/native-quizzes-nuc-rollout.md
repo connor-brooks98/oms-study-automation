@@ -1,4 +1,4 @@
-> Historical rollout record. Its NotebookLM connector and quiz-generation instructions are retired as of October 8, 2026. Use [current notebook delivery and upload guidance](operations/notebook-delivery.md) for ExtendLM, Clinical Notebook and practice-question imports. The original acceptance record below is retained for history.
+> Historical rollout record. Its NotebookLM connector and quiz-generation instructions are retired as of October 8, 2026. The notebook delivery guide it pointed to was removed on December 8, 2026, with the rest of the dropped-feature operations docs; see the [Mac mini Hub migration](operations/mac-mini-hub-migration.md) for the current Hub. The original acceptance record below is retained for history.
 
 # Public Quiz Library and Gemini Notebook NUC Rollout
 

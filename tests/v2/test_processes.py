@@ -168,23 +168,19 @@ def test_startup_recovery_acknowledges_hold_without_requeue(database):
     assert IngestionRepository(database).claim_next_job(datetime.now(UTC)) is not None
 
 
-def test_pause_before_optional_filing_hook_never_queues_followup(database):
+def test_pause_during_processing_leaves_job_paused(database):
     from types import SimpleNamespace
 
     from oms_hub.ingestion.worker import IngestionWorker
 
     job_id = upload(database)
     service = ProcessService(database)
-    followups = []
 
     def process(item_id):
         service.action("ingestion", job_id, "pause", owner_id="owner")
         return item_id
 
     pipeline = SimpleNamespace(process=process)
-    worker = IngestionWorker(
-        IngestionRepository(database), pipeline, pipeline, on_filed=followups.append
-    )
+    worker = IngestionWorker(IngestionRepository(database), pipeline, pipeline)
     assert worker.run_once()
-    assert not followups
     assert service.list("owner")["items"][0]["control_state"] == "paused"

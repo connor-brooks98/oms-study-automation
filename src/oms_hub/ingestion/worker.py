@@ -36,13 +36,11 @@ class IngestionWorker:
         slide_pipeline: IngestionPipeline,
         transcript_pipeline: IngestionPipeline,
         *,
-        on_filed: Callable[[object], None] | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self.repository = repository
         self.slide_pipeline = slide_pipeline
         self.transcript_pipeline = transcript_pipeline
-        self.on_filed = on_filed
         self.now = now or (lambda: datetime.now(UTC))
 
     def recover_interrupted_jobs(self) -> int:
@@ -61,16 +59,8 @@ class IngestionWorker:
                 else self.transcript_pipeline
             )
             with process_operation(self.repository.database, "ingestion", str(job.id)):
-                result = pipeline.process(job.upload_item_id)
+                pipeline.process(job.upload_item_id)
                 checkpoint()
-                if self.on_filed is not None:
-                    try:
-                        self.on_filed(result)
-                    except Exception as error:  # noqa: BLE001 - optional sync must not fail filed work
-                        logger.warning(
-                            "Optional NotebookLM queue stopped for ingestion job %s (%s)",
-                            job.id, type(error).__name__,
-                        )
         except ProcessHeld:
             return True
         except Exception as error:  # noqa: BLE001 - job boundary records all failures

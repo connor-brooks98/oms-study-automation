@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 LATEST_SCHEMA_VERSION = 44
 _LEVEL1_BASE_VERSION = 43
 
-# Exam tracker resources offered before the owner adds their own.
-DEFAULT_PASS_RESOURCES = ("Lecture", "Anki", "Lecture outline", "Practice questions")
+# Pass tracker resources offered before the owner adds their own with "Other".
+DEFAULT_PASS_RESOURCES = ("Lecture", "Anki")
 
 
 class MigrationRefused(RuntimeError):
