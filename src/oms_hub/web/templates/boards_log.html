@@ -11,7 +11,7 @@
     {{ l1.heading("①  Log a Block", "Save it in under 30 seconds; reviewing can wait.", l1.pill("Under 30 seconds", "blue")) }}
     <form id="l1-block-form" novalidate>
       <div class="l1-form six">
-        <div class="l1-field"><span id="l1-bank-label">Question bank</span>{{ l1.seg("provider", "Question bank", (("truelearn", "TrueLearn"), ("uworld", "UWorld")), "truelearn") }}</div>
+        <div class="l1-field"><span id="l1-bank-label">Question bank</span>{{ l1.seg("provider", "Question bank", (("truelearn", "TrueLearn"), ("uworld", "UWorld"), ("amboss", "AMBOSS")), "truelearn") }}</div>
         <label class="l1-field">Attempted<input name="attempted" type="number" inputmode="numeric" min="1" max="500" required value="{{ default_attempted }}"></label>
         <label class="l1-field">Correct<input name="correct" type="number" inputmode="numeric" min="0" max="500" required></label>
         <div class="l1-field"><span>Mode</span>{{ l1.seg("timing_mode", "Timing mode", (("timed", "Timed"), ("untimed", "Untimed")), default_mode) }}</div>
@@ -44,6 +44,7 @@
     {% else %}
     <form id="l1-qid-form" data-block-id="{{ selected.id }}" data-provider="{{ selected.provider }}" data-missed="{{ missed_total }}">
       <label class="l1-field">Missed QIDs (paste from {{ l1.provider_name(selected.provider) }})<textarea name="raw_text" placeholder="Comma-, space- or line-separated QIDs" spellcheck="false"></textarea></label>
+      {% if selected.provider == "amboss" %}<p class="l1-hint">AnKing has no AMBOSS question tags, so these QIDs are logged for review without AnKing matches.</p>{% endif %}
       <div class="l1-form-foot"><p class="l1-hint" data-l1-qid-count></p><button type="submit" class="btn-outline">Look up QIDs</button></div>
       <p class="l1-status" role="status" aria-live="polite"></p>
     </form>
@@ -72,7 +73,7 @@
   <section class="card-white" aria-labelledby="l1-history-title">
     <div class="l1-heading l1-history-heading"><div><h2 id="l1-history-title">Block History</h2><p class="l1-hint">{{ blocks.total }} block{{ "" if blocks.total == 1 else "s" }}{% if filtered %} match these filters{% endif %}.</p></div>
       <form class="l1-filters" method="get" action="/boards/log" aria-label="Filter blocks">
-        <select class="l1-input" name="provider" aria-label="Question bank"><option value="">All banks</option>{% for value, label in (("truelearn", "TrueLearn"), ("uworld", "UWorld")) %}<option value="{{ value }}" {{ "selected" if filters.provider == value }}>{{ label }}</option>{% endfor %}</select>
+        <select class="l1-input" name="provider" aria-label="Question bank"><option value="">All banks</option>{% for value, label in (("truelearn", "TrueLearn"), ("uworld", "UWorld"), ("amboss", "AMBOSS")) %}<option value="{{ value }}" {{ "selected" if filters.provider == value }}>{{ label }}</option>{% endfor %}</select>
         <select class="l1-input" name="review_status" aria-label="Review status"><option value="">All statuses</option>{% for value, label in review_labels.items() %}<option value="{{ value }}" {{ "selected" if filters.review_status == value }}>{{ label }}</option>{% endfor %}</select>
         <select class="l1-input" name="week_id" aria-label="DOSYS week"><option value="">All weeks</option>{% for item in weeks %}<option value="{{ item.week_id }}" {{ "selected" if filters.week_id == item.week_id }}>Week {{ item.week_number }}</option>{% endfor %}</select>
         <button type="submit" class="btn-outline">Filter</button>

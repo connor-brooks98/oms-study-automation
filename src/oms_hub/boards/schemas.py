@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Provider = Literal["truelearn", "uworld"]
+Provider = Literal["truelearn", "uworld", "amboss"]
 TimingMode = Literal["timed", "untimed"]
 SelectionMode = Literal["targeted", "mixed"]
 PassType = Literal["first_pass", "repeat", "mixed"]

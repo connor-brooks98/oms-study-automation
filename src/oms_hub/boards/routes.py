@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from oms_hub.boards.clock import EASTERN, parse_utc_iso
+from oms_hub.boards.models import PROVIDERS
 from oms_hub.boards.qids import InvalidQid, parse_qids
 from oms_hub.boards.schemas import (
     BlockIn,
@@ -24,6 +25,7 @@ from oms_hub.boards.schemas import (
     EventIn,
     EventPatch,
     MissedPatch,
+    Provider,
     QidPaste,
     QueueDecision,
     SettingsPatch,
@@ -100,7 +102,7 @@ def save_block(request: Request, payload: BlockIn) -> JSONResponse:
 def list_blocks(
     request: Request,
     week_id: str | None = None,
-    provider: Literal["truelearn", "uworld"] | None = None,
+    provider: Provider | None = None,
     review_status: Literal["not_reviewed", "in_review", "reviewed"] | None = None,
     include_deleted: bool = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -328,7 +330,7 @@ def log_page(
 ) -> HTMLResponse:
     service = _service(request)
     filters = {
-        "provider": provider if provider in {"truelearn", "uworld"} else "",
+        "provider": provider if provider in PROVIDERS else "",
         "review_status": review_status if review_status in _REVIEW_LABELS else "",
         "week_id": week_id,
     }

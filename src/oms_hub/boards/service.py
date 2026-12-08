@@ -25,6 +25,7 @@ from oms_hub.boards.compliance import (
 from oms_hub.boards.models import (
     BOARDS_MODELS,
     CAPACITY_FLAGS,
+    PROVIDER_NAMES,
     AnkingQidIndexModel,
     AnkiQueueItemModel,
     BoardsConfigModel,
@@ -853,7 +854,7 @@ def _event_out(row: SchoolEventModel, today: date) -> EventOut:
 
 
 def _provider_name(provider: str) -> str:
-    return {"truelearn": "TrueLearn", "uworld": "UWorld"}.get(provider, provider)
+    return PROVIDER_NAMES.get(provider, provider)
 
 
 def _missed_out(session: Session, row: MissedQuestionModel) -> MissedOut:

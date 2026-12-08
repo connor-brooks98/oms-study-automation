@@ -90,6 +90,11 @@ the owner's collection on December 7, 2026
   ones are Step 2 (`#AK_Step2_v12::#COMBANK::<QID>` and
   `#AK_Step2_v12::#TrueLearn::COMAT::<subject>::<QID>`), so a missed Level 1
   TrueLearn question will usually show "No AnKing match".
+- **AMBOSS** (added December 8, 2026, at the owner's request): blocks are logged,
+  counted and filtered like the other banks. AnKing's Step 1 AMBOSS tags are
+  6-character AMBOSS article IDs (`#AK_Step1_v12::#AMBOSS::-0aDiQ`, 2,728 on
+  December 8), not question IDs, so missed AMBOSS QIDs are logged for review
+  without AnKing matches; the Missed Questions panel says so.
 
 After a large AnKing update, recheck the shapes with this read-only command:
 

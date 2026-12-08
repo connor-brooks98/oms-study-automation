@@ -257,3 +257,15 @@ def test_lookup_again_queues_a_match_added_after_the_qid_was_logged(boards):
     assert again.json()["items"][0]["matches"][0]["queued"] is True
     _paste(boards, block_id, raw_qids=["101"])
     assert len(_queue_rows(boards)) == 1
+
+
+def test_amboss_qids_are_logged_without_anking_matches(boards):
+    _index(boards, ("truelearn", "kQ1aBc", 9001))
+    block_id = _block(boards, provider="amboss", attempted=40, correct=38)
+
+    response = _paste(boards, block_id, provider="amboss", raw_qids=["kQ1aBc", "zZ9yXw"])
+
+    assert response.status_code == 200
+    assert [item["raw_qid"] for item in response.json()["items"]] == ["kQ1aBc", "zZ9yXw"]
+    assert [item["matches"] for item in response.json()["items"]] == [[], []]
+    assert _queue_rows(boards) == []

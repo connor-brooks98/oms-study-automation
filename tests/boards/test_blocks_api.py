@@ -96,7 +96,7 @@ def test_correct_above_attempted_is_422(boards):
     assert _save(boards, attempted=10, correct=11).status_code == 422
     assert _save(boards, attempted=0, correct=0).status_code == 422
     assert _save(boards, attempted=501, correct=0).status_code == 422
-    assert _save(boards, provider="amboss").status_code == 422
+    assert _save(boards, provider="kaplan").status_code == 422
     assert _save(boards, completed_at="2027-01-06T10:00:00").status_code == 422
     assert _save(boards, stem="copied question text").status_code == 422
     assert boards.get("/api/boards/blocks").json()["total"] == 0
@@ -218,3 +218,15 @@ def test_duplicate_external_test_id_saves_with_warning(boards):
     assert second.status_code == 201
     assert second.json()["warnings"] == ["duplicate_external_test_id"]
     assert second.json()["week"]["completed_questions"] == 80
+
+
+def test_amboss_block_counts_toward_the_week_but_not_the_truelearn_share(boards):
+    _save(boards, attempted=40, correct=31)
+
+    body = _save(boards, provider="amboss", attempted=40, correct=30).json()
+
+    assert body["block"]["provider"] == "amboss"
+    assert body["week"]["completed_questions"] == 80
+    assert body["week"]["truelearn_share"] == 0.5
+    listed = boards.get("/api/boards/blocks", params={"provider": "amboss"}).json()
+    assert [item["provider"] for item in listed["items"]] == ["amboss"]

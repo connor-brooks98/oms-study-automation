@@ -5,7 +5,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from oms_hub.models import Base
 
-PROVIDERS = ("truelearn", "uworld")
+# Question banks a block can come from, with their display names. AnKing tags
+# question IDs only for TrueLearn/COMBANK and UWorld; its Step 1 AMBOSS tags are
+# article IDs, so AMBOSS QIDs are logged without AnKing matches.
+PROVIDER_NAMES = {"truelearn": "TrueLearn", "uworld": "UWorld", "amboss": "AMBOSS"}
+PROVIDERS = tuple(PROVIDER_NAMES)
 TIMING_MODES = ("timed", "untimed")
 SELECTION_MODES = ("targeted", "mixed")
 PASS_TYPES = ("first_pass", "repeat", "mixed")

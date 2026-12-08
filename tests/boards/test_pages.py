@@ -133,6 +133,25 @@ def test_log_page_filters_and_undone_note(boards):
     assert _page(boards, "/boards/log?block=missing").css_first("#l1-qid-form") is None
 
 
+def test_log_page_offers_amboss_and_says_it_cannot_match_anking(boards):
+    page = _page(boards, "/boards/log")
+    banks = [button.attributes["data-value"] for button in page.css("[data-seg='provider'] button")]
+    assert banks == ["truelearn", "uworld", "amboss"]
+    options = [
+        option.attributes.get("value") or ""
+        for option in page.css(".l1-filters [name='provider'] option")
+    ]
+    assert options == ["", "truelearn", "uworld", "amboss"]
+
+    block = boards.post(
+        "/api/boards/blocks", json=block_payload(provider="amboss", attempted=40, correct=30)
+    ).json()["block"]
+    selected = _page(boards, f"/boards/log?block={block['id']}")
+    assert "paste from AMBOSS" in selected.text()
+    assert "AnKing has no AMBOSS question tags" in selected.text()
+    assert "AMBOSS" in _page(boards, "/boards/log?provider=amboss").css_first(".l1-table").text()
+
+
 def test_queue_page_lists_unticked_cards_and_pause_banner(boards):
     _seed(boards)
     boards.patch("/api/boards/settings", json={"overdue_pause_threshold": 0})

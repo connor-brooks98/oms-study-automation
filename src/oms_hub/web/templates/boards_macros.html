@@ -15,4 +15,4 @@
 {{ pill(labels[week.status], tones[week.status]) }}
 {%- endmacro %}
 
-{% macro provider_name(value) %}{{ {"truelearn": "TrueLearn", "uworld": "UWorld"}.get(value, value) }}{% endmacro %}
+{% macro provider_name(value) %}{{ {"truelearn": "TrueLearn", "uworld": "UWorld", "amboss": "AMBOSS"}.get(value, value) }}{% endmacro %}

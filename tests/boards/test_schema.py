@@ -190,7 +190,7 @@ def test_block_defaults(hub_db):
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"provider": "amboss"},
+        {"provider": "kaplan"},
         {"correct": 41},
         {"attempted": 0, "correct": 0},
         {"timing_mode": "tutor"},
