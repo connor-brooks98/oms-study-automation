@@ -50,16 +50,17 @@ jobs:
         run: node --test "tests/js/*.test.js"
 
   macos-hub:
-    # The Hub runs on the Mac mini, so its full suite also runs on macOS.
-    name: macOS Python 3.12 (Hub target)
+    # The Hub runs on the Mac mini under Python 3.13 (docs/operations/
+    # mac-mini-hub-migration.md), so its full suite also runs there.
+    name: macOS Python 3.13 (Hub target)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Install dependencies
         env:
