@@ -691,6 +691,7 @@ class BoardsService:
         if any(value is None for value in changes.values()):
             raise BoardsInvalid("Settings cannot be empty.")
         with self._database.session() as session:
+            _check_exam_date(session, changes.get("target_exam_date"))
             stamp = self._stamp()
             for key, value in changes.items():
                 text_value = value.isoformat() if isinstance(value, date) else str(value)
@@ -917,11 +918,7 @@ class BoardsService:
     def update_pacing(self, patch: PacingPatch) -> DedicatedPlan:
         changes = patch.model_dump(exclude_none=True)
         with self._database.session() as session:
-            config = _config(session)
-            start = date.fromisoformat(config["dedicated_start_date"])
-            target = changes.get("target_exam_date")
-            if target is not None and target < start:
-                raise BoardsInvalid("The exam date cannot be before the dedicated start.")
+            _check_exam_date(session, changes.get("target_exam_date"))
             stamp = self._stamp()
             for key, value in changes.items():
                 text_value = value.isoformat() if isinstance(value, date) else str(value)
@@ -1087,6 +1084,15 @@ def _active_events(session: Session) -> Sequence[SchoolEventModel]:
         .where(*_ACTIVE)
         .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
     ).all()
+
+
+def _check_exam_date(session: Session, target: date | None) -> None:
+    """R5: a new target exam date may not fall before the dedicated start."""
+    if target is None:
+        return
+    start = date.fromisoformat(_config(session)["dedicated_start_date"])
+    if target < start:
+        raise BoardsInvalid("The exam date cannot be before the dedicated start.")
 
 
 def _check_plan_day(session: Session, day: date) -> None:

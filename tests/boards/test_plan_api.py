@@ -82,7 +82,6 @@ def test_plan_validation(boards):
     recalc = "/api/boards/plan/recalculate"
     assert boards.post(recalc, json={}).status_code == 422
     assert boards.post(recalc, json={"review_min_per_q": 0}).status_code == 422
-    assert boards.post(recalc, json={"target_exam_date": "2027-04-01"}).status_code == 422
     body = {"capacity_flag": "normal", "available_minutes": 120, "planned_questions": 10}
     assert boards.patch("/api/boards/plan/day/2027-04-12", json=body).status_code == 422
     assert boards.delete("/api/boards/plan/day/2027-05-04").status_code == 404
@@ -92,6 +91,28 @@ def test_plan_validation(boards):
         ).status_code
         == 403
     )
+
+
+EXAM_BEFORE_START = "The exam date cannot be before the dedicated start."
+
+
+def test_recalculate_rejects_exam_date_before_dedicated_start(boards):
+    # R5
+    response = boards.post("/api/boards/plan/recalculate", json={"target_exam_date": "2027-04-01"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == EXAM_BEFORE_START
+    assert boards.get("/api/boards/settings").json()["target_exam_date"] == "2027-06-05"
+
+
+def test_settings_rejects_exam_date_before_dedicated_start(boards):
+    # R5 applies to the settings route too, with the same message.
+    response = boards.patch("/api/boards/settings", json={"target_exam_date": "2027-04-01"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == EXAM_BEFORE_START
+    assert boards.get("/api/boards/settings").json()["target_exam_date"] == "2027-06-05"
+
+    ok = boards.patch("/api/boards/settings", json={"target_exam_date": "2027-04-13"})
+    assert ok.status_code == 200
 
 
 def _event(boards, external_id, day, flag, **columns):
