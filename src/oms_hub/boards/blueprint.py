@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache
 from importlib import resources
 from types import MappingProxyType
 
@@ -32,7 +32,7 @@ def _resource_name(version: str) -> str:
     return f"blueprint_{version.replace('-', '_')}.json"
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_blueprint(version: str = "2025-02") -> Blueprint:
     """Load a blueprint version packaged with oms_hub.boards."""
     resource = resources.files("oms_hub.boards").joinpath(_resource_name(version))
