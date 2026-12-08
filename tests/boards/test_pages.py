@@ -587,3 +587,120 @@ def test_queue_page_shows_related_cards_with_their_preview_and_a_marker(boards):
         (5151, True),
         (9001, False),
     ]
+
+
+# -- MVP 3: dedicated plan ------------------------------------------------------
+
+
+def test_plan_page_shows_dedicated_grid_and_form(boards):
+    response = boards.get("/boards/plan")
+    assert response.status_code == 200
+    page = HTMLParser(response.text)
+    section = page.css_first("#dedicated")
+
+    assert section.css_first("h2").text(strip=True) == "Dedicated plan"
+    form = section.css_first("#l1-pacing-form")
+    assert form.css_first('[name="target_exam_date"]').attributes["value"] == "2027-06-05"
+    assert form.css_first('[name="dedicated_q_target"]').attributes["value"] == "1600"
+    assert form.css_first('[name="review_min_per_q"]').attributes["value"] == "3.0"
+    assert form.css_first('button[type="submit"]').text(strip=True) == "Recalculate"
+    assert "Sitting depends on clearing Benchmark COMSAE #1." in section.text()
+    assert section.css_first(".l1-conflict") is None
+
+    first = section.css_first('details[data-day="2027-04-13"]')
+    exam = section.css_first('details[data-day="2027-06-05"]')
+    assert first is not None and exam is not None
+    assert exam.css_first(".l1-day-flag").text(strip=True) == "Exam"
+    assert exam.css_first("summary") is not None
+    day_form = first.css_first("form[data-l1-plan-day]")
+    assert day_form.attributes["data-l1-plan-day"] == "2027-04-13"
+    for name in ("capacity_flag", "available_minutes", "planned_questions", "is_stamina_day"):
+        assert day_form.css_first(f'[name="{name}"]') is not None, name
+
+    # Weeks run Monday to Sunday: Apr 13, 2027 is a Tuesday, so Monday is padding.
+    first_week = section.css_first(".l1-plan-week")
+    cells = list(first_week.iter())
+    assert len(cells) == 7
+    assert "l1-day-pad" in cells[0].attributes["class"]
+    assert cells[1].attributes["data-day"] == "2027-04-13"
+    assert len(section.css(".l1-plan-week")) == 8
+
+    plan = boards.get("/api/boards/plan").json()
+    day = plan["days"][0]
+    hours = (day["est_q_minutes"] + day["est_review_minutes"]) / 60
+    assert f"{day['planned_questions']} Qs" in first.css_first("summary").text()
+    assert f"{hours:.1f} h" in first.css_first("summary").text()
+    stamina = [item["plan_date"] for item in plan["days"] if item["is_stamina_day"]]
+    assert stamina
+    for iso in stamina:
+        cell = section.css_first(f'details[data-day="{iso}"]')
+        assert "Stamina" in cell.css_first("summary").text()
+    assert section.css_first(".l1-badge.manual") is None
+    assert "<script>" not in response.text
+    assert "style=" not in section.html
+
+
+def test_plan_page_shows_conflict_banner(boards):
+    url = "/api/boards/plan/day/2027-05-04"
+    assert (
+        boards.patch(
+            url, json={"capacity_flag": "normal", "available_minutes": 120, "planned_questions": 80}
+        ).status_code
+        == 200
+    )
+    message = boards.get("/api/boards/plan").json()["conflict"]["message"]
+
+    page = _page(boards, "/boards/plan")
+    section = page.css_first("#dedicated")
+
+    banner = section.css_first(".l1-conflict")
+    assert "Short by" in banner.text()
+    assert banner.text(strip=True) == message
+    cell = section.css_first('details[data-day="2027-05-04"]')
+    summary = cell.css_first("summary").text()
+    assert "Conflict" in summary
+    assert "Manual" in summary
+    assert cell.css_first('[name="available_minutes"]').attributes["value"] == "120"
+    assert cell.css_first("[data-l1-plan-reset]").attributes["data-l1-plan-reset"] == "2027-05-04"
+    assert section.css_first('details[data-day="2027-04-13"] [data-l1-plan-reset]') is None
+
+
+def test_today_switches_to_dedicated_card_on_apr13(boards, clock):
+    clock.set("2027-04-12T12:00:00-04:00")
+    before = _page(boards, "/boards")
+    assert "DOSYS 790 · Week 15" in before.text()
+    assert before.css_first(".l1-dedicated-today") is None
+
+    clock.set("2027-04-13T12:00:00-04:00")
+    day = boards.get("/api/boards/plan").json()["days"][0]
+    assert day["plan_date"] == "2027-04-13"
+    response = boards.get("/boards")
+    page = HTMLParser(response.text)
+    card = page.css_first(".l1-dedicated-today")
+
+    assert card.css_first("h2").text(strip=True) == "Dedicated · today"
+    assert f"{day['planned_questions']} Qs" in card.text()
+    assert f"{day['est_q_minutes'] / 60:.1f} h" in card.text()
+    assert f"{day['est_review_minutes'] / 60:.1f} h" in card.text()
+    assert "DOSYS 790 · Week" not in page.text()
+    assert "<script>" not in response.text
+    assert "style=" not in card.html
+
+
+def test_today_dedicated_card_shows_stamina_and_conflict(boards, clock):
+    clock.set("2027-04-13T12:00:00-04:00")
+    boards.patch(
+        "/api/boards/plan/day/2027-04-13",
+        json={
+            "capacity_flag": "normal",
+            "available_minutes": 60,
+            "planned_questions": 80,
+            "is_stamina_day": True,
+        },
+    )
+
+    card = _page(boards, "/boards").css_first(".l1-dedicated-today")
+
+    assert "80 Qs" in card.text()
+    assert "Stamina" in card.text()
+    assert "Short by" in card.css_first(".l1-note").text()

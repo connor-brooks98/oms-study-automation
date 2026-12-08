@@ -9,7 +9,21 @@
 {% set week = today.current_week %}
 {% set queue = today.queue_summary %}
 <div class="hub l1-page">
-  {% if week %}
+  {% if dedicated_day %}
+  {% set day = dedicated_day %}
+  <section class="card-white l1-dedicated-today" aria-labelledby="l1-dedicated-title">
+    <div class="l1-heading">
+      <div><h2 id="l1-dedicated-title">Dedicated · today</h2><p class="l1-hint">{{ day.capacity_flag | capitalize }} day · {{ "%.1f" | format(day.available_minutes / 60) }} h available</p></div>
+      <span class="l1-actions">{% if day.is_stamina_day %}{{ l1.pill("Stamina", "purple") }}{% endif %}{% if day.has_conflict %}{{ l1.pill("Conflict", "red") }}{% endif %}<a class="text-link" href="/boards/plan#dedicated">Open plan →</a></span>
+    </div>
+    <div class="l1-dedicated-stats">
+      <div><span class="l1-label">Planned questions</span><strong>{{ day.planned_questions }} Qs</strong></div>
+      <div><span class="l1-label">Test time</span><strong>{{ "%.1f" | format(day.est_q_minutes / 60) }} h</strong></div>
+      <div><span class="l1-label">Review time</span><strong>{{ "%.1f" | format(day.est_review_minutes / 60) }} h</strong></div>
+    </div>
+    {% if dedicated_conflict %}<p class="l1-note l1-after">{{ dedicated_conflict.message }}</p>{% endif %}
+  </section>
+  {% elif week %}
   <section class="card-white l1-overview-strip" aria-label="DOSYS 790 this week">
     <div>
       <h2>DOSYS 790 · Week {{ week.week_number }}{% if week.rule_status == "provisional" %}<span class="l1-pill amber l1-provisional" title="Placeholder rules until the syllabus is published">Provisional rules</span>{% endif %}</h2>

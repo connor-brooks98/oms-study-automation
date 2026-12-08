@@ -446,6 +446,15 @@ class ClearanceBanner(BaseModel):
 PlanFlag = Literal[PLAN_FLAGS]  # type: ignore[valid-type]
 
 
+class PacingSettings(BaseModel):
+    """The stored pacing values, for prefilling the plan form."""
+
+    dedicated_start_date: date
+    target_exam_date: date
+    dedicated_q_target: int
+    review_min_per_q: float
+
+
 class PacingPatch(_Strict):
     target_exam_date: date | None = None
     dedicated_q_target: int | None = Field(default=None, ge=0, le=10000)

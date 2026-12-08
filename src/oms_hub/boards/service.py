@@ -56,6 +56,7 @@ from oms_hub.boards.schemas import (
     MissedPatch,
     NextBlockHint,
     PacingPatch,
+    PacingSettings,
     QueueCard,
     QueueDecision,
     QueueGroup,
@@ -782,6 +783,16 @@ class BoardsService:
                     overrides=overrides,
                 )
             )
+
+    def pacing_settings(self) -> PacingSettings:
+        with self._database.session() as session:
+            config = _config(session)
+        return PacingSettings(
+            dedicated_start_date=date.fromisoformat(config["dedicated_start_date"]),
+            target_exam_date=date.fromisoformat(config["target_exam_date"]),
+            dedicated_q_target=int(config["dedicated_q_target"]),
+            review_min_per_q=float(config["review_min_per_q"]),
+        )
 
     def update_pacing(self, patch: PacingPatch) -> DedicatedPlan:
         changes = patch.model_dump(exclude_none=True)

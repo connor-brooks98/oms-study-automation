@@ -179,3 +179,32 @@ test("unitForType picks the score unit for an assessment type", () => {
   assert.equal(boards.unitForType("other"), null);
   assert.equal(boards.unitForType(""), null);
 });
+
+test("pacingPayload leaves out empty fields and sends numbers", () => {
+  const form = fakeAssessmentForm({
+    target_exam_date: { value: "" },
+    dedicated_q_target: { value: "1600" },
+    review_min_per_q: { value: "2.5" },
+  });
+  assert.deepEqual(boards.pacingPayload(form), { dedicated_q_target: 1600, review_min_per_q: 2.5 });
+
+  const dated = fakeAssessmentForm({
+    target_exam_date: { value: "2027-06-18" },
+    dedicated_q_target: { value: " " },
+    review_min_per_q: { value: "" },
+  });
+  assert.deepEqual(boards.pacingPayload(dated), { target_exam_date: "2027-06-18" });
+});
+
+test("overridePayload sends the four typed fields", () => {
+  const form = (checked) => fakeAssessmentForm({
+    capacity_flag: { value: "light" },
+    available_minutes: { value: "240" },
+    planned_questions: { value: "80" },
+    is_stamina_day: { checked },
+  });
+  assert.deepEqual(boards.overridePayload(form(true)), {
+    capacity_flag: "light", available_minutes: 240, planned_questions: 80, is_stamina_day: true,
+  });
+  assert.equal(boards.overridePayload(form(false)).is_stamina_day, false);
+});

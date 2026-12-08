@@ -7,6 +7,48 @@
 {% block topbar_actions %}<a class="btn-outline" href="/api/boards/export?format=csv" download>Export CSV</a><a class="btn-outline" href="/api/boards/export?format=json" download>Export JSON</a>{% endblock %}
 {% block content %}
 <div class="hub l1-page">
+  <section class="card-white" id="dedicated" aria-label="Dedicated plan">
+    {{ l1.heading("Dedicated plan", plan.days | length ~ " days · " ~ plan.planned_total ~ " of " ~ plan.q_target_remaining ~ " remaining questions planned. Open a day to set it by hand.") }}
+    <form id="l1-pacing-form" class="l1-form">
+      <label class="l1-field">Target exam date<input name="target_exam_date" type="date" min="{{ pacing.dedicated_start_date.isoformat() }}" value="{{ pacing.target_exam_date.isoformat() }}"></label>
+      <label class="l1-field">Dedicated question target<input name="dedicated_q_target" type="number" min="0" max="10000" step="1" value="{{ pacing.dedicated_q_target }}"></label>
+      <label class="l1-field">Review minutes per question<input name="review_min_per_q" type="number" min="0.5" max="10" step="any" value="{{ pacing.review_min_per_q }}"></label>
+      <div class="l1-actions"><button type="submit" class="btn-primary">Recalculate</button><span class="l1-status" role="status" aria-live="polite"></span></div>
+    </form>
+    <p class="l1-hint l1-after">Sitting depends on clearing Benchmark COMSAE #1.</p>
+    {% if plan.conflict %}<p class="l1-note l1-conflict l1-after" role="alert">{{ plan.conflict.message }}</p>{% endif %}
+    {% for monday, cells in plan_weeks %}
+    <div class="l1-plan-week-wrap" role="group" aria-label="Week of {{ monday.strftime('%A, %B %-d') }}">
+      <p class="l1-label">Week of {{ monday.strftime("%b %-d") }}</p>
+      <div class="l1-plan-week">
+        {% for day in cells %}
+        {% if day is none %}<div class="l1-day-pad" aria-hidden="true"></div>{% else %}
+        {% set iso = day.plan_date.isoformat() %}
+        <details class="l1-day l1-day--{{ day.capacity_flag }}{{ ' l1-day--conflict' if day.has_conflict }}{{ ' l1-day--manual' if day.manual_override }}" data-day="{{ iso }}" id="day-{{ iso }}">
+          <summary>
+            <time datetime="{{ iso }}">{{ day.plan_date.strftime("%a, %b %-d") }}</time>
+            <span class="l1-day-flag">{{ day.capacity_flag | capitalize }}</span>
+            <span class="l1-day-load">{{ day.planned_questions }} Qs · {{ "%.1f" | format((day.est_q_minutes + day.est_review_minutes) / 60) }} h</span>
+            {% if day.is_stamina_day or day.has_conflict or day.manual_override %}<span class="l1-day-badges">{% if day.is_stamina_day %}<span class="l1-badge stamina">Stamina</span>{% endif %}{% if day.has_conflict %}<span class="l1-badge conflict">Conflict</span>{% endif %}{% if day.manual_override %}<span class="l1-badge manual">Manual</span>{% endif %}</span>{% endif %}
+          </summary>
+          <form class="l1-day-form" data-l1-plan-day="{{ iso }}">
+            <label class="l1-field">Load<select name="capacity_flag">{% for flag in plan_flags %}<option value="{{ flag }}" {{ "selected" if day.capacity_flag == flag }}>{{ flag | capitalize }}</option>{% endfor %}</select></label>
+            <label class="l1-field">Available minutes<input name="available_minutes" type="number" min="0" max="1440" step="1" required value="{{ day.available_minutes }}"></label>
+            <label class="l1-field">Questions<input name="planned_questions" type="number" min="0" max="400" step="1" required value="{{ day.planned_questions }}"></label>
+            <label class="l1-check"><input type="checkbox" name="is_stamina_day" {{ "checked" if day.is_stamina_day }}>Stamina day</label>
+            <div class="l1-actions"><button type="submit" class="btn-outline">Save</button>{% if day.manual_override %}<button type="button" class="text-link" data-l1-plan-reset="{{ iso }}">Reset</button>{% endif %}</div>
+            <span class="l1-status" role="status" aria-live="polite"></span>
+          </form>
+        </details>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <p class="l1-hint l1-after">No dedicated days are left before the exam date.</p>
+    {% endfor %}
+  </section>
+
   <section class="card-white" aria-labelledby="l1-weeks-title">
     {% set provisional = weeks | selectattr("rule_status", "equalto", "provisional") | list | length %}
     {{ l1.heading("DOSYS 790 weeks", "Edit a row when the syllabus is published, then mark it Verified. Deadlines are the last day at 11:59 pm ET.", l1.pill(provisional ~ " provisional", "amber") if provisional else l1.pill("All verified", "green")) }}

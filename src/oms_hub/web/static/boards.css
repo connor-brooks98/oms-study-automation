@@ -238,3 +238,40 @@ details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;wi
 .l1-assessment>summary,.l1-assessment-add>summary{flex-wrap:wrap}
 .l1-assessment-name{flex-basis:calc(100% - 24px)}
 }
+/* ---- MVP 3: dedicated plan grid and Today card ----------------------------- */
+.l1-conflict{border-color:#f0c9c7;background:#ffebea;color:#a93431;font-weight:600}
+.l1-plan-week-wrap{margin-top:14px}
+.l1-plan-week-wrap .l1-label{margin-bottom:6px}
+.l1-plan-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:start}
+.l1-day{border:1px solid var(--line);border-radius:10px;background:#f8f9fb;min-width:0;font-size:11px}
+.l1-day>summary{display:flex;flex-direction:column;gap:3px;padding:8px;cursor:pointer;list-style:none;min-width:0}
+.l1-day>summary::-webkit-details-marker{display:none}
+.l1-day>summary time{font-weight:700;font-size:12px;color:var(--ink-strong)}
+.l1-day-flag{color:var(--ink-muted);font-weight:600}
+.l1-day-load{white-space:nowrap}
+.l1-day-badges{display:flex;flex-wrap:wrap;gap:3px}
+.l1-day--exam{background:#fff6f5}
+.l1-day--rest{background:#f1f2f4}
+.l1-day--light,.l1-day--heavy{background:#fffaf0}
+.l1-day--conflict{border-color:#e9a8a5}
+.l1-day[open]{background:#fff;border-color:#99b5fb}
+.l1-badge.stamina{background:#eee9ff;color:#6944ab}
+.l1-badge.conflict{background:#ffebea;color:#a93431}
+.l1-badge.manual{background:#e8efff;color:#1550d3}
+.l1-day-form{display:flex;flex-direction:column;gap:8px;padding:8px;border-top:1px solid var(--line)}
+.l1-day-form .l1-field input,.l1-day-form .l1-field select{padding:6px;font-size:11px}
+.l1-day-form .l1-check{font-size:11px}
+.l1-day-form .l1-status{margin-top:0;font-size:11px}
+.l1-dedicated-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.l1-dedicated-stats strong{font-size:23px;letter-spacing:-.5px}
+/* Narrow screens: the week wraps into fewer columns and an open day takes the whole row. */
+@media(max-width:1000px){
+.l1-plan-week{grid-template-columns:repeat(4,minmax(0,1fr))}
+.l1-day-pad{display:none}
+.l1-day[open]{grid-column:1/-1}
+}
+@media(max-width:760px){
+.l1-plan-week{grid-template-columns:repeat(2,minmax(0,1fr))}
+.l1-dedicated-stats{gap:8px}
+.l1-dedicated-stats strong{font-size:19px}
+}

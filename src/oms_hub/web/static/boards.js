@@ -184,6 +184,27 @@
     return body;
   };
 
+  // The pacing form as a JSON body: an empty field is left out (the server
+  // keeps its stored value), and the two numbers are sent as numbers.
+  const pacingPayload = (form) => {
+    const body = {};
+    const target = textOf(form, "target_exam_date");
+    if (target) body.target_exam_date = target;
+    for (const name of ["dedicated_q_target", "review_min_per_q"]) {
+      const value = textOf(form, name);
+      if (value !== "") body[name] = Number(value);
+    }
+    return body;
+  };
+
+  // One plan day's override form: the day is used exactly as entered.
+  const overridePayload = (form) => ({
+    capacity_flag: textOf(form, "capacity_flag"),
+    available_minutes: Number(textOf(form, "available_minutes")),
+    planned_questions: Number(textOf(form, "planned_questions")),
+    is_stamina_day: Boolean(fieldOf(form, "is_stamina_day")?.checked),
+  });
+
   const initialize = (documentRef, { fetchImpl = root.fetch?.bind(root), storage = root.localStorage, location = root.location } = {}) => {
     const reload = (url) => navigate(location, url);
 
@@ -541,6 +562,47 @@
       }
     });
 
+    // ---- Dedicated plan (Plan page) -----------------------------------------
+    const pacingForm = documentRef.querySelector("#l1-pacing-form");
+    pacingForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = pacingForm.querySelector(".l1-status");
+      const body = pacingPayload(pacingForm);
+      if (!Object.keys(body).length) { showStatus(status, "Fill in at least one value.", "error"); return; }
+      const button = pacingForm.querySelector("button[type='submit']");
+      if (button) button.disabled = true;
+      showStatus(status, "Recalculating…");
+      try {
+        await send(documentRef, fetchImpl, "POST", "/api/boards/plan/recalculate", body);
+        reload("/boards/plan#dedicated");
+      } catch (error) {
+        if (button) button.disabled = false;
+        showStatus(status, error.message, "error");
+      }
+    });
+
+    for (const dayForm of documentRef.querySelectorAll("form[data-l1-plan-day]")) {
+      const status = dayForm.querySelector(".l1-status");
+      const url = `/api/boards/plan/day/${encodeURIComponent(dayForm.dataset.l1PlanDay)}`;
+      const buttons = () => dayForm.querySelectorAll("button");
+      const run = async (method, body, label) => {
+        for (const button of buttons()) button.disabled = true;
+        showStatus(status, label);
+        try {
+          await send(documentRef, fetchImpl, method, url, body);
+          reload(`/boards/plan#day-${dayForm.dataset.l1PlanDay}`);
+        } catch (error) {
+          for (const button of buttons()) button.disabled = false;
+          showStatus(status, error.message, "error");
+        }
+      };
+      dayForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        run("PATCH", overridePayload(dayForm), "Saving…");
+      });
+      dayForm.querySelector("[data-l1-plan-reset]")?.addEventListener("click", () => run("DELETE", undefined, "Resetting…"));
+    }
+
     // ---- Today's checklist (this browser only; never counts toward DOSYS) ---
     const checklist = documentRef.querySelector("[data-l1-checklist]");
     if (checklist) {
@@ -566,7 +628,7 @@
   };
 
   const api = {
-    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, missedBlueprint, newBlockId, parseQids, unitForType,
+    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, unitForType,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

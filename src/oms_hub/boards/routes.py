@@ -7,7 +7,7 @@ import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 from urllib.parse import urlencode
@@ -30,7 +30,8 @@ from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.blueprint import load_blueprint
 from oms_hub.boards.charts import score_line, stacked_bars
 from oms_hub.boards.clock import EASTERN, parse_utc_iso
-from oms_hub.boards.models import PROVIDER_NAMES, PROVIDERS
+from oms_hub.boards.models import PLAN_FLAGS, PROVIDER_NAMES, PROVIDERS
+from oms_hub.boards.pacing import PlanDay
 from oms_hub.boards.qids import InvalidQid, parse_qids
 from oms_hub.boards.related import dismiss_suggestion, queue_suggestion, suggestions_for_block
 from oms_hub.boards.schemas import (
@@ -466,11 +467,30 @@ def _page(request: Request, name: str, context: dict[str, object]) -> HTMLRespon
     )
 
 
+def _plan_weeks(days: list[PlanDay]) -> list[tuple[date, list[PlanDay | None]]]:
+    """Monday-to-Sunday rows of consecutive plan days; ``None`` pads the first and last week."""
+    weeks: list[tuple[date, list[PlanDay | None]]] = []
+    for day in days:
+        weekday = day.plan_date.weekday()
+        if not weeks or weekday == 0:
+            weeks.append((day.plan_date - timedelta(days=weekday), [None] * weekday))
+        weeks[-1][1].append(day)
+    if weeks:
+        weeks[-1][1].extend([None] * (7 - len(weeks[-1][1])))
+    return weeks
+
+
 @router.get("/boards", response_class=HTMLResponse)
 def today_page(request: Request) -> HTMLResponse:
     service = _service(request)
     today = service.today()
     weeks = service.list_weeks()
+    pacing = service.pacing_settings()
+    dedicated_day = dedicated_conflict = None
+    if pacing.dedicated_start_date <= today.today <= pacing.target_exam_date:
+        plan = service.dedicated_plan()
+        dedicated_day = next((day for day in plan.days if day.plan_date == today.today), None)
+        dedicated_conflict = plan.conflict
     return _page(
         request,
         "boards_today.html",
@@ -478,6 +498,8 @@ def today_page(request: Request) -> HTMLResponse:
             "today": today,
             "first_week": weeks[0] if weeks else None,
             "last_sync": _last_sync(today.queue_summary.last_mac_pull_at),
+            "dedicated_day": dedicated_day,
+            "dedicated_conflict": dedicated_conflict,
         },
     )
 
@@ -559,10 +581,19 @@ def queue_page(request: Request) -> HTMLResponse:
 @router.get("/boards/plan", response_class=HTMLResponse)
 def plan_page(request: Request) -> HTMLResponse:
     service = _service(request)
+    plan = service.dedicated_plan()
     return _page(
         request,
         "boards_plan.html",
-        {"weeks": service.list_weeks(), "events": service.events(), "settings": service.settings()},
+        {
+            "weeks": service.list_weeks(),
+            "events": service.events(),
+            "settings": service.settings(),
+            "pacing": service.pacing_settings(),
+            "plan": plan,
+            "plan_weeks": _plan_weeks(plan.days),
+            "plan_flags": PLAN_FLAGS,
+        },
     )
 
 
