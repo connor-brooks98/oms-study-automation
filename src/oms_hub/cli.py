@@ -4,6 +4,7 @@ import logging
 import sys
 from pathlib import Path
 
+import httpx
 import uvicorn
 
 from oms_hub.app import create_app
@@ -14,13 +15,14 @@ from oms_hub.boards.anki_sync import (
     pull_approved_queue,
 )
 from oms_hub.boards.clock import EASTERN, utc_now
+from oms_hub.boards.ics import MAX_FEED_BYTES, parse_feed
 from oms_hub.boards.related import suggest_related
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.repositories import CatalogRepository
 from oms_hub.routing import expanded_path
-from oms_hub.security.secret_store import KeyringSecretStore
+from oms_hub.security.secret_store import KeyringSecretStore, SecretStore
 from oms_hub.tracker_import import TrackerImporter
 from oms_hub.transcripts.prompt import MAX_PROMPT_BYTES, PromptInvalid, TranscriptPromptStore
 
@@ -77,6 +79,90 @@ def boards_anki_pull(args: argparse.Namespace) -> int:
         summary += f" suggested={suggested}"
     print(summary)
     return result.exit_code
+
+
+CALENDAR_SECRET_KEY = "oms2-calendar-ics-url"
+CALENDAR_TIMEOUT_SECONDS = 20.0
+
+
+class _FeedTooLarge(Exception):
+    pass
+
+
+def _calendar_secrets() -> SecretStore:
+    return KeyringSecretStore()
+
+
+def _calendar_http_client() -> httpx.Client:
+    return httpx.Client(timeout=CALENDAR_TIMEOUT_SECONDS, follow_redirects=True)
+
+
+def boards_calendar_url(args: argparse.Namespace) -> int:
+    """Store (or clear) the secret OMS-2 calendar feed URL in the keychain."""
+    store = _calendar_secrets()
+    if args.clear:
+        store.delete(CALENDAR_SECRET_KEY)
+        print("Calendar feed URL removed from the system keychain")
+        return 0
+    value = getpass.getpass("OMS-2 calendar feed URL: ").strip()
+    if value.lower().startswith("webcal://"):
+        value = "https://" + value[len("webcal://") :]
+    if not value.lower().startswith("https://") or len(value) <= len("https://"):
+        raise SystemExit("The calendar feed URL must start with https:// or webcal://")
+    store.set(CALENDAR_SECRET_KEY, value)
+    print("Calendar feed URL stored in the system keychain")
+    return 0
+
+
+def _fetch_calendar(client: httpx.Client, url: str) -> bytes:
+    """Stream the feed, refusing anything over MAX_FEED_BYTES."""
+    with client.stream("GET", url) as response:
+        response.raise_for_status()
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_FEED_BYTES:
+            raise _FeedTooLarge
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            body.extend(chunk)
+            if len(body) > MAX_FEED_BYTES:
+                raise _FeedTooLarge
+    return bytes(body)
+
+
+def boards_calendar_sync(args: argparse.Namespace) -> int:
+    """Every 6 hours: read the school calendar feed into the Hub (read-only feed)."""
+    del args
+    url = _calendar_secrets().get(CALENDAR_SECRET_KEY)
+    if not url:
+        print("calendar=not-configured")
+        return 0
+    # Every failure maps to a fixed reason code: exception text and tracebacks can
+    # contain the secret feed URL, so none of it is printed or logged.
+    reason = ""
+    data = b""
+    try:
+        with _calendar_http_client() as client:
+            data = _fetch_calendar(client, url)
+    except _FeedTooLarge:
+        reason = "too-large"
+    except Exception:
+        reason = "fetch"
+    start = utc_now().astimezone(EASTERN).date()
+    events = []
+    if not reason:
+        try:
+            events = parse_feed(data, start)
+        except Exception:
+            reason = "invalid"
+    if reason:
+        print(f"calendar=error reason={reason}")
+        return 0
+    result = _boards_service(Settings()).sync_calendar(events, start)
+    print(
+        f"calendar=ok events={len(events)} added={result.added} "
+        f"updated={result.updated} removed={result.removed} kept={result.kept}"
+    )
+    return 0
 
 
 def serve(args: argparse.Namespace) -> int:
@@ -202,6 +288,11 @@ def build_parser() -> argparse.ArgumentParser:
     anki_export.set_defaults(handler=boards_anki_export)
     anki_pull = boards_commands.add_parser("anki-pull")
     anki_pull.set_defaults(handler=boards_anki_pull)
+    calendar_url = boards_commands.add_parser("calendar-url")
+    calendar_url.add_argument("--clear", action="store_true")
+    calendar_url.set_defaults(handler=boards_calendar_url)
+    calendar_sync = boards_commands.add_parser("calendar-sync")
+    calendar_sync.set_defaults(handler=boards_calendar_sync)
     return parser
 
 
