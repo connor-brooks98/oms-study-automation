@@ -7,6 +7,8 @@ status: planned
 
 # MVP 2 Technical Spec: Analytics, Feb 2025 Blueprint & Assessment Log
 
+> Implementation plan: `docs/superpowers/plans/2026-12-08-level1-mvp2-analytics-assessments.md`.
+
 ## 1. Objective & Scope
 Turn the blocks and missed QIDs logged in MVP 1 into **honest, actionable study decisions** before the **February 26 TrueLearn Midterm**. MVP 2 adds two pages (`/boards/analytics` and `/boards/assessments`) while enforcing strict statistical honesty (no blind pooling, no fake pass probabilities, and explicit low-sample warnings).
 
