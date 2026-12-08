@@ -665,7 +665,7 @@ def test_plan_page_shows_conflict_banner(boards):
     assert section.css_first('details[data-day="2027-04-13"] [data-l1-plan-reset]') is None
 
 
-def test_today_switches_to_dedicated_card_on_apr13(boards, clock):
+def test_today_shows_dedicated_card_and_dosys_week_on_apr13(boards, clock):
     clock.set("2027-04-12T12:00:00-04:00")
     before = _page(boards, "/boards")
     assert "DOSYS 790 · Week 15" in before.text()
@@ -682,9 +682,21 @@ def test_today_switches_to_dedicated_card_on_apr13(boards, clock):
     assert f"{day['planned_questions']} Qs" in card.text()
     assert f"{day['est_q_minutes'] / 60:.1f} h" in card.text()
     assert f"{day['est_review_minutes'] / 60:.1f} h" in card.text()
-    assert "DOSYS 790 · Week" not in page.text()
+    # R11: DOSYS week 15 (Apr 12-18) still covers today, so its strip and the
+    # weekly video toggle stay alongside the dedicated card.
+    strip = page.css_first(".l1-overview-strip")
+    assert strip is not None
+    assert "DOSYS 790 · Week 15" in strip.text()
+    assert strip.css_first("[data-l1-video]") is not None
     assert "<script>" not in response.text
     assert "style=" not in card.html
+
+    clock.set("2027-04-19T12:00:00-04:00")
+    later = _page(boards, "/boards")
+    assert later.css_first(".l1-dedicated-today") is not None
+    assert "DOSYS 790 · Week" not in later.text()
+    assert "No DOSYS week covers today." not in later.text()
+    assert later.css_first("[data-l1-video]") is None
 
 
 def test_today_dedicated_card_shows_stamina_and_conflict(boards, clock):

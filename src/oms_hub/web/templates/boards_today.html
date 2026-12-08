@@ -23,7 +23,8 @@
     </div>
     {% if dedicated_conflict %}<p class="l1-note l1-after">{{ dedicated_conflict.message }}</p>{% endif %}
   </section>
-  {% elif week %}
+  {% endif %}
+  {% if week %}
   <section class="card-white l1-overview-strip" aria-label="DOSYS 790 this week">
     <div>
       <h2>DOSYS 790 · Week {{ week.week_number }}{% if week.rule_status == "provisional" %}<span class="l1-pill amber l1-provisional" title="Placeholder rules until the syllabus is published">Provisional rules</span>{% endif %}</h2>
@@ -34,7 +35,7 @@
     <div><span class="l1-label">Mode this week</span>{{ l1.pill(week.required_mode | capitalize, "amber" if week.timing_warning else "blue") }}{% if week.timing_warning %}<p class="l1-hint">{{ week.untimed_questions }} untimed Qs logged in a timed week</p>{% endif %}</div>
     <div><span class="l1-label">Weekly video</span><label class="l1-check"><input type="checkbox" class="l1-switch" data-l1-video="{{ week.week_id }}" {{ "checked" if week.video_completed }}>{{ "Complete" if week.video_completed else "Not complete" }}</label></div>
   </section>
-  {% else %}
+  {% elif not dedicated_day %}
   <section class="card-white" aria-label="DOSYS 790">
     {{ l1.heading("DOSYS 790", "No DOSYS week covers today.") }}
     {% if first_week and today.today < first_week.start_date %}
