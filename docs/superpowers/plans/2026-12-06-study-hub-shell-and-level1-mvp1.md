@@ -367,9 +367,42 @@ Guide contents: back up the mini's SQLite DB; deploy the branch; first start run
 
 ---
 
+## Part C — Page restyle (started Dec 7)
+
+Owner (Dec 7): "continue with implementation" after Part B. Goal: every remaining page uses the redesign (`docs/design/study-hub-redesign-preview.html`): the topbar carries the page title, content sits in `.hub` cards, and Unmatched uploads, Processes and Review become one page.
+
+**Rules for every task**
+- Keep every `data-*` hook and every class a script or test reads (`dashboard.js`, `lecture.js`, `lecture_materials.js`, `processes.js`, `quarantine.js`, `settings.js`, `uploads.js`, `lecture_picker.js`). Grep the page's scripts and `tests/` before removing a class.
+- Page titles move into `{% block page_title %}` / `{% block page_subtitle %}`; the in-page `sh-header` block goes.
+- No behaviour changes except the page merge in C4. Nothing for the dropped features (quizzes, Clinical Notebook delivery, practice questions) comes back from the preview.
+- Each task: affected `tests/v2` and `tests/js` green, then a browser look at 375 px and 1280 px on a throwaway server, then commit. Bump `shell_asset_version` when CSS changes.
+
+### Task C1: Old components take the new look
+
+The pages still use `sh-btn`, `sh-card`, `sh-input`, `sh-select`, `sh-pill` and `sh-dot` from `study-hub.css`. Add a bridge in `shell.css` (scoped to `.main`) so they render like the preview: `sh-btn--primary` = `btn-primary`, `sh-btn--secondary` = `btn-outline`, `sh-card` = `card-white` (24 px radius, `--line` border), inputs and selects as the preview's `.field` controls, `sh-pill--ok/info/warn/err` as `status-tag` tones. Add the preview's page components to `.hub`: `page-intro`, `section-label`, `mini-stats`/`metric`, `course-panel`, `exam-heading`, `artifact-flags`, `lecture-breadcrumb`, `setting-line`, `field`, `form-grid`, `action-row`, `filters`/`filter-pill`, `pass-summary`/`pass-count`/`progress-bar`. Test: `test_shell_css_bridges_old_components` (the bridge selectors exist in `shell.css`).
+
+### Task C2: Lecture library (`/lectures`, `dashboard.html`)
+
+`.hub`; `mini-stats` (lectures, materials ready, needing attention); one `card-white` "Courses" with the search field in its header; each course a disclosure panel styled as `course-panel`, exams as `exam-heading` rows (link to the exam overview), lectures as `file-row`s with `artifact-flags` (Slides / Transcript) and a `status-tag`. Keep `course-group`, `course-toggle`, `exam-group`, `exam-toggle`, `data-disclosure`, `data-lecture-row`, `data-search-text`, `data-lecture-search`. The topbar button becomes "Uploads & processing" with a count of items needing a decision. Tests: existing library tests plus `test_library_shows_material_counts`.
+
+### Task C3: Lecture page (`/lectures/{id}`)
+
+`.hub` with `lecture-breadcrumb` (Lectures / course / Exam N, previous / next lecture); `workspace-grid`: left stack = the material panels, replacement notices and the multi-hour card; right stack = pass tracker card (`pass-summary` count, `progress-bar`, the existing ledger rows), processing checklist, "Edit lecture details" (`form-grid`). Material panels keep their markup and hooks; only their container and look change.
+
+### Task C4: One "Uploads & processing" page (`/processes`)
+
+`/processes` renders, in order: **Needs a decision** (replacements to approve, unmatched uploads with the lecture picker and Delete, tracker import issues, lecture steps that failed or need review) and **Processes** (the current live list, filters and controls). Each section has an id (`#replacements`, `#unmatched`, `#import-issues`, `#lecture-steps`, `#processes`). `GET /quarantine` and `GET /review` redirect 303 to `/processes#unmatched` and `/processes#replacements` (query strings kept); the POST routes stay where they are and redirect back to the matching anchor. Links to `/review` and `/quarantine` in templates (dashboard notice, lecture page replacement notice, command palette) point at the new anchors. Tests: `test_quarantine_and_review_redirect_to_processes`, `test_processes_page_lists_decisions_before_processes`, existing quarantine, review and process tests updated to the new URL.
+
+### Task C5: Settings, uploads, exam overview, tracker preview, transcript view
+
+Topbar titles; `.hub` cards. Settings: three `card-white` sections (OpenAI, Transcript cleaning prompt, Lecture exam tracker) with `setting-line` rows; the existing controls and `settings.js` hooks stay. Uploads, exam overview (`exam_passes.html`), tracker preview and `artifact_text.html`: same treatment, no behaviour change.
+
+### Task C6: Remove what the restyle leaves unused
+
+Delete `study-hub.css` and `app.css` rules no template or script uses any more (grep each selector across `templates/`, `static/*.js` and `tests/`), and the in-page header styles. Record the remaining code for dropped features (kept tables and modules from P2) as an owner question rather than deleting it.
+
 ## Later plans (not in this document)
 
-- **Part C — page restyle:** remaining pages into the new design; merge Unmatched uploads + Processes (+ Review) into one page linked from Lectures; decide whether to delete code for dropped features.
 - **MVP 2** (`docs/specs/level1/mvp_2_…`, due Feb 25, 2027) and **MVP 3** (`docs/specs/level1/mvp_3_…`, due Apr 5, 2027) get their own plans after MVP 1 ships.
 
 ## Open questions for the owner (defaults in use until answered)
