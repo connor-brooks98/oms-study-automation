@@ -458,6 +458,16 @@ def export(request: Request, format: Literal["json", "csv"] = "json") -> Respons
     )
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def _csv_cell(value: object) -> object:
+    """Keep a spreadsheet from running a text cell as a formula."""
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
 def _csv_zip(tables: dict[str, list[dict[str, object]]]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -466,7 +476,7 @@ def _csv_zip(tables: dict[str, list[dict[str, object]]]) -> bytes:
             columns = [column.name for column in Base.metadata.tables[name].columns]
             writer = csv.DictWriter(text, fieldnames=columns)
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows({key: _csv_cell(value) for key, value in row.items()} for row in rows)
             archive.writestr(f"{name}.csv", text.getvalue())
     return buffer.getvalue()
 

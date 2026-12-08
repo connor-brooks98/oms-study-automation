@@ -1,5 +1,6 @@
 """Capped queue approval, Today summary, settings, events and export (spec §5, Review Focus 1)."""
 
+import csv
 import io
 import json
 import zipfile
@@ -311,3 +312,35 @@ def test_export_csv_zip_has_one_file_per_table(boards):
     assert events.startswith("external_id,source,title")
     assert len(weeks) == 16
     assert boards.get("/api/boards/export", params={"format": "xml"}).status_code == 422
+
+
+def test_export_csv_neutralizes_formula_cells(boards):
+    titles = [
+        '=HYPERLINK("https://evil.example/x","click")',
+        "+1+1",
+        "-2",
+        "@SUM(A1)",
+        "Renal exam",
+    ]
+    for title in titles:
+        boards.post(
+            "/api/boards/events",
+            json={"title": title, "event_date": "2027-01-12", "capacity_flag": "exam"},
+        )
+
+    response = boards.get("/api/boards/export", params={"format": "csv"})
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        text = archive.read("boards_school_event_snapshot.csv").decode()
+    exported = sorted(row["title"] for row in csv.DictReader(io.StringIO(text)))
+    assert exported == sorted(
+        [
+            "'=HYPERLINK(\"https://evil.example/x\",\"click\")",
+            "'+1+1",
+            "'-2",
+            "'@SUM(A1)",
+            "Renal exam",
+        ]
+    )
+    # Only the CSV path is changed: JSON keeps the raw titles.
+    tables = boards.get("/api/boards/export", params={"format": "json"}).json()
+    assert sorted(row["title"] for row in tables["boards_school_event_snapshot"]) == sorted(titles)
