@@ -98,8 +98,6 @@ body { overflow-x: clip; }
 
 /* ---- Page header (G-11 + DASH-01): one title, pills sit with the header ---- */
 
-.sh-title    { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; color: var(--text-1); margin: 0 0 var(--sp-2); }
-
 /* ---- Buttons (G-09): auto-width default; --block only as a card's sole action ---- */
 .sh-btn {
   position: relative; overflow: hidden; isolation: isolate;
@@ -416,8 +414,6 @@ body { overflow-x: clip; }
 .lecture-search .sh-input { width: min(100%, 36rem); }
 .lecture-search .field-message { min-height: 1.4em; margin: var(--sp-2) 0 0; color: var(--text-2); }
 .lecture-title small { display: block; margin-block-start: 2px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 400; }
-.pipeline-card > summary { cursor: pointer; display: flex; justify-content: space-between; gap: var(--sp-3); list-style: none; }
-.pipeline-card > summary::-webkit-details-marker { display: none; }
 
 @media (hover: hover) and (pointer: fine) {
   .sh-mobile-nav a:hover,

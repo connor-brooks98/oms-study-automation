@@ -34,25 +34,4 @@
      undefined, leaving several focus/credential styles unstyled.
      See REVIEW.md #7. */
   --accent: var(--focus);
-  --correct: var(--complete);
-  --correct-tint: oklch(0.96 0.025 150);
-  --incorrect: var(--failed);
-  --incorrect-tint: oklch(0.96 0.025 25);
-  --highlight: #fff0a8;
-
-  --quiz-page: var(--page);
-  --quiz-card: var(--card);
-  --quiz-border: var(--border);
-  --quiz-surface: var(--surface);
-  --quiz-text: var(--text);
-  --quiz-muted: var(--text-2);
-  --quiz-faint: var(--text-3-strong);
-  --quiz-brand: var(--brand);
-  --quiz-brand-mid: var(--brand-mid);
-  --quiz-brand-tint: var(--brand-tint);
-  --quiz-correct: var(--correct);
-  --quiz-correct-tint: var(--correct-tint);
-  --quiz-incorrect: var(--incorrect);
-  --quiz-incorrect-tint: var(--incorrect-tint);
-  --quiz-highlight: var(--highlight);
 }
