@@ -190,8 +190,33 @@ def _carry_stamina_review(days: list[_Day], review_min_per_q: float) -> None:
         d.review_moved = True
 
 
+def _leftover_positions(remainders: list[int], leftover: int) -> list[int]:
+    """Indices that get one leftover block each.
+
+    Largest remainder first. Within a group of days tied on remainder (in date
+    order) that cannot all get one, the ``k`` blocks go to the evenly spaced
+    positions ``floor((i + 0.5) * n / k)`` for ``i`` in ``0..k-1``, in exact
+    integer arithmetic, so they are not all front-loaded onto the earliest dates.
+    """
+    picked: list[int] = []
+    for remainder in sorted(set(remainders), reverse=True):
+        if leftover <= 0:
+            break
+        group = [i for i, r in enumerate(remainders) if r == remainder]
+        n = len(group)
+        if leftover >= n:
+            picked.extend(group)
+            leftover -= n
+            continue
+        k = leftover
+        picked.extend(group[((2 * i + 1) * n) // (2 * k)] for i in range(k))
+        leftover = 0
+    return picked
+
+
 def _allocate_blocks(days: list[_Day], inputs: PacingInputs) -> int:
-    """Rule 6: spread the remaining blocks by free minutes. Returns unplaced minutes."""
+    """Rule 6: spread the remaining blocks over ``days`` (the horizon, today onward)
+    by free minutes. Returns unplaced minutes."""
     override_qs = sum(d.planned for d in days if d.manual)
     stamina_qs = sum(d.planned for d in days if d.engine_stamina)
     remaining = max(0, inputs.q_target_remaining - override_qs - stamina_qs)
@@ -207,9 +232,7 @@ def _allocate_blocks(days: list[_Day], inputs: PacingInputs) -> int:
     shares = [blocks * f for f in free]
     counts = [share // total_free for share in shares]
     leftover = blocks - sum(counts)
-    # Largest fractional remainder first; ties go to the earlier date.
-    order = sorted(range(len(eligible)), key=lambda i: (-(shares[i] % total_free), i))
-    for i in order[:leftover]:
+    for i in _leftover_positions([share % total_free for share in shares], leftover):
         counts[i] += 1
     for d, count in zip(eligible, counts, strict=True):
         d.planned = count * BLOCK_QS
@@ -252,7 +275,11 @@ def _conflict(deficit: int, target: date) -> ConflictSummary | None:
 
 
 def plan(inputs: PacingInputs) -> DedicatedPlan:
-    """Build the dedicated-phase plan from ``max(today, dedicated_start)`` to the exam."""
+    """Build the dedicated-phase plan from ``max(today, dedicated_start)`` to the exam.
+
+    Base days, stamina days and stamina review carry are computed over the full
+    span ``[dedicated_start, target]``; regular blocks go only to days from today on.
+    """
     _validate(inputs)
     target = inputs.target_exam_date
     if inputs.today > target:
@@ -260,13 +287,17 @@ def plan(inputs: PacingInputs) -> DedicatedPlan:
             days=[], conflict=None, q_target_remaining=inputs.q_target_remaining, planned_total=0
         )
 
-    start = max(inputs.today, inputs.dedicated_start)
-    days = [
-        _base_day(inputs, start + timedelta(days=offset))
-        for offset in range((target - start).days + 1)
+    # Stamina days and their review carry are fixed over the whole dedicated span,
+    # so a stamina day that has passed is not re-planned and its carried review
+    # still lands on the days after it. Only today onward is allocated and shown.
+    span_start = inputs.dedicated_start
+    span = [
+        _base_day(inputs, span_start + timedelta(days=offset))
+        for offset in range((target - span_start).days + 1)
     ]
-    _assign_stamina(days, target)
-    _carry_stamina_review(days, inputs.review_min_per_q)
+    _assign_stamina(span, target)
+    _carry_stamina_review(span, inputs.review_min_per_q)
+    days = [d for d in span if d.plan_date >= inputs.today]
     unplaced = _allocate_blocks(days, inputs)
 
     plan_days = [_finish(d, inputs.review_min_per_q) for d in days]
