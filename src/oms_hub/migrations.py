@@ -48,6 +48,7 @@ _V45_MISSED_COLUMNS = {
     "blueprint_version": None,
     "dim1_competency": "ck_boards_missed_dim1",
     "dim2_presentation": "ck_boards_missed_dim2",
+    "related_searched_at": None,
 }
 
 # Pass tracker resources offered before the owner adds their own with "Other".

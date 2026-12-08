@@ -155,6 +155,8 @@ class MissedQuestionModel(Base):
     )
     dim1_competency: Mapped[str | None] = mapped_column(String(20), nullable=True)
     dim2_presentation: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Set once the related-card search has finished for this miss, whatever it found.
+    related_searched_at: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class AnkingQidIndexModel(Base):

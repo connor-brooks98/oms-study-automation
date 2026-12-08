@@ -162,3 +162,69 @@ def test_anki_pull_prints_suggested_count_only_when_the_pull_ran(boards, monkeyp
     monkeypatch.setattr(cli, "SafeAnkiConnect", lambda: FakeAnki(closed=True).client())
     assert cli.boards_anki_pull(argparse.Namespace()) == 0
     assert capsys.readouterr().out.strip() == "anki=closed"
+
+
+class _ErroringAnki(FakeAnki):
+    """AnkiConnect answers an error body for one query."""
+
+    def __init__(self, bad_query: str):
+        super().__init__()
+        self.bad_query = bad_query
+
+    def answer(self, action, params):
+        if action == "findNotes" and params["query"] == self.bad_query:
+            raise ValueError("boom")
+        return super().answer(action, params)
+
+    def handle(self, request):
+        import httpx
+
+        try:
+            return super().handle(request)
+        except ValueError:
+            return httpx.Response(200, json={"result": None, "error": "bad search"})
+
+
+def test_an_anki_error_skips_that_miss_and_the_cli_still_prints(boards, monkeypatch, capsys):
+    import argparse
+
+    from oms_hub import cli
+
+    _add_block(boards, "truelearn", ["1"], "badterm")
+    clock_block = _add_block(boards, "uworld", ["2"], "goodterm")
+    assert clock_block
+    fake = _ErroringAnki(f"{PREFIX} badterm")
+    fake.tag_queries[f"{PREFIX} goodterm"] = [5]
+    fake.notes = {5: _note(5)}
+
+    assert suggest_related(boards.service, fake.client()) == 1
+    assert [row[0] for row in _suggestions(boards)] == [5]
+
+    monkeypatch.setattr(cli, "Settings", lambda: None)
+    monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
+    monkeypatch.setattr(cli, "SafeAnkiConnect", fake.client)
+    assert cli.boards_anki_pull(argparse.Namespace()) == 0
+    assert capsys.readouterr().out.strip().endswith("suggested=0")
+
+
+def test_a_zero_result_miss_is_not_searched_again(boards):
+    _add_block(boards, "truelearn", ["1"], "nothingmatches")
+    fake = FakeAnki()
+    assert suggest_related(boards.service, fake.client()) == 0
+    assert len(fake.calls) == 1
+    fake.calls.clear()
+    assert suggest_related(boards.service, fake.client()) == 0
+    assert fake.calls == []
+
+
+def test_newer_misses_are_reached_behind_a_full_run_of_zero_result_misses(boards, clock):
+    for n in range(25):
+        _add_block(boards, "truelearn", [f"z{n}"], f"zeroterm{'abcdefghijklmnopqrstuvwxy'[n]}")
+        clock.set(f"2027-01-07T12:{n + 1:02d}:00-05:00")
+    _add_block(boards, "uworld", ["late"], "latematch")
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} latematch"] = [9]
+    fake.notes = {9: _note(9)}
+
+    assert suggest_related(boards.service, fake.client()) == 0
+    assert suggest_related(boards.service, fake.client()) == 1

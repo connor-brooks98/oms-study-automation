@@ -576,3 +576,13 @@ def test_related_suggestions_are_unique_per_miss_and_cascade(request, source):
         assert connection.execute("SELECT COUNT(*) FROM boards_related_suggestion").fetchone() == (
             0,
         )
+
+
+@pytest.mark.parametrize("source", ["hub_db", "upgraded_db"])
+def test_missed_question_has_a_related_searched_at_column(request, source):
+    path = request.getfixturevalue(source)
+    with _connect(path) as connection:
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(boards_missed_question)")
+        }
+    assert "related_searched_at" in columns

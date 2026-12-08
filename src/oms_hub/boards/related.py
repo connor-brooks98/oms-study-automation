@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from oms_hub.boards.anki_sync import AnkiUnavailable, SafeAnkiConnect, card_preview
+from oms_hub.boards.anki_sync import AnkiError, AnkiUnavailable, SafeAnkiConnect, card_preview
 from oms_hub.boards.clock import to_utc_iso
 from oms_hub.boards.models import (
     AnkingQidIndexModel,
@@ -56,6 +56,7 @@ def _candidates(service: BoardsService) -> list[tuple[str, list[str]]]:
                 QuestionBlockModel.deleted_at.is_(None),
                 MissedQuestionModel.provider.in_(("truelearn", "uworld")),
                 MissedQuestionModel.created_at >= cutoff,
+                MissedQuestionModel.related_searched_at.is_(None),
                 MissedQuestionModel.id.not_in(suggested),
                 ~select(AnkingQidIndexModel.note_id)
                 .where(
@@ -95,30 +96,47 @@ def suggest_related(service: BoardsService, anki: SafeAnkiConnect, per_miss: int
     queued = _queued_notes(service)
     try:
         for miss_id, terms in _candidates(service):
-            note_ids, used = _find(anki, terms)
-            note_ids = [note for note in note_ids if note not in queued][:per_miss]
-            if not note_ids:
-                continue
-            previews = {
-                int(note["noteId"]): card_preview(note.get("fields", {}))
-                for note in anki.invoke("notesInfo", notes=note_ids)
-                if note
-            }
-            stamp = to_utc_iso(service.now())
-            with service.database.session() as session:
-                for note_id in note_ids:
-                    session.add(
-                        RelatedSuggestionModel(
-                            id=str(uuid4()),
-                            missed_q_id=miss_id,
-                            note_id=note_id,
-                            card_preview=previews.get(note_id),
-                            search_text=" ".join(used)[:200],
-                            status="suggested",
-                            created_at=stamp,
-                        )
-                    )
-            stored += len(note_ids)
+            try:
+                stored += _suggest_for(service, anki, miss_id, terms, queued, per_miss)
+            except AnkiError:
+                continue  # one bad answer; leave this miss unsearched and move on
     except AnkiUnavailable:
         pass
     return stored
+
+
+def _suggest_for(
+    service: BoardsService,
+    anki: SafeAnkiConnect,
+    miss_id: str,
+    terms: list[str],
+    queued: set[int],
+    per_miss: int,
+) -> int:
+    note_ids, used = _find(anki, terms)
+    note_ids = [note for note in note_ids if note not in queued][:per_miss]
+    previews: dict[int, str | None] = {}
+    if note_ids:
+        previews = {
+            int(note["noteId"]): card_preview(note.get("fields", {}))
+            for note in anki.invoke("notesInfo", notes=note_ids)
+            if note
+        }
+    stamp = to_utc_iso(service.now())
+    with service.database.session() as session:
+        for note_id in note_ids:
+            session.add(
+                RelatedSuggestionModel(
+                    id=str(uuid4()),
+                    missed_q_id=miss_id,
+                    note_id=note_id,
+                    card_preview=previews.get(note_id),
+                    search_text=" ".join(used)[:200],
+                    status="suggested",
+                    created_at=stamp,
+                )
+            )
+        miss = session.get(MissedQuestionModel, miss_id)
+        if miss is not None:
+            miss.related_searched_at = stamp
+    return len(note_ids)
