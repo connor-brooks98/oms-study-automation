@@ -350,10 +350,42 @@
 
 ### Task B3: Docs
 
-- [ ] Add an MVP 2 section to `docs/operations/level1-hub-rollout.md`: the v45 upgrade, what the two pages show, and that suggestions arrive with the 15-minute pull.
-- [ ] Add "as built" notes to this plan.
-- [ ] Mark the related-card idea in `docs/future-implementation-ideas.md` as implemented.
+- [x] Add an MVP 2 section to `docs/operations/level1-hub-rollout.md`: the v45 upgrade, what the two pages show, and that suggestions arrive with the 15-minute pull.
+- [x] Add "as built" notes to this plan.
+- [x] Mark the related-card idea in `docs/future-implementation-ideas.md` as implemented.
 - [ ] **Commit** `docs: record Level 1 MVP 2 as built`.
+
+## As built (Dec 8, 2026)
+
+Part A and Part B are built on branch `claude/level1-mvp2`. The sections above are the plan; this section records where the build differs.
+
+**What shipped**
+
+- Schema v45, with an in-place upgrade from v44 (`_upgrade_v44_to_v45`). New tables: `boards_assessment` and `boards_related_suggestion`. New columns on `boards_missed_question`: the blueprint overrides and a nullable `related_searched_at`. `DIM1` and `DIM2` codes live in `models.py`.
+- The Feb 2025 blueprint is `src/oms_hub/boards/blueprint_2025_02.json`, read by `blueprint.py`.
+- `boards/analytics.py` holds `summarize`, the filters, the OMM row, weak topics, weekly counts and accuracy, and blueprint coverage. Routes: `GET /api/boards/analytics/summary` and `GET /api/boards/analytics/blueprint`.
+- `boards/assessments.py` holds the CRUD behind `/api/boards/assessments`, plus `GET /api/boards/assessments/banner` for the clearance banner. `booked_exam_date` is a board setting.
+- `boards/charts.py` draws the charts on the server as SVG. There are no inline styles or scripts, so the CSP is unchanged. Each chart has a table fallback.
+- The Strengths & Blueprint and Assessments & Clearance pages are enabled in the nav.
+- `boards/related.py` does the related-card search. The 15-minute pull runs it and its output line gains ` suggested=N`.
+
+**Deviations from the plan above**
+
+| Plan | As built | Why |
+| --- | --- | --- |
+| Suggestion code in `anki_sync.py`; tests in `tests/boards/test_anki_sync.py` | New module `boards/related.py`; `suggest_related` is called from `boards_anki_pull` in `cli.py`. | Keeps `anki_sync.py` and `service.py` small. |
+| Query "AND every term", at most 4 terms | Same. The terms come from the takeaway and block topic only. | Matches the owner's default for open question 4. |
+| Search runs on every unmatched TrueLearn or UWorld miss | Only misses from the last 14 days, at most 25 per run. A miss is searched once: `related_searched_at` is set even when nothing is found. A miss whose search raised an Anki error is left unsearched and retried on the next run. | Bounds a run. The mark stops repeat searching of misses that found nothing. |
+| Suggestions stop at "Anki is closed or the queue is paused" | The step is also skipped when the pull was interrupted. | A half-finished pull should not start a search. |
+| Block topic and takeaway only | The idea doc also named the system tag as a search source. The built search does not use it. | Follows the owner's default for open question 4. |
+| Queue and Dismiss for any suggestion | Both answer 404 when the miss's block has been undone. | A suggestion on an undone block must not reach the queue. |
+
+**Notes**
+
+- Add to queue creates a `pending_approval` item in the existing queue, so the 10-a-day cap and the backlog pause still apply. A note already queued is skipped when suggestions are stored and is a no-op if queued twice.
+- AMBOSS misses get no suggestions.
+- The allowed AnkiConnect actions are unchanged. The suggestion step uses only `findNotes` and `notesInfo`.
+- Rollout notes are in `docs/operations/level1-hub-rollout.md`. Nothing has been deployed to the mini or the NUC. Deploying needs the owner's approval.
 
 ## Open questions for the owner (defaults in use until answered)
 

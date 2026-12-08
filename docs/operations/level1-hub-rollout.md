@@ -7,6 +7,9 @@ It lives under **Level 1 Hub** in the sidebar: Today (`/boards`), Block Logger
 & Review (`/boards/log`), Anki Queue (`/boards/queue`) and Schedule &
 Settings (`/boards/plan`).
 
+MVP 2 (analytics, assessments and related-card suggestions) is described in
+[MVP 2](#mvp-2-analytics-assessments-and-related-cards) at the end of this guide.
+
 Nothing here runs without the owner. Step 1 replaces the running Hub, step 4
 installs software, and step 6 starts two jobs, one of which unsuspends cards in
 the real Anki collection.
@@ -59,11 +62,13 @@ sqlite3 ~/Library/Application\ Support/OMSStudyHub/hub.db \
   "SELECT version FROM schema_version"
 ```
 
-The Hub accepts an empty database or a version 43 database. On first start,
-version 43 becomes version 44: the seven `boards_*` tables are added and the
-provisional weeks and default settings are seeded. Existing lecture data is
-not touched. Any other version stops the Hub with a message and changes
-nothing. The query should print `44`.
+The Hub accepts an empty database, a version 43 database or a version 44
+database. On first start, version 43 becomes version 44 (the seven `boards_*`
+tables are added and the provisional weeks and default settings are seeded),
+and then version 45 (see [MVP 2](#mvp-2-analytics-assessments-and-related-cards)).
+Existing lecture data is not touched. Any other version stops the Hub with a
+message and changes nothing. With the MVP 2 code the query should print `45`.
+With MVP 1 code only, it prints `44`.
 
 ## 4. Install Anki and AnkiConnect
 
@@ -156,6 +161,109 @@ git switch <the previous revision>
 deploy/macos/install-launch-agent.sh
 ```
 
-The previous code refuses a version 44 database, so restore the backup before
-starting it. Cards that were unsuspended stay unsuspended; suspend them again
+The previous code refuses a version 44 or 45 database, so restore the backup
+before starting it. Cards that were unsuspended stay unsuspended; suspend them again
 in Anki's Browse window if needed.
+
+## MVP 2: analytics, assessments and related cards
+
+MVP 2 adds two pages under **Level 1 Hub** and a related-card step in the
+15-minute pull. Plan:
+`docs/superpowers/plans/2026-12-08-level1-mvp2-analytics-assessments.md`.
+Nothing here deploys itself. Putting MVP 2 on the mini or the NUC needs the
+owner's approval first.
+
+### What happens on upgrade (v44 to v45)
+
+The Hub now expects schema version 45. It accepts an empty database, a version
+43 database or a version 44 database.
+
+- A version 44 database upgrades in place on first start. Every block, miss and
+  queue item is kept.
+- The upgrade adds two tables (assessments and related suggestions) and three
+  columns on missed questions: the blueprint override columns and
+  `related_searched_at`, which is empty until a miss has been searched.
+- It seeds three assessments once: Midterm and Baseline as `not_applicable`,
+  and the Benchmark as `pending`. An assessment you have edited is never
+  overwritten.
+- A new database starts at 45. Any other version stops the Hub with a message
+  and changes nothing.
+
+After an approved deploy, check:
+
+```bash
+curl -s http://127.0.0.1:8787/health/ready
+sqlite3 ~/Library/Application\ Support/OMSStudyHub/hub.db \
+  "SELECT version FROM schema_version"
+```
+
+The query should print `45`. Back up `hub.db` first, as in step 1. The
+rollback is the same: restore the backup, because older code refuses a
+version 45 database.
+
+### What the two pages show
+
+**Strengths & Blueprint** (`/boards/analytics`):
+
+- Overall accuracy, with filters for bank (All, TrueLearn, UWorld, AMBOSS) and
+  date range. Blocks marked "not counted toward DOSYS" still count here,
+  because this page is about performance, not compliance.
+- A pinned OMM row, with no link. AnKing Step 1 has no OMM section to link to.
+- The top three weak topics. A topic is a system tag, or system and discipline
+  when the discipline is known. `Unknown` systems are never ranked.
+- Weekly question counts and accuracy.
+- Coverage against the February 2025 blueprint, for Dimension 1 and Dimension 2.
+  A cell shows "misses logged", not questions attempted, because the Hub
+  records attempts per block, not per topic.
+- Each chart is drawn on the server as SVG and has a table beside it.
+- The data is also at `GET /api/boards/analytics/summary` and
+  `GET /api/boards/analytics/blueprint`.
+
+**Assessments & Clearance** (`/boards/assessments`):
+
+- The seeded assessments, plus any you add, with scores and your own notes
+  (up to 1,000 characters).
+- The clearance banner, from `GET /api/boards/assessments/banner`. It shows
+  the latest-dated assessment whose status is `cleared` or `remediation`,
+  and `Pending` if there is none.
+- Clearance is set by hand. A saved score never changes it. Setting `cleared`
+  needs the school-authorization confirmation in the same request.
+- The booked exam date is a board setting. It is empty until you set it.
+
+### Related-card suggestions arrive with the 15-minute pull
+
+Nothing new to install or start. The existing `com.omsstudy.boards-pull` job
+now runs one more step.
+
+- After it unsuspends approved cards, it searches AnKing for notes related to
+  recent misses that have no exact QID match. Its summary line gains
+  ` suggested=N`, for example
+  `overdue=12 paused=no synced=2 already_active=1 failed=0 suggested=6`.
+- The step is skipped when Anki is closed, the backlog pause is active, or the
+  run was interrupted. It then prints no `suggested=` value.
+- It reads only. It uses AnkiConnect `findNotes` and `notesInfo`, both already
+  on the allowed list. The allowed actions are unchanged.
+- It searches only AnKing Step 1 notes (`tag:#AK_Step1_v12::*`). The search
+  words come from the miss's takeaway and block topic, up to four words of four
+  letters or more. If nothing matches, it drops the last word and tries again.
+- Limits: TrueLearn and UWorld misses from the last 14 days, up to 25 misses
+  per run, up to 10 cards per miss. Each miss is searched once.
+- AMBOSS misses get no suggestions. AMBOSS has its own system for review.
+- The Log page lists them under "Related, not a QID match", with **Add to
+  queue** and **Dismiss**. Add to queue creates a `pending_approval` item in
+  the normal Anki queue. The 10-a-day cap and the backlog pause still apply,
+  and a card is unsuspended only after you approve it there.
+- Queue and Dismiss answer 404 for a block that has been undone.
+
+### What to check after an approved deploy
+
+1. `/boards/analytics` and `/boards/assessments` open from the sidebar. Check
+   that the page loads and the tables render.
+2. The assessments page lists the three seeded rows and a `Pending` banner.
+3. With Anki open and a logged miss that shows "No AnKing match", wait for the
+   next pull, or run `.venv/bin/oms-hub boards anki-pull` by hand. The line in
+   `boards-pull.out.log` ends in `suggested=N`, and the Log page shows the
+   suggestions under that miss.
+4. Add one suggestion to the queue. It appears on the Anki Queue page as
+   pending approval and is not unsuspended until you approve it.
+5. Run a pull with Anki closed. It exits 0 and prints no `suggested=` value.
