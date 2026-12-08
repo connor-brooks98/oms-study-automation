@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import date
 
 import pytest
@@ -162,16 +163,44 @@ def test_start_boundary_uses_eastern_date() -> None:
     ]
 
 
-def test_recurrence_flood_is_rejected_quickly() -> None:
-    import time
-
+def test_recurrence_flood_component_is_skipped() -> None:
     data = _cal(
-        _ev("UID:x1", "DTSTART:20270401T000000Z", "RRULE:FREQ=SECONDLY", "SUMMARY:Flood")
+        _ev("UID:x1", "DTSTART:20270401T000000Z", "RRULE:FREQ=SECONDLY", "SUMMARY:Flood"),
+        _ev("UID:x2", "DTSTART:20270401T000000Z", "RRULE:FREQ=MINUTELY", "SUMMARY:Flood2"),
+        _ev("UID:ok", "DTSTART;VALUE=DATE:20270410", "SUMMARY:Normal"),
     )
     began = time.monotonic()
+    events = parse_feed(data, date(2027, 4, 1))
+    assert time.monotonic() - began < 2
+    assert [e.title for e in events] == ["Normal"]
+
+
+def test_all_day_daily_with_count_completes_quickly() -> None:
+    data = _cal(
+        _ev("UID:dc", "DTSTART;VALUE=DATE:20270101", "RRULE:FREQ=DAILY;COUNT=400", "SUMMARY:D")
+    )
+    began = time.monotonic()
+    events = parse_feed(data, date(2027, 4, 1), days=21)
+    assert time.monotonic() - began < 2
+    assert len(events) == 21
+    assert events[0].event_date == date(2027, 4, 1)
+    assert events[-1].event_date == date(2027, 4, 21)
+
+
+def test_all_day_daily_unbounded_completes_quickly() -> None:
+    data = _cal(_ev("UID:du", "DTSTART;VALUE=DATE:20270101", "RRULE:FREQ=DAILY", "SUMMARY:D"))
+    began = time.monotonic()
+    events = parse_feed(data, date(2027, 4, 1), days=21)
+    assert time.monotonic() - began < 2
+    assert len(events) == 21
+
+
+def test_too_many_events_raises() -> None:
+    evs = [
+        _ev(f"UID:m{i}", "DTSTART;VALUE=DATE:20270410", f"SUMMARY:E{i}") for i in range(2001)
+    ]
     with pytest.raises(FeedInvalid, match="too many events"):
-        parse_feed(data, date(2027, 4, 1))
-    assert time.monotonic() - began < 3
+        parse_feed(_cal(*evs), date(2027, 4, 1))
 
 
 def test_uidless_events_do_not_collide() -> None:

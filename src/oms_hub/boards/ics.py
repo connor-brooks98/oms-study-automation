@@ -86,6 +86,22 @@ def _external_id(uid: str, recurrence_id: str, event_date: date, title: str) -> 
     return "ics:" + digest[:40]
 
 
+def _is_flood(component: Any) -> bool:
+    rules = component.get("RRULE")
+    if rules is None:
+        return False
+    for rule in rules if isinstance(rules, list) else [rules]:
+        freqs = rule.get("FREQ", []) if hasattr(rule, "get") else []
+        if any(str(f).upper() in ("SECONDLY", "MINUTELY") for f in freqs):
+            return True
+    return False
+
+
+def _drop_flood_components(cal: Any) -> None:
+    """Skip events recurring every second or minute; no school event does."""
+    cal.subcomponents = [c for c in cal.subcomponents if not _is_flood(c)]
+
+
 def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
     """Return events whose date falls in the half-open window [start, start + days)."""
     end = start + timedelta(days=days)
@@ -93,19 +109,12 @@ def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
         cal = icalendar.Calendar.from_ical(data)
         if not isinstance(cal, icalendar.Calendar) or cal.name != "VCALENDAR":
             raise FeedInvalid("not a VCALENDAR")
+        _drop_flood_components(cal)
         # Plain dates are read as UTC midnight, so widen by a day on each side;
-        # the per-date filter below trims the extras. Pagination caps how many
-        # occurrences are ever built, so a recurrence flood cannot hang us.
-        page = (
-            recurring_ical_events.of(cal)
-            .paginate(
-                MAX_EVENTS + 1,
-                earliest_end=start - timedelta(days=1),
-                latest_start=end + timedelta(days=1),
-            )
-            .generate_next_page()
+        # the per-date filter below trims the extras.
+        components = recurring_ical_events.of(cal).between(
+            start - timedelta(days=1), end + timedelta(days=1)
         )
-        components = list(page.components)
         if len(components) > MAX_EVENTS:
             raise FeedInvalid("too many events")
         found: dict[str, CalendarEvent] = {}
