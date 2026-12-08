@@ -7,6 +7,8 @@ status: planned
 
 # MVP 3 Technical Spec: Dedicated-Phase Pacing & Read-Only Apple Calendar Sync
 
+> Implementation plan: `docs/superpowers/plans/2026-12-09-level1-mvp3-dedicated-pacing-calendar.md`
+
 ## 1. Objective & Scope
 Add dynamic **dedicated-phase pacing** (April 13 through exam day) and **read-only Apple Calendar sync** from your Mac mini so Study Hub adapts to your target exam date and fixed school commitments without relying on brittle Canvas polling or autonomous agents.
 
