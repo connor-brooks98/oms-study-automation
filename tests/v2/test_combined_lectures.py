@@ -9,6 +9,7 @@ transcripts under their own lecture numbers.
 """
 
 import hashlib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -217,6 +218,36 @@ def test_an_edited_old_copy_is_left_in_place(tmp_path):
     groups.combine_next(first)
 
     assert old_slides.read_bytes() == b"%PDF annotated by the owner"
+
+
+@pytest.mark.parametrize("fault", ["destination_differs", "hub_copy_missing"])
+def test_a_refused_refile_changes_neither_grouping_nor_files(tmp_path, fault):
+    app, groups, (first, second) = _app(tmp_path)
+    settings = app.state.settings
+    old_slides = build_slide_destination(settings, HOUR_ONE)
+    old_transcript = build_transcript_destination(settings, HOUR_TWO)
+    slides = _filed(app, first, UploadKind.SLIDES, old_slides, b"%PDF hour one slides")
+    transcript = _filed(app, second, UploadKind.TRANSCRIPTS, old_transcript, b"hour two words")
+    combined = build_transcript_destination(settings, HOUR_TWO, (HOUR_ONE, HOUR_TWO))
+    if fault == "destination_differs":
+        combined.parent.mkdir(parents=True)
+        combined.write_bytes(b"the owner's own notes")
+    else:
+        repository = app.state.ingestion_repository
+        Path(str(repository.get_study_revision(transcript).immutable_derived_path)).unlink()
+
+    with pytest.raises(GroupConflict):
+        groups.combine_next(first)
+
+    repository = app.state.ingestion_repository
+    assert _combined_into(app, second) is None
+    assert repository.get_study_revision(slides).canonical_derived_path == old_slides
+    assert repository.get_study_revision(transcript).canonical_derived_path == old_transcript
+    assert old_slides.read_bytes() == b"%PDF hour one slides"
+    assert old_transcript.read_bytes() == b"hour two words"
+    assert not build_slide_destination(settings, HOUR_ONE, (HOUR_ONE, HOUR_TWO)).exists()
+    if fault == "destination_differs":
+        assert combined.read_bytes() == b"the owner's own notes"
 
 
 def test_separating_returns_the_last_hour_to_its_own_folder(tmp_path):

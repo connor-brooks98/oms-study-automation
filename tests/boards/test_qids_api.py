@@ -228,3 +228,32 @@ def test_deleting_a_block_keeps_its_qids_for_restore(boards):
 
     with boards.database.session() as session:
         assert len(session.scalars(select(MissedQuestionModel)).all()) == 2
+
+
+def test_provider_cannot_change_once_qids_are_logged(boards):
+    block_id = _block(boards, attempted=40, correct=38)
+    _paste(boards, block_id, raw_qids=["101"])
+
+    response = boards.patch(f"/api/boards/blocks/{block_id}", json={"provider": "uworld"})
+
+    assert response.status_code == 422
+    assert "missed QIDs" in response.json()["detail"]
+    assert boards.get(f"/api/boards/blocks/{block_id}/qids").json()["items"][0]["raw_qid"] == "101"
+    other = _block(boards, attempted=40, correct=38)
+    changed = boards.patch(f"/api/boards/blocks/{other}", json={"provider": "uworld"})
+    assert changed.status_code == 200
+
+
+def test_lookup_again_queues_a_match_added_after_the_qid_was_logged(boards):
+    block_id = _block(boards, attempted=40, correct=38)
+    _paste(boards, block_id, raw_qids=["101"])
+    assert _queue_rows(boards) == []
+    _index(boards, ("truelearn", "101", 9001))
+
+    again = _paste(boards, block_id, raw_qids=["101"])
+
+    assert again.status_code == 200
+    assert [note for note, status, _ in _queue_rows(boards)] == [9001]
+    assert again.json()["items"][0]["matches"][0]["queued"] is True
+    _paste(boards, block_id, raw_qids=["101"])
+    assert len(_queue_rows(boards)) == 1

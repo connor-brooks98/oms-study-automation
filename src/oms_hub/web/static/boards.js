@@ -61,6 +61,17 @@
     return new Date(year, month - 1, day, 12, 0, 0).toISOString();
   };
 
+  // A retry after a lost response must resend the same time, or the server
+  // sees a different block under the same id. A new date gets a new time.
+  const completedAtForForm = (form, dateValue, now = new Date()) => {
+    if (form.dataset.completedAt && form.dataset.completedAtDate === dateValue) {
+      return form.dataset.completedAt;
+    }
+    form.dataset.completedAtDate = dateValue;
+    form.dataset.completedAt = completedAtFor(dateValue, now);
+    return form.dataset.completedAt;
+  };
+
   const csrfToken = (documentRef) => {
     const prefix = "study_hub_csrf=";
     const cookie = String(documentRef?.cookie || "").split(";").map((value) => value.trim())
@@ -150,7 +161,7 @@
       seg("provider")?.addEventListener("click", bankDefaultsDosys);
 
       const payload = () => ({
-        completed_at: completedAtFor(field("date").value),
+        completed_at: completedAtForForm(form, field("date").value),
         provider: segValue(seg("provider")),
         attempted: Number(field("attempted").value),
         correct: Number(field("correct").value),
@@ -193,6 +204,7 @@
         if (edit) {
           const block = JSON.parse(edit.dataset.l1Edit);
           form.dataset.editId = block.id;
+          delete form.dataset.completedAt;
           field("date").value = block.eastern_date;
           field("attempted").value = block.attempted;
           field("correct").value = block.correct;
@@ -422,7 +434,7 @@
   };
 
   const api = {
-    blockIdFor, checklistKey, navigate, completedAtFor, complianceTone, csrfToken, errorText, formatPct, initialize, newBlockId, parseQids,
+    blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, newBlockId, parseQids,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

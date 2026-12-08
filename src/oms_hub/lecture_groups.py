@@ -9,6 +9,7 @@ of the lecture's OMS-II files live in one folder, ``Lecture 22 & 23 - Topic``.
 
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import select
@@ -36,6 +37,16 @@ _FINDER_METADATA = ".DS_Store"
 
 class GroupConflict(ValueError):
     """The lectures cannot be combined or separated as asked."""
+
+
+@dataclass(frozen=True)
+class _Move:
+    revision_id: int
+    stored: Path
+    sha256: str
+    old: Path
+    destination: Path
+    copy: bool
 
 
 def lecture_key(lecture: LectureModel) -> LectureKey:
@@ -103,6 +114,12 @@ class LectureGroups:
         lecture.combined_into_id = primary_id
 
     def _regroup(self, lecture_ids: list[int], change: Callable[[Session], None]) -> None:
+        """Change the grouping and refile its OMS-II copies, or change nothing.
+
+        Every move is checked before any file is copied. If a check or a copy fails,
+        the copies made so far are removed and the previous grouping is restored, so
+        a refused combine or separate can simply be retried.
+        """
         coordinator = ArtifactWriteCoordinator(self.database, self.settings)
         with ExitStack() as stack:
             claims = [
@@ -112,10 +129,39 @@ class LectureGroups:
             with self.database.session() as session:
                 for lecture_id in lecture_ids:
                     self._require_settled(session, lecture_id)
+                previous = {
+                    lecture.id: lecture.combined_into_id
+                    for lecture in session.scalars(
+                        select(LectureModel).where(LectureModel.id.in_(lecture_ids))
+                    )
+                }
                 change(session)
-            for claim in claims:
-                claim.assert_owned()
-            self._refile(lecture_ids)
+            created: list[tuple[Path, str]] = []
+            try:
+                for claim in claims:
+                    claim.assert_owned()
+                moves = self._plan_moves(lecture_ids)
+                for move in moves:
+                    if move.copy and not move.destination.exists():
+                        created.append((move.destination, move.sha256))
+                    if move.copy:
+                        move.destination.parent.mkdir(parents=True, exist_ok=True)
+                        verified_atomic_copy(move.stored, move.destination)
+                with self.database.session() as session:
+                    for move in moves:
+                        revision = session.get(StudyRevisionModel, move.revision_id)
+                        if revision is not None:
+                            revision.canonical_derived_path = str(move.destination)
+            except BaseException:
+                for path, sha256 in reversed(created):
+                    self._remove_hub_copy(path, sha256)
+                with self.database.session() as session:
+                    for lecture_id, primary_id in previous.items():
+                        self._link(session, lecture_id, primary_id)
+                raise
+            for move in moves:
+                if move.copy:
+                    self._remove_hub_copy(move.old, move.sha256)
 
     def _require_settled(self, session: Session, lecture_id: int) -> None:
         try:
@@ -143,8 +189,9 @@ class LectureGroups:
             )
         )
 
-    def _refile(self, lecture_ids: list[int]) -> None:
-        """Move each lecture's OMS-II copies to where its current grouping files them."""
+    def _plan_moves(self, lecture_ids: list[int]) -> list[_Move]:
+        """Where each lecture's OMS-II copies go under the new grouping, checked first."""
+        moves: list[_Move] = []
         for lecture_id in lecture_ids:
             lecture = next(item for item in self.members(lecture_id) if item.id == lecture_id)
             keys = self.catalog.group_keys(lecture_id)
@@ -165,13 +212,23 @@ class LectureGroups:
                     old = Path(str(revision.canonical_derived_path))
                     if old == destination:
                         continue
+                    # A removed file is not moved; restoring it files it at the new path.
                     if revision.current:
-                        self._move(revision, old, destination)
-                    # A removed file is not moved; restoring it files it here.
-                    revision.canonical_derived_path = str(destination)
-                    session.flush()
+                        self._check_move(revision, old, destination)
+                    moves.append(
+                        _Move(
+                            revision_id=revision.id,
+                            stored=Path(str(revision.immutable_derived_path)),
+                            sha256=str(revision.derived_sha256 or ""),
+                            old=old,
+                            destination=destination,
+                            copy=bool(revision.current),
+                        )
+                    )
+        return moves
 
-    def _move(self, revision: StudyRevisionModel, old: Path, destination: Path) -> None:
+    @staticmethod
+    def _check_move(revision: StudyRevisionModel, old: Path, destination: Path) -> None:
         stored = Path(str(revision.immutable_derived_path))
         if (
             not revision.derived_sha256
@@ -181,9 +238,6 @@ class LectureGroups:
             raise GroupConflict(f"The Hub's copy of {old.name} is missing or changed.")
         if destination.exists() and sha256_file(destination) != revision.derived_sha256:
             raise GroupConflict(f"{destination.name} already exists in OMS-II with other content.")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        verified_atomic_copy(stored, destination)
-        self._remove_hub_copy(old, revision.derived_sha256)
 
     def _remove_hub_copy(self, old: Path, sha256: str) -> None:
         """Delete the old OMS-II copy only if it is still exactly the Hub's file."""

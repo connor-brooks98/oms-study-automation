@@ -195,6 +195,17 @@ class BoardsService:
                 raise BoardsInvalid("review_status cannot be empty.")
             if "counts_toward_dosys" in changes and changes["counts_toward_dosys"] is None:
                 raise BoardsInvalid("counts_toward_dosys cannot be empty.")
+            if "provider" in changes and changes["provider"] != row.provider:
+                has_qids = session.scalar(
+                    select(MissedQuestionModel.id).where(MissedQuestionModel.block_id == block_id)
+                )
+                if has_qids is not None:
+                    # Its missed QIDs and their AnKing matches belong to the old bank.
+                    raise BoardsInvalid(
+                        f"This block already has missed QIDs logged as "
+                        f"{_provider_name(row.provider)}, so its question bank cannot change. "
+                        "Undo it and log the block again instead."
+                    )
             attempted = changes.get("attempted", row.attempted)
             correct = changes.get("correct", row.correct)
             if correct > attempted:
@@ -241,8 +252,9 @@ class BoardsService:
     def add_missed_qids(self, block_id: str, provider: str, qids: Sequence[str]) -> MissedList:
         """Log missed QIDs and queue (pending approval) every exactly matched AnKing note.
 
-        Re-pasting is harmless: a QID already logged on the block and a note
-        already in the queue are both left alone.
+        Re-pasting is harmless: a QID already logged on the block is not logged
+        twice and a note already in the queue is not queued twice. Pasting it again
+        does look it up again, so a match added by a later AnKing export is queued.
         """
         with self._database.session() as session:
             block = self._live_block(session, block_id)
@@ -267,6 +279,15 @@ class BoardsService:
                     f"{pasted} QID{'s' if pasted != 1 else ''} were pasted."
                 )
             stamp = self._stamp()
+            pasted_again = set(qids) & logged
+            if pasted_again:
+                for row in session.scalars(
+                    select(MissedQuestionModel).where(
+                        MissedQuestionModel.block_id == block_id,
+                        MissedQuestionModel.raw_qid.in_(pasted_again),
+                    )
+                ):
+                    self._queue_matches(session, row, stamp)
             for qid in new:
                 row = MissedQuestionModel(
                     id=str(uuid4()),

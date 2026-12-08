@@ -56,6 +56,16 @@ test("newBlockId is stable across a failed-save retry", () => {
   assert.equal(made, 1);
 });
 
+test("a failed-save retry resends the same completion time", () => {
+  const form = { dataset: {} };
+  const first = boards.completedAtForForm(form, "2027-01-07", new Date(2027, 0, 7, 21, 30, 0));
+  const retry = boards.completedAtForForm(form, "2027-01-07", new Date(2027, 0, 7, 21, 30, 5));
+  const otherDay = boards.completedAtForForm(form, "2027-01-06", new Date(2027, 0, 7, 21, 30, 9));
+
+  assert.equal(retry, first);
+  assert.equal(otherDay, new Date(2027, 0, 6, 12, 0, 0).toISOString());
+});
+
 test("completedAtFor keeps today's time and logs earlier days at local noon", () => {
   const now = new Date(2027, 0, 7, 21, 30, 0);
   assert.equal(boards.completedAtFor("2027-01-07", now), now.toISOString());
