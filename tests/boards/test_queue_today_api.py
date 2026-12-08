@@ -21,6 +21,7 @@ BOARDS_TABLES = {
     "boards_school_event_snapshot",
     "boards_assessment",
     "boards_related_suggestion",
+    "boards_dedicated_day_plan",
 }
 
 

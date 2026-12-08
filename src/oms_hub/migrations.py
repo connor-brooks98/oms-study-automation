@@ -1,12 +1,14 @@
-"""Schema v45: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
+"""Schema v46: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
 
 Accepted starting points:
 
 * an empty database, which is created at the current version;
-* a v43 database, which gains the Level 1 Hub tables and their seed (v44), then v45;
+* a v43 database, which gains the Level 1 Hub tables and their seed (v44), then v45 and v46;
 * a v44 database, which gains the assessment and related-suggestion tables, the
-  blueprint columns on missed questions and the new seed rows in place (v45);
-* a database already at v45, which is validated and left unchanged.
+  blueprint columns on missed questions and the new seed rows in place (v45), then v46;
+* a v45 database, which gains the dedicated day-plan table, the removed and
+  dismissed columns on school events and the new seed rows in place (v46);
+* a database already at v46, which is validated and left unchanged.
 
 Anything else is refused. The Mac mini Hub starts from an empty database: the
 NUC's v42 data is not carried over (owner, Dec 7 2026: "those dont need to be
@@ -25,8 +27,10 @@ from sqlalchemy.schema import CreateColumn
 from oms_hub.boards.models import (
     BOARDS_MODELS,
     AssessmentModel,
+    DedicatedDayOverrideModel,
     MissedQuestionModel,
     RelatedSuggestionModel,
+    SchoolEventModel,
 )
 from oms_hub.boards.seed import seed_boards
 from oms_hub.models import (
@@ -38,9 +42,10 @@ from oms_hub.models import (
 if TYPE_CHECKING:
     from oms_hub.db import Database
 
-LATEST_SCHEMA_VERSION = 45
+LATEST_SCHEMA_VERSION = 46
 _LEVEL1_BASE_VERSION = 43
 _LEVEL1_MVP1_VERSION = 44
+_LEVEL1_MVP2_VERSION = 45
 
 # v45 additions: new tables, and new missed-question columns with their CHECK names.
 _V45_MODELS = (AssessmentModel, RelatedSuggestionModel)
@@ -49,6 +54,13 @@ _V45_MISSED_COLUMNS = {
     "dim1_competency": "ck_boards_missed_dim1",
     "dim2_presentation": "ck_boards_missed_dim2",
     "related_searched_at": None,
+}
+
+# v46 additions: the dedicated day-plan table and the school-event sync columns.
+_V46_MODELS = (DedicatedDayOverrideModel,)
+_V46_EVENT_COLUMNS: dict[str, str | None] = {
+    "removed_at": None,
+    "dismissed_at": None,
 }
 
 # Pass tracker resources offered before the owner adds their own with "Other".
@@ -67,7 +79,12 @@ def migrate_database(database: Database) -> None:
     version = _schema_version(database)
     if version is None:
         _create_baseline(database)
-    elif version not in (_LEVEL1_BASE_VERSION, _LEVEL1_MVP1_VERSION, LATEST_SCHEMA_VERSION):
+    elif version not in (
+        _LEVEL1_BASE_VERSION,
+        _LEVEL1_MVP1_VERSION,
+        _LEVEL1_MVP2_VERSION,
+        LATEST_SCHEMA_VERSION,
+    ):
         raise MigrationRefused(
             f"schema version {version}: this Study Hub starts from an empty database; "
             "point it at a new database file"
@@ -78,6 +95,9 @@ def migrate_database(database: Database) -> None:
             version = _LEVEL1_MVP1_VERSION
         if version == _LEVEL1_MVP1_VERSION:
             _upgrade_v44_to_v45(database)
+            version = _LEVEL1_MVP2_VERSION
+        if version == _LEVEL1_MVP2_VERSION:
+            _upgrade_v45_to_v46(database)
     _validate_current(database)
 
 
@@ -112,8 +132,8 @@ def _create_baseline(database: Database) -> None:
 def _add_level1_tables(database: Database) -> None:
     """v43 → v44: create the ``boards_*`` tables, seed them, then record the version.
 
-    The tables are created in their current shape, so the v45 step that follows
-    finds its tables and columns already there and skips them.
+    The tables are created in their current shape, so the v45 and v46 steps that
+    follow find their tables and columns already there and skip them.
     """
     Base.metadata.create_all(
         database.engine,
@@ -140,6 +160,27 @@ def _upgrade_v44_to_v45(database: Database) -> None:
             if name not in present:
                 column = _column_ddl(connection, missed, name, check)
                 connection.execute(text(f"ALTER TABLE {missed.name} ADD COLUMN {column}"))
+    seed_boards(database)
+    _record_version(database, _LEVEL1_MVP2_VERSION)
+
+
+def _upgrade_v45_to_v46(database: Database) -> None:
+    """v45 → v46 in place: the day-plan table, event sync columns, seed, then the version.
+
+    Every step skips what already exists, so an upgrade interrupted before the
+    version was recorded can simply run again.
+    """
+    Base.metadata.create_all(
+        database.engine,
+        tables=[Base.metadata.tables[model.__tablename__] for model in _V46_MODELS],
+    )
+    events = Base.metadata.tables[SchoolEventModel.__tablename__]
+    with database.engine.begin() as connection:
+        present = {column["name"] for column in inspect(connection).get_columns(events.name)}
+        for name, check in _V46_EVENT_COLUMNS.items():
+            if name not in present:
+                column = _column_ddl(connection, events, name, check)
+                connection.execute(text(f"ALTER TABLE {events.name} ADD COLUMN {column}"))
     seed_boards(database)
     _record_version(database, LATEST_SCHEMA_VERSION)
 

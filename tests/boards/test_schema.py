@@ -1,4 +1,4 @@
-"""Schema v45: Level 1 Hub tables, the provisional DOSYS 790 seed and the MVP 2 additions."""
+"""Schema v46: Level 1 Hub tables, the provisional DOSYS 790 seed, the MVP 2 and MVP 3 additions."""
 
 import re
 import sqlite3
@@ -37,8 +37,16 @@ BOARDS_TABLES = {
     "boards_school_event_snapshot",
     "boards_assessment",
     "boards_related_suggestion",
+    "boards_dedicated_day_plan",
 }
 V45_TABLES = {"boards_assessment", "boards_related_suggestion"}
+V46_TABLES = {"boards_dedicated_day_plan"}
+NEW_V46_CONFIG = {
+    "dedicated_start_date": "2027-04-13",
+    "review_min_per_q": "3.0",
+    "dedicated_q_target": "1600",
+    "last_calendar_sync_at": "",
+}
 ISO_UTC = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
@@ -131,11 +139,15 @@ def test_fresh_database_seeds_default_config(hub_db):
         "last_mac_pull_at": "",
         "last_mac_overdue_count": "0",
         "booked_exam_date": "",
+        "dedicated_start_date": "2027-04-13",
+        "review_min_per_q": "3.0",
+        "dedicated_q_target": "1600",
+        "last_calendar_sync_at": "",
     }
     assert dict(DEFAULT_CONFIG) == rows
 
 
-def test_v43_database_upgrades_to_v45_and_seeds(hub_db):
+def test_v43_database_upgrades_to_v46_and_seeds(hub_db):
     with _connect(hub_db) as connection:
         connection.execute("PRAGMA foreign_keys=OFF")
         for table in BOARDS_TABLES:
@@ -145,7 +157,7 @@ def test_v43_database_upgrades_to_v45_and_seeds(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (45,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
         tables = {
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -154,7 +166,9 @@ def test_v43_database_upgrades_to_v45_and_seeds(hub_db):
         assert connection.execute("SELECT COUNT(*) FROM boards_requirement_week").fetchone() == (
             15,
         )
-        assert connection.execute("SELECT COUNT(*) FROM boards_schedule_config").fetchone() == (7,)
+        assert connection.execute("SELECT COUNT(*) FROM boards_schedule_config").fetchone() == (
+            11,
+        )
         assert connection.execute("SELECT COUNT(*) FROM boards_assessment").fetchone() == (3,)
 
 
@@ -268,8 +282,8 @@ def _assessments(path: Path) -> list[tuple]:
         ).fetchall()
 
 
-def test_fresh_database_is_v45_with_assessments_seeded(hub_db):
-    assert LATEST_SCHEMA_VERSION == 45
+def test_fresh_database_is_v46_with_assessments_seeded(hub_db):
+    assert LATEST_SCHEMA_VERSION == 46
     assert _assessments(hub_db) == [
         (
             "TrueLearn Midterm",
@@ -321,9 +335,39 @@ def test_fresh_database_is_v45_with_assessments_seeded(hub_db):
         assert updated_at == created_at
 
 
-def _v44_metadata() -> MetaData:
-    """The v44 schema: today's tables without the v45 tables, and the v44 missed-question table."""
+def _v45_event_table(metadata: MetaData) -> None:
+    """The school-event table before v46 added ``removed_at`` and ``dismissed_at``."""
+    Table(
+        "boards_school_event_snapshot",
+        metadata,
+        Column("external_id", String(60), primary_key=True),
+        Column("source", String(20), nullable=False, server_default=text("'manual'")),
+        Column("title", String(120), nullable=False),
+        Column("event_date", String(10), nullable=False),
+        Column("capacity_flag", String(8), nullable=False, server_default=text("'heavy'")),
+        Column("manual_override", Boolean, nullable=False, server_default=text("1")),
+        Column("last_seen_at", String(20), nullable=False),
+        CheckConstraint(
+            "capacity_flag IN ('light', 'normal', 'heavy', 'exam')",
+            name="ck_boards_event_capacity",
+        ),
+    )
+
+
+def _v45_metadata() -> MetaData:
+    """The v45 schema: today's tables without the v46 table, and the v45 event table."""
     metadata = MetaData()
+    _v45_event_table(metadata)
+    for name, table in Base.metadata.tables.items():
+        if name not in V46_TABLES and name not in metadata.tables:
+            table.to_metadata(metadata)
+    return metadata
+
+
+def _v44_metadata() -> MetaData:
+    """The v44 schema: the v45 schema without the v45 tables, and the v44 missed-question table."""
+    metadata = MetaData()
+    _v45_event_table(metadata)
     Table(
         "boards_missed_question",
         metadata,
@@ -349,7 +393,7 @@ def _v44_metadata() -> MetaData:
         ),
     )
     for name, table in Base.metadata.tables.items():
-        if name not in V45_TABLES and name not in metadata.tables:
+        if name not in V45_TABLES | V46_TABLES and name not in metadata.tables:
             table.to_metadata(metadata)
     return metadata
 
@@ -409,7 +453,7 @@ def test_v44_database_upgrades_in_place_keeping_blocks_misses_and_queue(tmp_path
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (45,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -586,3 +630,172 @@ def test_missed_question_has_a_related_searched_at_column(request, source):
             row[1] for row in connection.execute("PRAGMA table_info(boards_missed_question)")
         }
     assert "related_searched_at" in columns
+
+
+def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+
+
+def test_fresh_database_is_v46_with_plan_table(hub_db):
+    with _connect(hub_db) as connection:
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert _columns(connection, "boards_dedicated_day_plan") == {
+            "plan_date",
+            "capacity_flag",
+            "available_minutes",
+            "planned_questions",
+            "is_stamina_day",
+            "updated_at",
+        }
+        assert {"removed_at", "dismissed_at"} <= _columns(
+            connection, "boards_school_event_snapshot"
+        )
+        config = dict(connection.execute("SELECT key, value FROM boards_schedule_config"))
+    assert {key: config[key] for key in NEW_V46_CONFIG} == NEW_V46_CONFIG
+
+
+def _create_v45(path: Path) -> None:
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        _v45_metadata().create_all(engine)
+    finally:
+        engine.dispose()
+    with _connect(path) as connection:
+        connection.execute(
+            "INSERT INTO schema_version (id, version, updated_at)"
+            " VALUES (1, 45, '2027-01-01T00:00:00Z')"
+        )
+
+
+def _insert_v45_rows(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO boards_schedule_config (key, value, updated_at)"
+        " VALUES ('daily_card_cap', '7', '2027-01-01T00:00:00Z')"
+    )
+    for block_id in ("b1", "b2", "b3"):
+        _insert_block(connection, block_id, week_id=None)
+    for missed_id, block_id, qid in (("m1", "b1", "0123"), ("m2", "b2", "0456")):
+        connection.execute(
+            "INSERT INTO boards_missed_question"
+            " (id, block_id, provider, raw_qid, dim2_presentation, created_at)"
+            " VALUES (?, ?, 'truelearn', ?, 'msk', '2027-01-06T15:00:00Z')",
+            (missed_id, block_id, qid),
+        )
+    connection.execute(
+        "INSERT INTO boards_anki_queue_item (id, missed_q_id, note_id, created_at)"
+        " VALUES ('q1', 'm1', 1230, '2027-01-06T15:00:00Z')"
+    )
+    connection.execute(
+        "INSERT INTO boards_school_event_snapshot"
+        " (external_id, title, event_date, capacity_flag, last_seen_at)"
+        " VALUES ('manual:renal', 'Renal exam', '2027-02-01', 'exam', '2027-01-06T15:00:00Z')"
+    )
+
+
+def _v45_snapshot(connection: sqlite3.Connection) -> dict[str, list[tuple]]:
+    return {
+        "blocks": connection.execute(
+            "SELECT id, provider, attempted, correct FROM boards_question_block ORDER BY id"
+        ).fetchall(),
+        "misses": connection.execute(
+            "SELECT id, block_id, raw_qid, dim2_presentation"
+            " FROM boards_missed_question ORDER BY id"
+        ).fetchall(),
+        "queue": connection.execute(
+            "SELECT id, missed_q_id, note_id, status FROM boards_anki_queue_item"
+        ).fetchall(),
+        "events": connection.execute(
+            "SELECT external_id, source, title, event_date, capacity_flag, manual_override,"
+            " last_seen_at FROM boards_school_event_snapshot"
+        ).fetchall(),
+    }
+
+
+def test_v45_database_upgrades_in_place_to_v46(tmp_path):
+    path = tmp_path / "v45.db"
+    _create_v45(path)
+    with _connect(path) as connection:
+        _insert_v45_rows(connection)
+        before = _v45_snapshot(connection)
+
+    _migrate(path)
+
+    with _connect(path) as connection:
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        assert tables == set(kept_tables())
+        assert _v45_snapshot(connection) == before
+        assert [row[0] for row in before["blocks"]] == ["b1", "b2", "b3"]
+        assert connection.execute(
+            "SELECT external_id, removed_at, dismissed_at FROM boards_school_event_snapshot"
+        ).fetchall() == [("manual:renal", None, None)]
+        config = dict(connection.execute("SELECT key, value FROM boards_schedule_config"))
+        schema = connection.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall()
+    assert config["daily_card_cap"] == "7"
+    assert config == {**DEFAULT_CONFIG, "daily_card_cap": "7"}
+    assert {key: config[key] for key in NEW_V46_CONFIG} == NEW_V46_CONFIG
+
+    _migrate(path)
+
+    with _connect(path) as connection:
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert _v45_snapshot(connection) == before
+        assert dict(connection.execute("SELECT key, value FROM boards_schedule_config")) == config
+        assert connection.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall() == schema
+
+
+def _insert_plan(connection: sqlite3.Connection, **overrides: object) -> None:
+    values: dict[str, object] = {
+        "plan_date": "2027-04-20",
+        "capacity_flag": "normal",
+        "available_minutes": 480,
+        "planned_questions": 80,
+        "updated_at": "2027-04-01T12:00:00Z",
+    }
+    values.update(overrides)
+    columns = ", ".join(values)
+    marks = ", ".join("?" for _ in values)
+    connection.execute(
+        f"INSERT INTO boards_dedicated_day_plan ({columns}) VALUES ({marks})",
+        tuple(values.values()),
+    )
+
+
+def test_plan_override_defaults_and_boundaries(hub_db):
+    with _connect(hub_db) as connection:
+        _insert_plan(connection)
+        for n, flag in enumerate(("light", "heavy", "exam", "rest"), start=1):
+            _insert_plan(connection, plan_date=f"2027-04-2{n}", capacity_flag=flag)
+        _insert_plan(
+            connection, plan_date="2027-04-30", available_minutes=0, planned_questions=400
+        )
+        _insert_plan(
+            connection, plan_date="2027-05-01", available_minutes=1440, planned_questions=0
+        )
+        assert connection.execute(
+            "SELECT is_stamina_day FROM boards_dedicated_day_plan WHERE plan_date='2027-04-20'"
+        ).fetchone() == (0,)
+        assert connection.execute("SELECT COUNT(*) FROM boards_dedicated_day_plan").fetchone() == (
+            7,
+        )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"capacity_flag": "busy"},
+        {"available_minutes": 1441},
+        {"planned_questions": -1},
+        {"available_minutes": -1},
+        {"planned_questions": 401},
+        {"capacity_flag": None},
+    ],
+)
+def test_plan_override_constraints_reject_bad_values(hub_db, overrides):
+    with _connect(hub_db) as connection, pytest.raises(sqlite3.IntegrityError):
+        _insert_plan(connection, **overrides)

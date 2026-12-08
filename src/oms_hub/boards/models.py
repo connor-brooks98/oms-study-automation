@@ -18,6 +18,8 @@ RULE_STATUSES = ("provisional", "verified")
 ERROR_TYPES = ("knowledge", "reasoning", "test_taking")
 QUEUE_STATUSES = ("pending_approval", "approved", "synced", "skipped", "already_active")
 CAPACITY_FLAGS = ("light", "normal", "heavy", "exam")
+# A dedicated-phase day override adds a rest day to the event capacity flags.
+PLAN_FLAGS = ("light", "normal", "heavy", "exam", "rest")
 # Feb 2025 NBOME blueprint codes: Dimension 1 competency domains and Dimension 2
 # clinical presentations. A manual value on a miss overrides the system rollup.
 DIM1_CODES = (
@@ -215,6 +217,9 @@ class SchoolEventModel(Base):
     )
     manual_override: Mapped[bool] = mapped_column(default=True, server_default=text("1"))
     last_seen_at: Mapped[str] = mapped_column(String(20))
+    # Schema v46. Calendar sync marks an event gone from the feed; the owner can dismiss one.
+    removed_at: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    dismissed_at: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class AssessmentModel(Base):
@@ -268,6 +273,28 @@ class RelatedSuggestionModel(Base):
     created_at: Mapped[str] = mapped_column(String(20))
 
 
+class DedicatedDayOverrideModel(Base):
+    """The owner's plan for one dedicated-phase day; the pacing engine uses it as-is."""
+
+    __tablename__ = "boards_dedicated_day_plan"
+    __table_args__ = (
+        _one_of("capacity_flag", PLAN_FLAGS, "ck_boards_plan_capacity"),
+        CheckConstraint(
+            "available_minutes >= 0 AND available_minutes <= 1440", name="ck_boards_plan_minutes"
+        ),
+        CheckConstraint(
+            "planned_questions >= 0 AND planned_questions <= 400", name="ck_boards_plan_questions"
+        ),
+    )
+
+    plan_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    capacity_flag: Mapped[str] = mapped_column(String(8))
+    available_minutes: Mapped[int]
+    planned_questions: Mapped[int]
+    is_stamina_day: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
+    updated_at: Mapped[str] = mapped_column(String(20))
+
+
 BOARDS_MODELS = (
     RequirementWeekModel,
     QuestionBlockModel,
@@ -278,4 +305,5 @@ BOARDS_MODELS = (
     SchoolEventModel,
     AssessmentModel,
     RelatedSuggestionModel,
+    DedicatedDayOverrideModel,
 )

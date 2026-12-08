@@ -72,6 +72,10 @@ DEFAULT_CONFIG: Mapping[str, str] = MappingProxyType(
         "last_mac_pull_at": "",
         "last_mac_overdue_count": "0",
         "booked_exam_date": "",
+        "dedicated_start_date": "2027-04-13",
+        "review_min_per_q": "3.0",
+        "dedicated_q_target": "1600",
+        "last_calendar_sync_at": "",
     }
 )
 
