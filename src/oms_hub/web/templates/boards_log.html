@@ -69,6 +69,17 @@
         </div>
         <p class="l1-hint">Optional. Overrides how this miss counts on Strengths &amp; Blueprint; Save to keep it.</p>
       </details>
+      {% if related.get(item.id) %}
+      <div class="l1-related">
+        <h4>Related, not a QID match</h4>
+        {% for card in related[item.id] %}
+        <div class="l1-related-card" data-l1-related="{{ card.id }}">
+          <span>{{ card.card_preview or ("Note " ~ card.note_id) }}</span>
+          <span class="l1-actions"><button type="button" class="btn-outline" data-l1-related-queue="{{ card.id }}">Add to queue</button><button type="button" class="btn-outline" data-l1-related-dismiss="{{ card.id }}">Dismiss</button></span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
       {% if item.matches %}<p class="l1-hint l1-match-note">{% for match in item.matches %}{{ "Queued: " if match.queued else "" }}{{ match.card_preview or ("Note " ~ match.note_id) }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
     </form>
     {% endfor %}

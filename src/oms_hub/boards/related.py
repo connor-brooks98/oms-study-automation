@@ -5,6 +5,7 @@ the stored suggestions later; nothing here queues or unsuspends a card.
 """
 
 import re
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ from oms_hub.boards.models import (
     QuestionBlockModel,
     RelatedSuggestionModel,
 )
-from oms_hub.boards.service import BoardsService
+from oms_hub.boards.service import BoardsNotFound, BoardsService
 
 ANKING_TAG_QUERY = "tag:#AK_Step1_v12::*"
 MAX_TERMS = 4
@@ -140,3 +141,69 @@ def _suggest_for(
         if miss is not None:
             miss.related_searched_at = stamp
     return len(note_ids)
+
+
+@dataclass(frozen=True)
+class RelatedCard:
+    id: str
+    note_id: int
+    card_preview: str | None
+
+
+def suggestions_for_block(service: BoardsService, block_id: str) -> dict[str, list[RelatedCard]]:
+    """Open ("suggested") suggestions for a block's misses, grouped by missed id."""
+    grouped: dict[str, list[RelatedCard]] = {}
+    with service.database.session() as session:
+        rows = session.execute(
+            select(
+                RelatedSuggestionModel.missed_q_id,
+                RelatedSuggestionModel.id,
+                RelatedSuggestionModel.note_id,
+                RelatedSuggestionModel.card_preview,
+            )
+            .join(MissedQuestionModel, MissedQuestionModel.id == RelatedSuggestionModel.missed_q_id)
+            .where(
+                MissedQuestionModel.block_id == block_id,
+                RelatedSuggestionModel.status == "suggested",
+            )
+            .order_by(RelatedSuggestionModel.created_at, RelatedSuggestionModel.note_id)
+        ).all()
+    for missed_id, suggestion_id, note_id, preview in rows:
+        grouped.setdefault(missed_id, []).append(RelatedCard(suggestion_id, note_id, preview))
+    return grouped
+
+
+def queue_suggestion(service: BoardsService, suggestion_id: str) -> str:
+    """Send a suggestion to the approval queue (once per note) and mark it queued."""
+    with service.database.session() as session:
+        suggestion = session.get(RelatedSuggestionModel, suggestion_id)
+        if suggestion is None:
+            raise BoardsNotFound(suggestion_id)
+        if suggestion.status == "suggested":
+            already = session.scalar(
+                select(AnkiQueueItemModel.id).where(
+                    AnkiQueueItemModel.note_id == suggestion.note_id
+                )
+            )
+            if already is None:
+                session.add(
+                    AnkiQueueItemModel(
+                        id=str(uuid4()),
+                        missed_q_id=suggestion.missed_q_id,
+                        note_id=suggestion.note_id,
+                        status="pending_approval",
+                        created_at=to_utc_iso(service.now()),
+                    )
+                )
+            suggestion.status = "queued"
+    return "queued"
+
+
+def dismiss_suggestion(service: BoardsService, suggestion_id: str) -> str:
+    with service.database.session() as session:
+        suggestion = session.get(RelatedSuggestionModel, suggestion_id)
+        if suggestion is None:
+            raise BoardsNotFound(suggestion_id)
+        if suggestion.status == "suggested":
+            suggestion.status = "dismissed"
+    return "dismissed"

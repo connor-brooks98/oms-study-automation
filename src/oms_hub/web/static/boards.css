@@ -109,6 +109,9 @@
 .l1-missed{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:minmax(90px,.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.6fr) auto;gap:10px;align-items:end}
 .l1-missed:first-of-type{border-top:0}
 .l1-missed .l1-match-note{grid-column:1/-1}
+.l1-related{grid-column:1/-1;display:grid;gap:6px}
+.l1-related h4{margin:0;font-size:11px;font-weight:700;color:var(--ink-strong)}
+.l1-related-card{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px}
 .l1-group{border:1px solid var(--line);border-radius:12px;padding:4px 14px;background:#fff}
 .l1-group+.l1-group{margin-top:10px}
 .l1-provisional{margin-left:6px}

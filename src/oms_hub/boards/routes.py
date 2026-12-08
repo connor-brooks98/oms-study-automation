@@ -31,6 +31,7 @@ from oms_hub.boards.charts import score_line, stacked_bars
 from oms_hub.boards.clock import EASTERN, parse_utc_iso
 from oms_hub.boards.models import PROVIDER_NAMES, PROVIDERS
 from oms_hub.boards.qids import InvalidQid, parse_qids
+from oms_hub.boards.related import dismiss_suggestion, queue_suggestion, suggestions_for_block
 from oms_hub.boards.schemas import (
     AssessmentIn,
     AssessmentPatch,
@@ -249,6 +250,20 @@ def tag_missed(request: Request, missed_id: str, patch: MissedPatch) -> JSONResp
         return _json(service.tag_missed(missed_id, patch))
 
 
+@router.post("/api/boards/related/{suggestion_id}/queue")
+def queue_related(request: Request, suggestion_id: str) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json({"status": queue_suggestion(service, suggestion_id)})
+
+
+@router.post("/api/boards/related/{suggestion_id}/dismiss")
+def dismiss_related(request: Request, suggestion_id: str) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json({"status": dismiss_suggestion(service, suggestion_id)})
+
+
 @router.get("/api/boards/weeks")
 def list_weeks(request: Request) -> JSONResponse:
     service = _service(request)
@@ -461,10 +476,12 @@ def log_page(
         limit=100,
     )
     selected = missed = None
+    related: dict[str, list[Any]] = {}
     if block:
         try:
             selected = service.find_block(block)
             missed = service.list_missed(block)
+            related = suggestions_for_block(service, block)
         except BoardsNotFound:
             selected = missed = None
     return _page(
@@ -481,6 +498,7 @@ def log_page(
             "filtered": any(filters.values()),
             "selected": selected,
             "missed": missed,
+            "related": related,
             "undone": undone,
             "duplicate": duplicate,
             "review_labels": _REVIEW_LABELS,

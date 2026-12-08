@@ -4,6 +4,7 @@ from datetime import date
 
 from selectolax.parser import HTMLParser
 
+from oms_hub.boards.models import RelatedSuggestionModel
 from oms_hub.boards.schemas import AnkingIndexRow
 from tests.boards.conftest import block_payload
 
@@ -419,3 +420,43 @@ def test_blueprint_selects_on_missed_row(boards):
     assert dim1.css_first("option[selected]") is None
     assert "open" in blueprint.attributes
     assert "open" not in rows[1].css_first("details.l1-blueprint").attributes
+
+
+def test_log_page_labels_related_cards(boards):
+    block_id = _seed(boards)
+    missed = boards.get(f"/api/boards/blocks/{block_id}/qids").json()["items"][0]
+    with boards.database.session() as session:
+        session.add_all(
+            [
+                RelatedSuggestionModel(
+                    id="s1",
+                    missed_q_id=missed["id"],
+                    note_id=1,
+                    card_preview="<b>Loop</b> diuretics",
+                    search_text="loop",
+                    status="suggested",
+                    created_at="2027-01-07T00:00:00Z",
+                ),
+                RelatedSuggestionModel(
+                    id="s2",
+                    missed_q_id=missed["id"],
+                    note_id=2,
+                    card_preview="Hidden card",
+                    search_text="loop",
+                    status="dismissed",
+                    created_at="2027-01-07T00:00:00Z",
+                ),
+            ]
+        )
+
+    page = _page(boards, f"/boards/log?block={block_id}")
+
+    related = page.css("[data-l1-related]")
+    assert [n.attributes["data-l1-related"] for n in related] == ["s1"]
+    row = related[0].parent
+    assert "Related, not a QID match" in row.text()
+    assert "<b>Loop</b> diuretics" in related[0].text()
+    assert related[0].css_first("b") is None
+    labels = [b.text(strip=True) for b in related[0].css("button")]
+    assert labels == ["Add to queue", "Dismiss"]
+    assert "Hidden card" not in page.html

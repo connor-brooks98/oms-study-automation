@@ -352,6 +352,22 @@
       });
     }
 
+    for (const button of documentRef.querySelectorAll("[data-l1-related-queue], [data-l1-related-dismiss]")) {
+      button.addEventListener("click", async () => {
+        const queueId = button.dataset.l1RelatedQueue;
+        const id = queueId || button.dataset.l1RelatedDismiss;
+        const card = button.closest("[data-l1-related]");
+        for (const peer of card.querySelectorAll("button")) peer.disabled = true;
+        try {
+          await send(documentRef, fetchImpl, "POST", `/api/boards/related/${encodeURIComponent(id)}/${queueId ? "queue" : "dismiss"}`);
+          reload();
+        } catch (error) {
+          for (const peer of card.querySelectorAll("button")) peer.disabled = false;
+          showStatus(card.closest("form")?.querySelector(".l1-status"), error.message, "error");
+        }
+      });
+    }
+
     // ---- Assessments -------------------------------------------------------
     for (const card of documentRef.querySelectorAll("form[data-l1-assessment], form[data-l1-assessment-new]")) {
       const status = card.querySelector(".l1-status");

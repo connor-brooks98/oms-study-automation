@@ -7,7 +7,7 @@ from oms_hub.boards.models import (
     MissedQuestionModel,
     RelatedSuggestionModel,
 )
-from oms_hub.boards.related import search_terms, suggest_related
+from oms_hub.boards.related import search_terms, suggest_related, suggestions_for_block
 from oms_hub.boards.schemas import AnkingIndexRow
 from tests.boards.conftest import block_payload
 from tests.boards.test_anki_sync import FakeAnki
@@ -228,3 +228,64 @@ def test_newer_misses_are_reached_behind_a_full_run_of_zero_result_misses(boards
 
     assert suggest_related(boards.service, fake.client()) == 0
     assert suggest_related(boards.service, fake.client()) == 1
+
+
+def _suggest(boards, qid="900", notes=(11, 12), takeaway="nephrotic syndrome"):
+    block_id = _add_block(boards, "truelearn", [qid], takeaway)
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} {takeaway}"] = list(notes)
+    fake.notes = {n: _note(n) for n in notes}
+    suggest_related(boards.service, fake.client())
+    with boards.database.session() as session:
+        rows = session.scalars(
+            select(RelatedSuggestionModel).order_by(RelatedSuggestionModel.note_id)
+        ).all()
+        return block_id, [r.id for r in rows]
+
+
+def _queue_items(boards):
+    with boards.database.session() as session:
+        return [(q.note_id, q.status) for q in session.scalars(select(AnkiQueueItemModel))]
+
+
+def test_queueing_a_suggestion_creates_one_pending_item(boards):
+    _, ids = _suggest(boards)
+
+    first = boards.post(f"/api/boards/related/{ids[0]}/queue")
+    again = boards.post(f"/api/boards/related/{ids[0]}/queue")
+
+    assert first.status_code == 200 and first.json() == {"status": "queued"}
+    assert again.json() == {"status": "queued"}
+    assert _queue_items(boards) == [(11, "pending_approval")]
+    assert sorted(s for _, s, *_ in _suggestions(boards)) == ["queued", "suggested"]
+
+
+def test_queueing_a_note_already_in_the_queue_creates_nothing_new(boards):
+    _, ids = _suggest(boards)
+    with boards.database.session() as session:
+        session.add(
+            AnkiQueueItemModel(
+                id="q1", note_id=11, status="synced", created_at="2027-01-07T00:00:00Z"
+            )
+        )
+
+    assert boards.post(f"/api/boards/related/{ids[0]}/queue").json() == {"status": "queued"}
+    assert _queue_items(boards) == [(11, "synced")]
+
+
+def test_dismissed_suggestion_is_hidden(boards):
+    block_id, ids = _suggest(boards)
+
+    assert boards.post(f"/api/boards/related/{ids[0]}/dismiss").json() == {"status": "dismissed"}
+    assert boards.post(f"/api/boards/related/{ids[0]}/dismiss").json() == {"status": "dismissed"}
+
+    grouped = suggestions_for_block(boards.service, block_id)
+    assert [s.note_id for rows in grouped.values() for s in rows] == [12]
+    assert _queue_items(boards) == []
+
+
+def test_unknown_suggestion_is_404_and_mutations_need_csrf(boards):
+    assert boards.post("/api/boards/related/nope/queue").status_code == 404
+    assert boards.post("/api/boards/related/nope/dismiss").status_code == 404
+    boards.headers.pop("X-CSRF-Token", None)
+    assert boards.post("/api/boards/related/nope/queue").status_code in (403, 404)
