@@ -199,3 +199,21 @@ def test_shell_css_bridges_old_components():
         ".hub .progress-bar",
     ):
         assert rule in bridge, rule
+
+
+@pytest.mark.parametrize(
+    ("path", "title"),
+    [
+        ("/settings", "Settings"),
+        ("/uploads", "Upload lecture materials"),
+        ("/lectures/exams/2/passes?subject=Renal", "Exam 2 passes"),
+    ],
+)
+def test_restyled_pages_title_in_topbar(hub, path, title):
+    """Part C5: the topbar carries the title; no page draws the old in-page header."""
+    page = _page(hub, path)
+
+    assert page.css_first(".topbar h1").text(strip=True) == title
+    assert len(page.css("h1")) == 1
+    assert page.css_first(".main .hub") is not None
+    assert page.css_first(".sh-title") is None

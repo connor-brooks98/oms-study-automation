@@ -756,3 +756,24 @@
 .uploads-hub [data-process-message] { margin: 12px 0; }
 .uploads-hub .process-card { border-radius: var(--radius-row); background: var(--bg-card-soft); }
 .uploads-hub .process-card h2 { font-size: 14px; }
+
+/* ---- Part C5: settings, uploads, exam passes, tracker preview, artifact text ---- */
+.hub.settings-page .settings-disclosure { padding: 0; overflow: hidden; }
+.hub.settings-page .settings-disclosure > summary { min-height: 0; padding: 20px 22px; }
+.hub.settings-page .settings-disclosure-content { padding: 0 22px 22px; }
+.hub.settings-page .settings-disclosure .sh-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.hub .upload-workbench { gap: 24px; align-items: start; }
+.hub .upload-workbench .upload-form { padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--bg-page); }
+.hub .upload-assignment > summary { font-size: 14px; color: var(--ink-strong); }
+.hub .upload-for { margin: 0; }
+.hub .info-card strong { display: block; margin-bottom: 4px; font-size: 14px; color: var(--ink-strong); }
+.hub .info-card p { margin: 0; font-size: 13px; color: var(--ink-muted); }
+.hub.exam-pass-page .exam-pass-overview { padding: 0; overflow: hidden; }
+.hub.exam-pass-page .exam-pass-overview__heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.hub.exam-pass-page .exam-countdown__time { font-family: inherit; font-size: 12px; }
+.hub.tracker-preview-page .mini-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.hub.artifact-text pre { margin: 0; padding: 0; border: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
+@media (max-width: 760px) {
+  .hub .upload-workbench { grid-template-columns: minmax(0, 1fr); }
+  .hub.tracker-preview-page .mini-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

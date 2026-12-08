@@ -1,18 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Settings · Study Hub{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block page_subtitle %}OpenAI key, transcript cleaning prompt and lecture exam tracker.{% endblock %}
 {% block content %}
 {% set months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") %}
 {% macro when(stamp) %}{{ months[(stamp[5:7]|int) - 1] }} {{ stamp[8:10]|int }}, {{ stamp[:4] }} · {{ stamp[11:16] }}{% endmacro %}
-<section class="page-shell sh-container settings-page">
-  <div class="page-heading sh-header">
-    <div>
-      <p class="eyebrow sh-eyebrow">Configuration</p>
-      <h1 class="sh-title">Settings</h1>
-      <p class="page-summary sh-subtitle">OpenAI key, transcript cleaning prompt, and lecture exam tracker.</p>
-    </div>
-  </div>
+<section class="hub settings-page">
 
-  <details class="settings-disclosure t-accordion" open>
+  <details class="settings-disclosure card-white t-accordion" open>
     <summary>
       <span class="settings-disclosure-summary">
         <span class="mono-label">Transcript cleaning model</span>
@@ -70,7 +65,7 @@
     </section>
   </details>
 
-  <details class="settings-disclosure t-accordion" open>
+  <details class="settings-disclosure card-white t-accordion" open>
     <summary>
       <span class="settings-disclosure-summary">
         <span class="mono-label">Cleaning instructions</span>
@@ -91,7 +86,7 @@
     </section>
   </details>
 
-  <details class="settings-disclosure t-accordion">
+  <details class="settings-disclosure card-white t-accordion">
     <summary>
       <span class="settings-disclosure-summary">
         <span class="mono-label">Course structure</span>

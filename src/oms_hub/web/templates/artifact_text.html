@@ -1,13 +1,10 @@
 {% extends "base.html" %}
+{% block title %}{{ title }} · Study Hub{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block topbar_actions %}{% if download_url %}<a class="btn-primary" href="{{ download_url }}">Download transcript</a>{% endif %}{% endblock %}
 {% block content %}
-<section class="page-shell sh-container--narrow artifact-text">
-  <a class="artifact-back" href="/">← Back to dashboard</a>
-  <header class="artifact-text-heading sh-header">
-    <h1 class="sh-title">{{ title }}</h1>
-    {% if download_url %}
-    <a class="button primary sh-btn sh-btn--primary" href="{{ download_url }}">Download transcript</a>
-    {% endif %}
-  </header>
-  <pre>{{ content }}</pre>
+<section class="hub artifact-text">
+  <a class="text-link artifact-back" href="/lectures">← Lecture library</a>
+  <div class="card-white artifact-text-body"><pre>{{ content }}</pre></div>
 </section>
 {% endblock %}
