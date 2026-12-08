@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from oms_hub.boards.models import DIM1_CODES, DIM2_CODES
+from oms_hub.boards.models import DIM1_CODES, DIM2_CODES, PLAN_FLAGS
 
 Provider = Literal["truelearn", "uworld", "amboss"]
 TimingMode = Literal["timed", "untimed"]
@@ -441,3 +441,29 @@ class ClearanceBanner(BaseModel):
     source_name: str | None
     preferred_exam_date: date
     booked_exam_date: date | None
+
+
+PlanFlag = Literal[PLAN_FLAGS]  # type: ignore[valid-type]
+
+
+class PacingPatch(_Strict):
+    target_exam_date: date | None = None
+    dedicated_q_target: int | None = Field(default=None, ge=0, le=10000)
+    review_min_per_q: float | None = Field(default=None, ge=0.5, le=10)
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if (
+            self.target_exam_date is None
+            and self.dedicated_q_target is None
+            and self.review_min_per_q is None
+        ):
+            raise ValueError("Give at least one pacing value to change.")
+        return self
+
+
+class DayOverrideIn(_Strict):
+    capacity_flag: PlanFlag
+    available_minutes: int = Field(ge=0, le=1440)
+    planned_questions: int = Field(ge=0, le=400)
+    is_stamina_day: bool = False

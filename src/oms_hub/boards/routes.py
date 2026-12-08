@@ -7,6 +7,7 @@ import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 from urllib.parse import urlencode
@@ -37,10 +38,12 @@ from oms_hub.boards.schemas import (
     AssessmentPatch,
     BlockIn,
     BlockPatch,
+    DayOverrideIn,
     DisciplineTag,
     EventIn,
     EventPatch,
     MissedPatch,
+    PacingPatch,
     Provider,
     QidPaste,
     QueueDecision,
@@ -342,6 +345,35 @@ def delete_event(request: Request, external_id: str) -> Response:
     service = _mutation(request)
     with _errors():
         service.delete_event(external_id)
+    return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.get("/api/boards/plan")
+def get_plan(request: Request) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json(service.dedicated_plan())
+
+
+@router.post("/api/boards/plan/recalculate")
+def recalculate_plan(request: Request, patch: PacingPatch) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.update_pacing(patch))
+
+
+@router.patch("/api/boards/plan/day/{day}")
+def set_plan_day(request: Request, day: date, body: DayOverrideIn) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.set_day_override(day, body))
+
+
+@router.delete("/api/boards/plan/day/{day}")
+def clear_plan_day(request: Request, day: date) -> Response:
+    service = _mutation(request)
+    with _errors():
+        service.clear_day_override(day)
     return Response(status_code=204, headers=_NO_STORE)
 
 

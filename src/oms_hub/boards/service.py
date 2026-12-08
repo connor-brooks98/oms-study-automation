@@ -28,13 +28,16 @@ from oms_hub.boards.models import (
     PROVIDER_NAMES,
     AnkingQidIndexModel,
     AnkiQueueItemModel,
+    AssessmentModel,
     BoardsConfigModel,
+    DedicatedDayOverrideModel,
     MissedQuestionModel,
     QuestionBlockModel,
     RelatedSuggestionModel,
     RequirementWeekModel,
     SchoolEventModel,
 )
+from oms_hub.boards.pacing import DayOverride, DedicatedPlan, PacingInputs, plan
 from oms_hub.boards.schemas import (
     AnkingIndexRow,
     AnkingMatch,
@@ -44,6 +47,7 @@ from oms_hub.boards.schemas import (
     BlockPatch,
     BoardsSettings,
     Countdown,
+    DayOverrideIn,
     EventIn,
     EventOut,
     EventPatch,
@@ -51,6 +55,7 @@ from oms_hub.boards.schemas import (
     MissedOut,
     MissedPatch,
     NextBlockHint,
+    PacingPatch,
     QueueCard,
     QueueDecision,
     QueueGroup,
@@ -722,6 +727,98 @@ class BoardsService:
                 raise BoardsNotFound(external_id)
             session.delete(row)
 
+    # -- dedicated plan ----------------------------------------------------
+
+    def dedicated_plan(self) -> DedicatedPlan:
+        today = self._today()
+        with self._database.session() as session:
+            config = _config(session)
+            start = date.fromisoformat(config["dedicated_start_date"])
+            window_start = to_utc_iso(datetime.combine(start, time(0), tzinfo=EASTERN))
+            window_end = to_utc_iso(datetime.combine(today, time(0), tzinfo=EASTERN))
+            done = (
+                session.scalar(
+                    select(func.coalesce(func.sum(QuestionBlockModel.attempted), 0)).where(
+                        QuestionBlockModel.deleted_at.is_(None),
+                        QuestionBlockModel.completed_at >= window_start,
+                        QuestionBlockModel.completed_at < window_end,
+                    )
+                )
+                or 0
+            )
+            fixed = frozenset(
+                date.fromisoformat(value)
+                for value in session.scalars(
+                    select(AssessmentModel.exam_date).where(
+                        AssessmentModel.exam_type == "comsae", AssessmentModel.exam_date != ""
+                    )
+                )
+            )
+            flags: dict[date, str] = {}
+            for event in _active_events(session):
+                day = date.fromisoformat(event.event_date)
+                if day not in flags or CAPACITY_FLAGS.index(event.capacity_flag) > (
+                    CAPACITY_FLAGS.index(flags[day])
+                ):
+                    flags[day] = event.capacity_flag
+            overrides = {
+                date.fromisoformat(row.plan_date): DayOverride(
+                    capacity_flag=row.capacity_flag,
+                    available_minutes=row.available_minutes,
+                    planned_questions=row.planned_questions,
+                    is_stamina_day=bool(row.is_stamina_day),
+                )
+                for row in session.scalars(select(DedicatedDayOverrideModel))
+            }
+            return plan(
+                PacingInputs(
+                    today=today,
+                    dedicated_start=start,
+                    target_exam_date=date.fromisoformat(config["target_exam_date"]),
+                    q_target_remaining=max(0, int(config["dedicated_q_target"]) - int(done)),
+                    review_min_per_q=float(config["review_min_per_q"]),
+                    fixed_exam_dates=fixed,
+                    event_flags=flags,
+                    overrides=overrides,
+                )
+            )
+
+    def update_pacing(self, patch: PacingPatch) -> DedicatedPlan:
+        changes = patch.model_dump(exclude_none=True)
+        with self._database.session() as session:
+            config = _config(session)
+            start = date.fromisoformat(config["dedicated_start_date"])
+            target = changes.get("target_exam_date")
+            if target is not None and target < start:
+                raise BoardsInvalid("The exam date cannot be before the dedicated start.")
+            stamp = self._stamp()
+            for key, value in changes.items():
+                text_value = value.isoformat() if isinstance(value, date) else str(value)
+                _set_config(session, key, text_value, stamp)
+        return self.dedicated_plan()
+
+    def set_day_override(self, day: date, body: DayOverrideIn) -> DedicatedPlan:
+        with self._database.session() as session:
+            _check_plan_day(session, day)
+            row = session.get(DedicatedDayOverrideModel, day.isoformat())
+            if row is None:
+                row = DedicatedDayOverrideModel(plan_date=day.isoformat())
+                session.add(row)
+            row.capacity_flag = body.capacity_flag
+            row.available_minutes = body.available_minutes
+            row.planned_questions = body.planned_questions
+            row.is_stamina_day = body.is_stamina_day
+            row.updated_at = self._stamp()
+        return self.dedicated_plan()
+
+    def clear_day_override(self, day: date) -> DedicatedPlan:
+        with self._database.session() as session:
+            row = session.get(DedicatedDayOverrideModel, day.isoformat())
+            if row is None:
+                raise BoardsNotFound(day.isoformat())
+            session.delete(row)
+        return self.dedicated_plan()
+
     # -- export -----------------------------------------------------------
 
     def export_tables(self) -> dict[str, list[dict[str, Any]]]:
@@ -846,6 +943,22 @@ def _block(session: Session, block_id: str) -> QuestionBlockModel:
 def _config(session: Session) -> dict[str, str]:
     stored = {row.key: row.value for row in session.scalars(select(BoardsConfigModel))}
     return {**DEFAULT_CONFIG, **stored}
+
+
+def _active_events(session: Session) -> Sequence[SchoolEventModel]:
+    """Calendar events still in force: not removed by a sync and not dismissed by the owner."""
+    return session.scalars(
+        select(SchoolEventModel).where(
+            SchoolEventModel.removed_at.is_(None), SchoolEventModel.dismissed_at.is_(None)
+        )
+    ).all()
+
+
+def _check_plan_day(session: Session, day: date) -> None:
+    config = _config(session)
+    start = date.fromisoformat(config["dedicated_start_date"])
+    if not start <= day <= date.fromisoformat(config["target_exam_date"]):
+        raise BoardsInvalid("Pick a day between the dedicated start and the exam date.")
 
 
 def _set_config(session: Session, key: str, value: str, stamp: str) -> None:
