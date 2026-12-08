@@ -164,6 +164,10 @@ def _dashboard_context(request: Request) -> dict[str, object]:
                 for subject, exams in grouped.items()
             ],
             "review_count": review_count,
+            # Everything waiting on the owner on the Uploads & processing page.
+            "attention_count": review_count
+            + len(ingestion.list_quarantined())
+            + len(ingestion.list_proposed_revisions()),
         }
 
 

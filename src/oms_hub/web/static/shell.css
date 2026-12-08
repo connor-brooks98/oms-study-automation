@@ -665,3 +665,39 @@
   .hub .form-grid { grid-template-columns: minmax(0, 1fr); }
   .hub .setting-line { flex-wrap: wrap; }
 }
+
+/* Lecture library (/lectures) */
+.library-hub .library-search { flex: 0 1 300px; min-width: 0; }
+.library-hub .library-search input { width: 100%; }
+.library-hub .library-search-status:empty { display: none; }
+.hub .course-panel > .course-toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 16px; border: 0; border-radius: 0; background: transparent;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--ink-strong);
+  text-align: left; cursor: pointer;
+}
+.hub .course-panel > .course-toggle:hover { background: var(--bg-card-soft); }
+.hub .course-panel .course-name { min-width: 0; overflow-wrap: anywhere; }
+.hub .course-panel .chevron {
+  margin-left: auto; font-size: 21px; line-height: 1; color: var(--ink-muted);
+  transition: transform .15s;
+}
+.hub .course-panel .exam-heading .chevron { margin-left: 0; font-size: 18px; }
+.hub .course-panel [aria-expanded="true"] > .chevron { transform: rotate(90deg); }
+.hub .course-panel > .course-body { margin: 0; padding: 0 14px 14px; border: 0; }
+.hub .course-panel .exam-heading { justify-content: flex-start; margin: 0; padding: 9px 0; border: 0; background: none; }
+.hub .course-panel .exam-heading > .exam-toggle {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+}
+.hub .course-panel .exam-heading > .exam-toggle:hover { background: var(--bg-card-soft); }
+.hub .course-panel .exam-overview-link { font-size: 13px; font-weight: 600; color: var(--blue); text-decoration: none; }
+.hub .course-panel .exam-overview-link:hover { text-decoration: underline; }
+.hub .course-panel .exam-count { margin: 0 0 0 auto; padding: 0; font-family: inherit; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.hub .course-panel .lecture-list { margin: 0 0 6px; padding: 0; border: 0; gap: 8px; }
+.hub .course-panel .lecture-row { display: grid; color: inherit; }
+.hub .course-panel .lecture-title small {
+  display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--ink-muted);
+}
+.hub .course-panel .file-flags { font: inherit; }
+.hub .course-panel .row-progress { min-width: 0; text-align: left; font-family: inherit; font-size: 10px; line-height: inherit; color: #526076; }

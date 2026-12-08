@@ -75,3 +75,17 @@ def test_exam_passes_explains_configured_count_and_keeps_dynamic_rows(tmp_path):
     assert "completed / configured passes" in page.text
     assert "seven-pass target" in page.text
     assert "/studio" not in page.text
+
+
+def test_library_shows_material_counts(tmp_path):
+    """Part C2: the library opens with lecture, ready and attention counts."""
+    app, _ = app_with_lecture(tmp_path)
+    document = HTMLParser(TestClient(app).get("/lectures").text)
+
+    metrics = {
+        node.css("span")[0].text(strip=True): node.css_first("strong").text(strip=True)
+        for node in document.css(".mini-stats .metric")
+    }
+    assert metrics == {"Lectures": "1", "Materials ready": "0", "Needs attention": "0"}
+    link = document.css_first('.topbar a[href="/processes"]')
+    assert link.text(strip=True) == "Uploads & processing"
