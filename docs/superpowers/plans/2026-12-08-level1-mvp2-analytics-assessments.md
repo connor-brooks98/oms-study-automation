@@ -378,7 +378,7 @@ Part A and Part B are built on branch `claude/level1-mvp2`. The sections above a
 | Search runs on every unmatched TrueLearn or UWorld miss | Only misses from the last 14 days, at most 25 per run. A miss is searched once: `related_searched_at` is set even when nothing is found. A miss whose search raised an Anki error is left unsearched and retried on the next run. | Bounds a run. The mark stops repeat searching of misses that found nothing. |
 | Suggestions stop at "Anki is closed or the queue is paused" | The step is also skipped when the pull was interrupted. | A half-finished pull should not start a search. |
 | Block topic and takeaway only | The idea doc also named the system tag as a search source. The built search does not use it. | Follows the owner's default for open question 4. |
-| Queue and Dismiss for any suggestion | Both answer 404 when the miss's block has been undone. | A suggestion on an undone block must not reach the queue. |
+| Queue and Dismiss for any suggestion | Both answer 409 ("This block was undone. Restore it before editing.") when the miss's block has been undone, like every other edit on an undone block. | A suggestion on an undone block must not reach the queue. |
 
 **Notes**
 

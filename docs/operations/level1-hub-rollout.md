@@ -208,6 +208,10 @@ version 45 database.
 - Overall accuracy, with filters for bank (All, TrueLearn, UWorld, AMBOSS) and
   date range. Blocks marked "not counted toward DOSYS" still count here,
   because this page is about performance, not compliance.
+- A Mode filter (Timed mixed, Untimed mixed, Targeted, All modes). Modes are
+  never pooled unless you pick All modes. The default shows timed mixed
+  first-pass blocks. When the filter hides every logged block, the page says
+  how many it hides.
 - A pinned OMM row, with no link. AnKing Step 1 has no OMM section to link to.
 - The top three weak topics. A topic is a system tag, or system and discipline
   when the discipline is known. `Unknown` systems are never ranked.
@@ -247,13 +251,22 @@ now runs one more step.
   words come from the miss's takeaway and block topic, up to four words of four
   letters or more. If nothing matches, it drops the last word and tries again.
 - Limits: TrueLearn and UWorld misses from the last 14 days, up to 25 misses
-  per run, up to 10 cards per miss. Each miss is searched once.
+  per run, up to 10 cards per miss. Each miss is searched once, and again only
+  after its takeaway changes.
 - AMBOSS misses get no suggestions. AMBOSS has its own system for review.
 - The Log page lists them under "Related, not a QID match", with **Add to
   queue** and **Dismiss**. Add to queue creates a `pending_approval` item in
   the normal Anki queue. The 10-a-day cap and the backlog pause still apply,
   and a card is unsuspended only after you approve it there.
-- Queue and Dismiss answer 404 for a block that has been undone.
+- Queue and Dismiss answer 409 ("This block was undone. Restore it before
+  editing.") for a block that has been undone, like every other edit on it.
+- Saving a new takeaway on a miss clears its open suggestions, and the next
+  pull searches again with the takeaway's words. Queued and dismissed cards
+  stay as they are.
+- Adding a card to the queue or dismissing it does the same to that card under
+  the block's other misses, so it is not offered twice.
+- If the suggestion step fails unexpectedly, the pull still prints its summary
+  line, ending in `suggested=error`.
 
 ### What to check after an approved deploy
 
@@ -265,5 +278,6 @@ now runs one more step.
    `boards-pull.out.log` ends in `suggested=N`, and the Log page shows the
    suggestions under that miss.
 4. Add one suggestion to the queue. It appears on the Anki Queue page as
-   pending approval and is not unsuspended until you approve it.
+   pending approval, with its preview and the label "Related, not a QID
+   match", and is not unsuspended until you approve it.
 5. Run a pull with Anki closed. It exits 0 and prints no `suggested=` value.

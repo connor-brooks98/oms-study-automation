@@ -540,6 +540,7 @@ _ANALYTICS_PATH = "/boards/analytics"
 _DEFAULT_FILTERS = AnalyticsFilters()
 _MODE_CHIPS: tuple[tuple[str, tuple[str, str, str]], ...] = (
     ("Timed mixed", ("mixed", "timed", "first_pass")),
+    ("Untimed mixed", ("mixed", "untimed", "first_pass")),
     ("Targeted", ("targeted", "all", "first_pass")),
     ("All modes", ("all", "all", "all")),
 )
@@ -658,8 +659,19 @@ def _grid_rows(cells: list[GridCell]) -> tuple[list[str], list[tuple[str, list[G
     ]
 
 
-def _analytics_context(summary: AnalyticsSummary, filters: AnalyticsFilters) -> dict[str, object]:
+def _hidden_text(has_blocks: bool, logged: int) -> str | None:
+    """When the filter keeps no block but some are logged, say how many it hides."""
+    if has_blocks or not logged:
+        return None
+    noun, verb = ("block", "is") if logged == 1 else ("blocks", "are")
+    return f"{logged} logged {noun} {verb} hidden by this filter. Try another mode."
+
+
+def _analytics_context(
+    summary: AnalyticsSummary, filters: AnalyticsFilters, logged: int
+) -> dict[str, object]:
     columns, rows = _grid_rows(summary.grid)
+    has_blocks = bool(summary.accuracy_trend)
     logged_errors = sum(
         week.knowledge + week.reasoning + week.test_taking + week.untyped
         for week in summary.error_type_trend
@@ -669,7 +681,8 @@ def _analytics_context(summary: AnalyticsSummary, filters: AnalyticsFilters) -> 
         "summary": summary,
         "chips": _filter_chips(filters),
         "filter_words": _filter_words(filters),
-        "has_blocks": bool(summary.accuracy_trend),
+        "has_blocks": has_blocks,
+        "hidden_text": _hidden_text(has_blocks, logged),
         "grid_columns": columns,
         "grid_rows": rows,
         "error_chart": stacked_bars(summary.error_type_trend) if logged_errors else None,
@@ -697,7 +710,9 @@ def analytics_page(
     today = service.eastern_today()
     blocks, misses = load_facts(service.database, filters, today)
     summary = summarize(blocks, misses, filters, today, load_blueprint())
-    return _page(request, "boards_analytics.html", _analytics_context(summary, filters))
+    return _page(
+        request, "boards_analytics.html", _analytics_context(summary, filters, len(blocks))
+    )
 
 
 # -- Assessments & Clearance -------------------------------------------------
@@ -723,7 +738,9 @@ def assessments_page(request: Request) -> HTMLResponse:
     comsae = [
         (row.exam_date, row.score_value)
         for row in rows
-        if row.score_unit == "comsae_3digit" and row.score_value is not None
+        if row.exam_type == "comsae"
+        and row.score_unit == "comsae_3digit"
+        and row.score_value is not None
     ]
     return _page(
         request,

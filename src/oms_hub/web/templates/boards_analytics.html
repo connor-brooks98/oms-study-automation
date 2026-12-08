@@ -53,7 +53,7 @@
     {% elif has_blocks %}
     {{ l1.no_data("No topic has 10 or more misses logged across 2 or more blocks yet.") }}
     {% else %}
-    {{ l1.no_data() }}
+    {{ l1.no_data(hidden_text) }}
     {% endif %}
   </section>
 
@@ -72,7 +72,7 @@
       </table>
     </div>
     {% else %}
-    {{ l1.no_data() }}
+    {{ l1.no_data(hidden_text) }}
     {% endif %}
   </section>
 
@@ -83,7 +83,7 @@
       <ul class="chart-legend" aria-label="Legend">{% for key, label in error_series %}<li><span class="chart-swatch chart-swatch--{{ key }}" aria-hidden="true"></span>{{ label }}</li>{% endfor %}</ul>
       {{ charts.bar_chart(error_chart) }}
       {% else %}
-      {{ l1.no_data() }}
+      {{ l1.no_data(hidden_text) }}
       {% endif %}
     </section>
     <section class="card-white" aria-labelledby="l1-accuracy-title">
@@ -91,7 +91,7 @@
       {% if accuracy_chart %}
       {{ charts.line_chart(accuracy_chart) }}
       {% else %}
-      {{ l1.no_data() }}
+      {{ l1.no_data(hidden_text) }}
       {% endif %}
     </section>
   </div>

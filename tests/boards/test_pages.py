@@ -460,3 +460,130 @@ def test_log_page_labels_related_cards(boards):
     labels = [b.text(strip=True) for b in related[0].css("button")]
     assert labels == ["Add to queue", "Dismiss"]
     assert "Hidden card" not in page.html
+
+
+def test_analytics_default_view_says_how_many_blocks_the_mode_filter_hides(boards):
+    for day in ("05", "06", "07"):
+        boards.post(
+            "/api/boards/blocks",
+            json=block_payload(timing_mode="untimed", completed_at=f"2027-01-{day}T10:00:00-05:00"),
+        )
+
+    page = _page(boards, "/boards/analytics")
+
+    hidden = "3 logged blocks are hidden by this filter. Try another mode."
+    assert hidden in page.css_first("[data-l1-top]").text()
+    assert page.css("svg.chart-svg") == []
+    nav = page.css_first('nav.l1-chips[aria-label="Mode"]')
+    untimed = next(a for a in nav.css("a") if a.text(strip=True) == "Untimed mixed")
+    href = untimed.attributes["href"]
+    assert "timing_mode=untimed" in href
+    assert "selection_mode" not in href and "pass_type" not in href
+
+    shown = _page(boards, href)
+    assert "hidden by this filter" not in shown.text()
+    mode = shown.css_first('nav.l1-chips[aria-label="Mode"] a[aria-current="true"]')
+    assert mode.text(strip=True) == "Untimed mixed"
+    assert shown.css_first("svg.chart-svg") is not None
+    assert "Showing first-pass, untimed, mixed blocks" in shown.text()
+
+
+def test_analytics_hidden_count_is_singular_for_one_block(boards):
+    boards.post("/api/boards/blocks", json=block_payload(timing_mode="untimed"))
+
+    text = _page(boards, "/boards/analytics").text()
+
+    assert "1 logged block is hidden by this filter. Try another mode." in text
+
+
+def test_assessments_chart_skips_a_three_digit_uworld_self_assessment(boards):
+    created = boards.post(
+        "/api/boards/assessments",
+        json={
+            "name": "UWorld SA 1",
+            "exam_type": "uworld_sa",
+            "exam_date": "2027-02-01",
+            "score_value": 517,
+            "score_unit": "comsae_3digit",
+            "target_threshold": 450,
+        },
+    )
+    assert created.status_code == 201
+
+    chart = _page(boards, "/boards/assessments").css_first("[data-l1-comsae]")
+
+    assert chart.css("circle.chart-point") == []
+    assert "517" not in chart.text()
+
+
+def test_queue_page_shows_related_cards_with_their_preview_and_a_marker(boards):
+    block_id = _seed(boards)
+    boards.service.upsert_anking_index(
+        [
+            AnkingIndexRow(
+                provider="uworld",
+                raw_qid="7777",
+                note_id=4242,
+                card_preview="Another QID's preview",
+                source_tag="#AK_Step1_v12::#UWorld::7777",
+                snapshot_date=date(2027, 1, 1),
+            )
+        ]
+    )
+    items = boards.get(f"/api/boards/blocks/{block_id}/qids").json()["items"]
+    unmatched = next(item for item in items if item["raw_qid"] == "0102")
+    with boards.database.session() as session:
+        session.add_all(
+            [
+                RelatedSuggestionModel(
+                    id="r1",
+                    missed_q_id=unmatched["id"],
+                    note_id=4242,
+                    card_preview="<b>Loop</b> diuretics",
+                    search_text="loop",
+                    status="suggested",
+                    created_at="2027-01-07T00:00:00Z",
+                ),
+                RelatedSuggestionModel(
+                    id="r2",
+                    missed_q_id=unmatched["id"],
+                    note_id=5151,
+                    card_preview="Thiazides",
+                    search_text="loop",
+                    status="suggested",
+                    created_at="2027-01-07T00:00:00Z",
+                ),
+            ]
+        )
+    assert boards.post("/api/boards/related/r1/queue").status_code == 200
+    assert boards.post("/api/boards/related/r2/queue").status_code == 200
+
+    response = boards.get("/boards/queue")
+    page = HTMLParser(response.text)
+
+    rows = {
+        row.css_first("input").attributes["data-l1-card"]: row for row in page.css(".l1-card-row")
+    }
+    assert len(rows) == 3
+    by_text = {row.text(): row for row in rows.values()}
+    exact = next(row for text, row in by_text.items() if "Digoxin" in text)
+    loop = next(row for text, row in by_text.items() if "diuretics" in text)
+    thiazide = next(row for text, row in by_text.items() if "Thiazides" in text)
+    assert exact.css("[data-l1-related-marker]") == []
+    assert "#COMBANK::0101" in exact.text()
+    for row in (loop, thiazide):
+        assert row.css_first("[data-l1-related-marker]").text(strip=True) == (
+            "Related, not a QID match"
+        )
+    assert "<b>Loop</b> diuretics" in loop.text()
+    assert loop.css_first("b") is None
+    assert "Another QID's preview" not in response.text
+    assert "7777" not in response.text
+    assert "(no preview)" not in response.text
+    assert "style=" not in loop.html
+    cards = [c for g in boards.get("/api/boards/queue").json()["groups"] for c in g["items"]]
+    assert sorted((c["note_id"], c["related"]) for c in cards) == [
+        (4242, True),
+        (5151, True),
+        (9001, False),
+    ]

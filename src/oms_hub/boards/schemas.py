@@ -260,6 +260,8 @@ class QueueCard(BaseModel):
     card_preview: str | None
     source_tag: str | None
     created_at: str
+    # True for a related (keyword) suggestion the owner queued: not a QID match.
+    related: bool = False
 
 
 class QueueGroup(BaseModel):

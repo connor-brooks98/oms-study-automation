@@ -21,7 +21,7 @@ from oms_hub.boards.models import (
     QuestionBlockModel,
     RelatedSuggestionModel,
 )
-from oms_hub.boards.service import BoardsNotFound, BoardsService
+from oms_hub.boards.service import UNDONE_BLOCK, BoardsConflict, BoardsNotFound, BoardsService
 
 ANKING_TAG_QUERY = "tag:#AK_Step1_v12::*"
 MAX_TERMS = 4
@@ -48,7 +48,10 @@ def _candidates(service: BoardsService) -> list[tuple[str, list[str]]]:
     cutoff = to_utc_iso(service.now() - timedelta(days=WINDOW_DAYS))
     found: list[tuple[str, list[str]]] = []
     with service.database.session() as session:
-        suggested = select(RelatedSuggestionModel.missed_q_id)
+        # Open suggestions wait for the owner; a new takeaway clears them and the stamp.
+        suggested = select(RelatedSuggestionModel.missed_q_id).where(
+            RelatedSuggestionModel.status == "suggested"
+        )
         rows = session.execute(
             select(
                 MissedQuestionModel.id, MissedQuestionModel.takeaway, QuestionBlockModel.block_topic
@@ -116,7 +119,8 @@ def _suggest_for(
     per_miss: int,
 ) -> int:
     note_ids, used = _find(anki, terms)
-    note_ids = [note for note in note_ids if note not in queued][:per_miss]
+    decided = _decided_notes(service, miss_id)
+    note_ids = [note for note in note_ids if note not in queued and note not in decided][:per_miss]
     previews: dict[int, str | None] = {}
     if note_ids:
         previews = {
@@ -142,6 +146,28 @@ def _suggest_for(
         if miss is not None:
             miss.related_searched_at = stamp
     return len(note_ids)
+
+
+def _decided_notes(service: BoardsService, miss_id: str) -> set[int]:
+    """Notes not to offer again: any row for this miss, or a decision in the same block."""
+    with service.database.session() as session:
+        block_id = select(MissedQuestionModel.block_id).where(MissedQuestionModel.id == miss_id)
+        return set(
+            session.scalars(
+                select(RelatedSuggestionModel.note_id)
+                .join(
+                    MissedQuestionModel,
+                    MissedQuestionModel.id == RelatedSuggestionModel.missed_q_id,
+                )
+                .where(
+                    (RelatedSuggestionModel.missed_q_id == miss_id)
+                    | (
+                        MissedQuestionModel.block_id.in_(block_id)
+                        & (RelatedSuggestionModel.status != "suggested")
+                    )
+                )
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -176,24 +202,48 @@ def suggestions_for_block(service: BoardsService, block_id: str) -> dict[str, li
     return grouped
 
 
-def _require_live(session: Session, suggestion: RelatedSuggestionModel) -> None:
-    """Suggestions of an undone block are not reviewable: answer as if missing."""
+def _require_live(session: Session, suggestion: RelatedSuggestionModel) -> QuestionBlockModel:
+    """Suggestions of an undone block are not reviewable, like any other edit on it."""
     block = session.scalar(
         select(QuestionBlockModel)
         .join(MissedQuestionModel, MissedQuestionModel.block_id == QuestionBlockModel.id)
         .where(MissedQuestionModel.id == suggestion.missed_q_id)
     )
-    if block is None or block.deleted_at is not None:
+    if block is None:
         raise BoardsNotFound(suggestion.id)
+    if block.deleted_at is not None:
+        raise BoardsConflict(UNDONE_BLOCK)
+    return block
+
+
+def _decide_siblings(
+    session: Session, suggestion: RelatedSuggestionModel, block_id: str, status: str
+) -> None:
+    """The same note, still open under another miss of the block, gets the same decision."""
+    siblings = session.scalars(
+        select(RelatedSuggestionModel)
+        .join(MissedQuestionModel, MissedQuestionModel.id == RelatedSuggestionModel.missed_q_id)
+        .where(
+            MissedQuestionModel.block_id == block_id,
+            RelatedSuggestionModel.note_id == suggestion.note_id,
+            RelatedSuggestionModel.status == "suggested",
+            RelatedSuggestionModel.id != suggestion.id,
+        )
+    )
+    for sibling in siblings:
+        sibling.status = status
 
 
 def queue_suggestion(service: BoardsService, suggestion_id: str) -> str:
-    """Send a suggestion to the approval queue (once per note) and mark it queued."""
+    """Send a suggestion to the approval queue (once per note) and mark it queued.
+
+    Returns the row's status afterwards: a dismissed suggestion stays dismissed.
+    """
     with service.database.session() as session:
         suggestion = session.get(RelatedSuggestionModel, suggestion_id)
         if suggestion is None:
             raise BoardsNotFound(suggestion_id)
-        _require_live(session, suggestion)
+        block = _require_live(session, suggestion)
         if suggestion.status == "suggested":
             already = session.scalar(
                 select(AnkiQueueItemModel.id).where(
@@ -211,15 +261,18 @@ def queue_suggestion(service: BoardsService, suggestion_id: str) -> str:
                     )
                 )
             suggestion.status = "queued"
-    return "queued"
+            _decide_siblings(session, suggestion, block.id, "queued")
+        return suggestion.status
 
 
 def dismiss_suggestion(service: BoardsService, suggestion_id: str) -> str:
+    """Hide a suggestion; returns the row's status afterwards (a queued one stays queued)."""
     with service.database.session() as session:
         suggestion = session.get(RelatedSuggestionModel, suggestion_id)
         if suggestion is None:
             raise BoardsNotFound(suggestion_id)
-        _require_live(session, suggestion)
+        block = _require_live(session, suggestion)
         if suggestion.status == "suggested":
             suggestion.status = "dismissed"
-    return "dismissed"
+            _decide_siblings(session, suggestion, block.id, "dismissed")
+        return suggestion.status

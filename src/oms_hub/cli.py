@@ -1,5 +1,6 @@
 import argparse
 import getpass
+import logging
 import sys
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from oms_hub.routing import expanded_path
 from oms_hub.security.secret_store import KeyringSecretStore
 from oms_hub.tracker_import import TrackerImporter
 from oms_hub.transcripts.prompt import MAX_PROMPT_BYTES, PromptInvalid, TranscriptPromptStore
+
+logger = logging.getLogger(__name__)
 
 
 def _repository(settings: Settings) -> CatalogRepository:
@@ -65,7 +68,13 @@ def boards_anki_pull(args: argparse.Namespace) -> int:
     result = pull_approved_queue(service, anki)
     summary = result.summary()
     if result.anki_open and not result.paused and not result.interrupted:
-        summary += f" suggested={suggest_related(service, anki)}"
+        try:
+            suggested: int | str = suggest_related(service, anki)
+        except Exception:
+            # The pull itself is committed; still print its summary line.
+            logger.exception("Related-card suggestions failed")
+            suggested = "error"
+        summary += f" suggested={suggested}"
     print(summary)
     return result.exit_code
 

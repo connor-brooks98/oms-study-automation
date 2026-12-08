@@ -25,7 +25,7 @@
     <div class="l1-group">
       <div class="l1-kv"><span><strong>{% if group.raw_qid %}QID {{ group.raw_qid }}{% else %}Missed question removed{% endif %}</strong>{% if group.provider %} · {{ l1.provider_name(group.provider) }}{% endif %}{% if group.block_eastern_date %} · {{ group.block_eastern_date.strftime("%b %-d") }}{% endif %}</span>{% if group.system_tag and group.system_tag != "Unknown" %}{{ l1.pill(group.system_tag) }}{% endif %}</div>
       {% for card in group["items"] %}
-      <label class="l1-card-row"><input type="checkbox" data-l1-card="{{ card.id }}"><span><strong>{{ card.card_preview or "(no preview)" }}</strong><span class="l1-hint">{{ card.source_tag or "" }}</span></span>{{ l1.pill("Note " ~ card.note_id) }}</label>
+      <label class="l1-card-row"><input type="checkbox" data-l1-card="{{ card.id }}"><span><strong>{{ card.card_preview or "(no preview)" }}</strong>{% if card.related %}<span class="l1-hint" data-l1-related-marker>Related, not a QID match</span>{% else %}<span class="l1-hint">{{ card.source_tag or "" }}</span>{% endif %}</span>{{ l1.pill("Note " ~ card.note_id) }}</label>
       {% endfor %}
     </div>
     {% else %}

@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, cast
 from uuid import uuid4
 
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import delete, func, literal_column, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from oms_hub.boards.models import (
     BoardsConfigModel,
     MissedQuestionModel,
     QuestionBlockModel,
+    RelatedSuggestionModel,
     RequirementWeekModel,
     SchoolEventModel,
 )
@@ -66,6 +67,7 @@ from oms_hub.db import Database
 from oms_hub.models import Base
 
 DUPLICATE_EXTERNAL_TEST_ID = "duplicate_external_test_id"
+UNDONE_BLOCK = "This block was undone. Restore it before editing."
 
 # The fields a replayed save must match exactly (id aside) to count as the same block.
 _BLOCK_FIELDS = (
@@ -320,8 +322,21 @@ class BoardsService:
             if row is None:
                 raise BoardsNotFound(missed_id)
             self._live_block(session, row.block_id)
+            old_takeaway = (row.takeaway or "").strip()
+            takeaway_changed = "takeaway" in changes and (
+                (changes["takeaway"] or "").strip() != old_takeaway
+            )
             for name, value in changes.items():
                 setattr(row, name, value)
+            if takeaway_changed:
+                # Search again with the new words; decided suggestions stay as they are.
+                session.execute(
+                    delete(RelatedSuggestionModel).where(
+                        RelatedSuggestionModel.missed_q_id == row.id,
+                        RelatedSuggestionModel.status == "suggested",
+                    )
+                )
+                row.related_searched_at = None
             session.flush()
             return _missed_out(session, row)
 
@@ -476,17 +491,28 @@ class BoardsService:
                         discipline_tag=missed.discipline_tag if missed else None,
                         items=[],
                     )
-                preview = session.execute(
-                    select(AnkingQidIndexModel.card_preview, AnkingQidIndexModel.source_tag)
-                    .where(AnkingQidIndexModel.note_id == item.note_id)
-                    .limit(1)
+                # A related (keyword) card shows its own preview, never another QID's tag.
+                related = session.execute(
+                    select(RelatedSuggestionModel.card_preview).where(
+                        RelatedSuggestionModel.missed_q_id == item.missed_q_id,
+                        RelatedSuggestionModel.note_id == item.note_id,
+                        RelatedSuggestionModel.status == "queued",
+                    )
                 ).first()
+                preview = None
+                if related is None:
+                    preview = session.execute(
+                        select(AnkingQidIndexModel.card_preview, AnkingQidIndexModel.source_tag)
+                        .where(AnkingQidIndexModel.note_id == item.note_id)
+                        .limit(1)
+                    ).first()
                 groups[key].items.append(
                     QueueCard(
                         id=item.id,
                         note_id=item.note_id,
-                        card_preview=preview[0] if preview else None,
+                        card_preview=related[0] if related else preview[0] if preview else None,
                         source_tag=preview[1] if preview else None,
+                        related=related is not None,
                         created_at=item.created_at,
                     )
                 )
@@ -764,7 +790,7 @@ class BoardsService:
     def _live_block(self, session: Session, block_id: str) -> QuestionBlockModel:
         row = _block(session, block_id)
         if row.deleted_at is not None:
-            raise BoardsConflict("This block was undone. Restore it before editing.")
+            raise BoardsConflict(UNDONE_BLOCK)
         return row
 
     def _saved(
