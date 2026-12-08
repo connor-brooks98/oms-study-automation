@@ -15,10 +15,10 @@
 {% macro assessment_fields(a) %}
 <div class="l1-form">
   <label class="l1-field">Name<input name="name" maxlength="80" required value="{{ a.name if a else '' }}"></label>
-  <label class="l1-field">Type<select name="exam_type">{% for code, label in type_labels.items() %}<option value="{{ code }}" {{ "selected" if a and a.exam_type == code }}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="l1-field">Type<select name="exam_type">{% for code, label in type_labels.items() %}<option value="{{ code }}" {{ "selected" if (a.exam_type if a else "comsae") == code }}>{{ label }}</option>{% endfor %}</select></label>
   <label class="l1-field">Date<input name="exam_date" type="date" required value="{{ a.exam_date.isoformat() if a else '' }}"></label>
   <label class="l1-field">Score<input name="score_value" type="number" step="any" inputmode="decimal" value="{{ '%g' | format(a.score_value) if a and a.score_value is not none else '' }}" placeholder="Not taken yet"></label>
-  <label class="l1-field">Score unit<select name="score_unit">{% for code, label in (("comsae_3digit", "COMSAE 3-digit"), ("percent", "Percent")) %}<option value="{{ code }}" {{ "selected" if a and a.score_unit == code }}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="l1-field">Score unit<select name="score_unit">{% for code, label in (("comsae_3digit", "COMSAE 3-digit"), ("percent", "Percent")) %}<option value="{{ code }}" {{ "selected" if (a.score_unit if a else "comsae_3digit") == code }}>{{ label }}</option>{% endfor %}</select></label>
   <label class="l1-field">Target<input name="target_threshold" type="number" step="any" inputmode="decimal" required value="{{ '%g' | format(a.target_threshold) if a else '' }}"></label>
 </div>
 <fieldset class="l1-ratings">
@@ -41,7 +41,7 @@
   <label class="l1-check l1-authorize"><input type="checkbox" name="confirm_school_authorization" {{ "checked" if a and a.clearance_status == "cleared" }}>My school has authorized me to sit for Level 1</label>
 </div>
 <p class="l1-hint">Mark cleared: choose Cleared and tick the box, only after your school confirms it. A saved score never changes clearance.</p>
-<div class="l1-actions"><button type="submit" class="btn-primary">{{ "Save" if a else "Add assessment" }}</button><span class="l1-status" role="status" aria-live="polite"></span></div>
+<div class="l1-actions"><button type="submit" class="btn-primary">{{ "Save" if a else "Add assessment" }}</button>{% if a %}<button type="button" class="btn-outline l1-danger" data-l1-delete-assessment="{{ a.id }}" data-l1-name="{{ a.name }}">Delete</button>{% endif %}<span class="l1-status" role="status" aria-live="polite"></span></div>
 {% endmacro %}
 
 {% block content %}
@@ -58,6 +58,11 @@
       <div class="l1-kv"><span>Preferred exam date</span><strong>{{ banner.preferred_exam_date.strftime("%a, %b %-d, %Y") }}</strong></div>
       <div class="l1-kv"><span>Booked exam date</span><strong>{{ banner.booked_exam_date.strftime("%a, %b %-d, %Y") if banner.booked_exam_date else "Not booked yet" }}</strong></div>
     </div>
+    <form class="l1-booked" data-l1-booked novalidate>
+      <label class="l1-field">Booked exam date<input name="booked_exam_date" type="date" required value="{{ banner.booked_exam_date.isoformat() if banner.booked_exam_date else '' }}"></label>
+      <button type="submit" class="btn-outline">Save booked date</button>
+      <span class="l1-status" role="status" aria-live="polite"></span>
+    </form>
   </section>
 
   <div class="l1-grid">

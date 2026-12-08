@@ -248,8 +248,10 @@ def test_analytics_page_shows_default_filters_and_empty_states(boards):
     assert page.css("[data-l1-top] .l1-topic") == []
     assert page.css("svg.chart-svg") == []
     assert text.count("No data yet") >= 4
-    omm = page.css_first("[data-l1-omm]").text()
-    assert "OMM" in omm and "0 this week" in omm
+    omm = page.css_first("[data-l1-omm]")
+    assert "No OMM misses logged yet" in omm.text()
+    assert "0 missed" not in omm.text()
+    assert omm.css(".l1-badge") == []
     tables = page.css("table.l1-blueprint")
     assert len(tables) == 2
     assert all("minimum %" in table.css_first("caption").text() for table in tables)
@@ -308,6 +310,8 @@ def test_analytics_low_n_cells_are_badged(boards):
     assert link.attributes["target"] == "_blank"
     assert "noopener" in link.attributes["rel"]
     assert "Misses logged: 100% of blocks" in page.css_first("[data-l1-coverage]").text()
+    omm = page.css_first("[data-l1-omm]").text()
+    assert "No OMM misses logged yet" in omm
     assert page.css_first("svg.chart-svg") is not None
 
 
@@ -337,7 +341,37 @@ def test_assessments_page_lists_seeded_cards_and_pending_banner(boards):
         "high",
     ]
     assert "No data yet" in page.css_first("[data-l1-comsae]").text()
-    assert page.css_first("form[data-l1-assessment-new]") is not None
+    new = page.css_first("form[data-l1-assessment-new]")
+    assert new.css_first('[name="exam_type"] option[selected]').attributes["value"] == "comsae"
+    assert new.css_first('[name="score_unit"] option[selected]').attributes["value"] == (
+        "comsae_3digit"
+    )
+    assert new.css("[data-l1-delete-assessment]") == []
+    for card in cards:
+        delete = card.css_first("button[data-l1-delete-assessment]")
+        assert (
+            delete.attributes["data-l1-delete-assessment"]
+            == (card.css_first("form").attributes["data-l1-assessment"])
+        )
+        assert delete.attributes["data-l1-name"] == card.css_first("summary strong").text()
+    booked = page.css_first("form[data-l1-booked]")
+    assert booked.css_first('input[name="booked_exam_date"]').attributes["type"] == "date"
+    assert "Save" in booked.css_first("button[type=submit]").text()
+
+
+def test_assessments_booked_date_and_delete_round_trip(boards):
+    assert (
+        boards.patch("/api/boards/settings", json={"booked_exam_date": "2027-06-10"}).status_code
+        == 200
+    )
+    rows = boards.get("/api/boards/assessments").json()["assessments"]
+    assert boards.delete(f"/api/boards/assessments/{rows[0]['id']}").status_code == 204
+
+    page = _page(boards, "/boards/assessments")
+
+    assert "Thu, Jun 10, 2027" in page.css_first("[data-l1-clearance]").text()
+    assert page.css_first('input[name="booked_exam_date"]').attributes["value"] == "2027-06-10"
+    assert len(page.css("details.l1-assessment")) == 2
 
 
 def test_assessments_chart_plots_only_comsae_scores(boards):

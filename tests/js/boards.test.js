@@ -171,3 +171,11 @@ test("missedBlueprint sends null for Auto so the override is cleared", () => {
   assert.deepEqual(boards.missedBlueprint(form), { dim1_competency: null, dim2_presentation: "msk" });
   assert.deepEqual(boards.missedBlueprint(fakeAssessmentForm({})), {});
 });
+
+test("unitForType picks the score unit for an assessment type", () => {
+  assert.equal(boards.unitForType("truelearn_midterm"), "percent");
+  assert.equal(boards.unitForType("uworld_sa"), "percent");
+  assert.equal(boards.unitForType("comsae"), "comsae_3digit");
+  assert.equal(boards.unitForType("other"), null);
+  assert.equal(boards.unitForType(""), null);
+});

@@ -22,11 +22,15 @@
   <section class="card-white l1-omm" data-l1-omm aria-labelledby="l1-omm-title">
     <div class="l1-omm-row">
       <h2 id="l1-omm-title">OMM {{ l1.pill("Pinned", "purple") }}</h2>
+      {% if omm.total %}
       <div class="l1-omm-stats">
         <span><strong>{{ omm.this_week }}</strong> this week</span>
         <span><strong>{{ omm.total }}</strong> missed in {{ omm.blocks }} block{{ "" if omm.blocks == 1 else "s" }} {{ l1.tier_badge(omm_tier) }}</span>
         <span class="l1-hint">{% for key, label in error_series %}{{ label }} {{ omm.error_split[key] }}{{ " · " if not loop.last }}{% endfor %}</span>
       </div>
+      {% else %}
+      <p class="l1-omm-stats">No OMM misses logged yet</p>
+      {% endif %}
     </div>
     <p class="l1-hint">A miss counts as OMM when it is ticked OMM or its discipline is OMM.</p>
   </section>

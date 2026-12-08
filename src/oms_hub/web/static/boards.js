@@ -168,6 +168,11 @@
     return body;
   };
 
+  // The score unit an assessment type implies; "other" (or unknown) keeps the
+  // owner's choice, so it returns null. A percent never lands on the COMSAE axis.
+  const UNIT_FOR_TYPE = { truelearn_midterm: "percent", uworld_sa: "percent", comsae: "comsae_3digit" };
+  const unitForType = (type) => UNIT_FOR_TYPE[type] || null;
+
   // The optional Blueprint selects on a missed row; "Auto" (empty) sends null,
   // which clears a saved override so the system/OMM rollup applies again.
   const missedBlueprint = (form) => {
@@ -355,6 +360,29 @@
       // Ticking the box chooses Cleared; choosing anything else unticks it.
       authorized?.addEventListener("change", () => { if (authorized.checked && clearance) clearance.value = "cleared"; });
       clearance?.addEventListener("change", () => { if (authorized && clearance.value !== "cleared") authorized.checked = false; });
+      const type = fieldOf(card, "exam_type");
+      const unit = fieldOf(card, "score_unit");
+      type?.addEventListener("change", () => { const next = unitForType(type.value); if (next && unit) unit.value = next; });
+      card.querySelector("[data-l1-delete-assessment]")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        if (!root.confirm?.(`Delete ${button.dataset.l1Name}? This can't be undone.`)) return;
+        button.disabled = true;
+        showStatus(status, "Deleting…");
+        try {
+          const response = await fetchImpl(`/api/boards/assessments/${encodeURIComponent(button.dataset.l1DeleteAssessment)}`, {
+            method: "DELETE", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
+          });
+          if (response.status !== 204) {
+            let data = null;
+            try { data = await response.json(); } catch { data = null; }
+            throw new Error(errorText(data, `The Hub answered ${response.status}.`));
+          }
+          reload();
+        } catch (error) {
+          button.disabled = false;
+          showStatus(status, error.message || "Not deleted: the Hub could not be reached.", "error");
+        }
+      });
       card.addEventListener("submit", async (event) => {
         event.preventDefault();
         const body = assessmentPayload(card);
@@ -376,6 +404,21 @@
         }
       });
     }
+
+    const booked = documentRef.querySelector("form[data-l1-booked]");
+    booked?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = booked.querySelector(".l1-status");
+      const value = textOf(booked, "booked_exam_date");
+      if (!value) { showStatus(status, "Pick the date you booked.", "error"); return; }
+      showStatus(status, "Saving…");
+      try {
+        await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings", { booked_exam_date: value });
+        reload();
+      } catch (error) {
+        showStatus(status, error.message, "error");
+      }
+    });
 
     // ---- Queue -------------------------------------------------------------
     const queue = documentRef.querySelector("#l1-queue");
@@ -507,7 +550,7 @@
   };
 
   const api = {
-    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, missedBlueprint, newBlockId, parseQids,
+    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, missedBlueprint, newBlockId, parseQids, unitForType,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

@@ -222,10 +222,16 @@ details.l1-blueprint{grid-column:1/-1;font-size:11px}
 details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;width:max-content}
 .l1-blueprint-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 4px;max-width:720px}
 @media(max-width:1100px){.l1-topics{grid-template-columns:1fr}}
+.l1-booked{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.l1-booked .l1-field{flex:0 1 220px}
+.l1-booked .l1-status{margin-top:0}
+.l1-page button.l1-danger{color:#a93431;border-color:#f0c9c7}
 @media(max-width:760px){
 .l1-coverage{margin-left:0}
+.l1-assessment-form .l1-form,.l1-assessment-form .l1-form.two,.l1-assessment-form .l1-grid.equal{grid-template-columns:1fr}
+.l1-rating{grid-template-columns:1fr;gap:4px}
+.l1-booked .l1-field{flex-basis:100%}
 .l1-clearance-dates,.l1-blueprint-fields{grid-template-columns:1fr}
-.l1-rating{grid-template-columns:minmax(0,1fr) 110px}
 .l1-assessment>summary,.l1-assessment-add>summary{flex-wrap:wrap}
 .l1-assessment-name{flex-basis:calc(100% - 24px)}
 }
