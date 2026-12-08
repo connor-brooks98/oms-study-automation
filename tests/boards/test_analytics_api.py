@@ -82,4 +82,3 @@ def test_blueprint_endpoint_reports_version_and_two_tables(boards):
         "dim1_table": boards.get("/api/boards/analytics/summary").json()["dim1_table"],
         "dim2_table": boards.get("/api/boards/analytics/summary").json()["dim2_table"],
     }
-
