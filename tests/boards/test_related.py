@@ -1,0 +1,164 @@
+from datetime import date
+
+from sqlalchemy import select, update
+
+from oms_hub.boards.models import (
+    AnkiQueueItemModel,
+    MissedQuestionModel,
+    RelatedSuggestionModel,
+)
+from oms_hub.boards.related import search_terms, suggest_related
+from oms_hub.boards.schemas import AnkingIndexRow
+from tests.boards.conftest import block_payload
+from tests.boards.test_anki_sync import FakeAnki
+
+PREFIX = "tag:#AK_Step1_v12::*"
+
+
+def _add_block(boards, provider, qids, takeaway, topic=None):
+    payload = block_payload(provider=provider, attempted=40, correct=40 - len(qids))
+    if topic:
+        payload["block_topic"] = topic
+    block_id = boards.post("/api/boards/blocks", json=payload).json()["block"]["id"]
+    boards.post(
+        f"/api/boards/blocks/{block_id}/qids", json={"provider": provider, "raw_qids": qids}
+    )
+    with boards.database.session() as session:
+        session.execute(
+            update(MissedQuestionModel)
+            .where(MissedQuestionModel.block_id == block_id)
+            .values(takeaway=takeaway)
+        )
+    return block_id
+
+
+def _note(note_id):
+    return {
+        "noteId": note_id,
+        "tags": [],
+        "fields": {"Text": {"value": f"Front {note_id}", "order": 0}},
+    }
+
+
+def _suggestions(boards):
+    with boards.database.session() as session:
+        rows = session.scalars(select(RelatedSuggestionModel)).all()
+        return [(r.note_id, r.status, r.search_text, r.card_preview) for r in rows]
+
+
+def test_terms_drop_stopwords_and_short_words():
+    assert search_terms("The patient presents with Nephrotic syndrome, nephrotic!", "Renal") == [
+        "nephrotic",
+        "syndrome",
+        "renal",
+    ]
+    assert search_terms("a b of the", None) == []
+    assert search_terms(None, None) == []
+    assert search_terms("alpha beta1 gamma delta epsilon zeta", None) == [
+        "alpha",
+        "beta",
+        "gamma",
+        "delta",
+    ]
+
+
+def test_query_backs_off_one_term_at_a_time(boards):
+    _add_block(boards, "truelearn", ["900"], "nephrotic syndrome minimal change", "Renal")
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} nephrotic syndrome minimal change"] = []
+    fake.tag_queries[f"{PREFIX} nephrotic syndrome minimal"] = []
+    fake.tag_queries[f"{PREFIX} nephrotic syndrome"] = [12, 11]
+    fake.notes = {11: _note(11), 12: _note(12)}
+
+    stored = suggest_related(boards.service, fake.client())
+
+    assert stored == 2
+    finds = [p["query"] for a, p in fake.calls if a == "findNotes"]
+    assert finds == [
+        f"{PREFIX} nephrotic syndrome minimal change",
+        f"{PREFIX} nephrotic syndrome minimal",
+        f"{PREFIX} nephrotic syndrome",
+    ]
+    assert sorted(_suggestions(boards)) == [
+        (11, "suggested", "nephrotic syndrome", "Front 11"),
+        (12, "suggested", "nephrotic syndrome", "Front 12"),
+    ]
+
+
+def test_amboss_and_exactly_matched_misses_get_no_suggestions(boards):
+    boards.service.upsert_anking_index(
+        [
+            AnkingIndexRow(
+                provider="truelearn",
+                raw_qid="500",
+                note_id=500,
+                source_tag="#AK_Step1_v12::#COMBANK::500",
+                snapshot_date=date(2027, 1, 1),
+            )
+        ]
+    )
+    _add_block(boards, "truelearn", ["500"], "exact matched topic")
+    _add_block(boards, "amboss", ["a1"], "amboss topic here")
+    _add_block(boards, "truelearn", ["600"], "")
+    fake = FakeAnki()
+
+    assert suggest_related(boards.service, fake.client()) == 0
+    assert fake.calls == []
+
+
+def test_suggestions_are_capped_and_not_repeated_on_the_next_run(boards):
+    _add_block(boards, "uworld", ["1"], "glomerulonephritis")
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} glomerulonephritis"] = list(range(100, 125))
+    fake.notes = {n: _note(n) for n in range(100, 125)}
+    with boards.database.session() as session:
+        session.add(AnkiQueueItemModel(id="q1", note_id=100, created_at="2027-01-07T00:00:00Z"))
+
+    assert suggest_related(boards.service, fake.client(), per_miss=10) == 10
+    assert sorted(note for note, *_ in _suggestions(boards)) == list(range(101, 111))
+    assert [len(p["notes"]) for a, p in fake.calls if a == "notesInfo"] == [10]
+
+    fake.calls.clear()
+    assert suggest_related(boards.service, fake.client()) == 0
+    assert fake.calls == []
+
+
+def test_only_allowed_actions_are_called_and_closed_anki_stops_quietly(boards):
+    _add_block(boards, "truelearn", ["7"], "pyelonephritis")
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} pyelonephritis"] = [1]
+    fake.notes = {1: _note(1)}
+    assert suggest_related(boards.service, fake.client()) == 1
+    assert set(fake.actions()) <= {"findNotes", "notesInfo"}
+
+    _add_block(boards, "uworld", ["8"], "cystitis")
+    assert suggest_related(boards.service, FakeAnki(closed=True).client()) == 0
+
+
+def test_old_misses_are_not_searched(boards, clock):
+    _add_block(boards, "truelearn", ["7"], "pyelonephritis")
+    clock.set("2027-02-01T12:00:00-05:00")
+    fake = FakeAnki()
+    assert suggest_related(boards.service, fake.client()) == 0
+    assert fake.calls == []
+
+
+def test_anki_pull_prints_suggested_count_only_when_the_pull_ran(boards, monkeypatch, capsys):
+    import argparse
+
+    from oms_hub import cli
+
+    _add_block(boards, "truelearn", ["7"], "pyelonephritis")
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} pyelonephritis"] = [1]
+    fake.notes = {1: _note(1)}
+    monkeypatch.setattr(cli, "Settings", lambda: None)
+    monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
+    monkeypatch.setattr(cli, "SafeAnkiConnect", fake.client)
+
+    assert cli.boards_anki_pull(argparse.Namespace()) == 0
+    assert capsys.readouterr().out.strip().endswith("failed=0 suggested=1")
+
+    monkeypatch.setattr(cli, "SafeAnkiConnect", lambda: FakeAnki(closed=True).client())
+    assert cli.boards_anki_pull(argparse.Namespace()) == 0
+    assert capsys.readouterr().out.strip() == "anki=closed"

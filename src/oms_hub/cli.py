@@ -13,6 +13,7 @@ from oms_hub.boards.anki_sync import (
     pull_approved_queue,
 )
 from oms_hub.boards.clock import EASTERN, utc_now
+from oms_hub.boards.related import suggest_related
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
 from oms_hub.db import Database
@@ -60,8 +61,12 @@ def boards_anki_export(args: argparse.Namespace) -> int:
 def boards_anki_pull(args: argparse.Namespace) -> int:
     """Every 15 minutes: unsuspend approved cards unless the overdue backlog pauses it."""
     del args
-    result = pull_approved_queue(_boards_service(Settings()), SafeAnkiConnect())
-    print(result.summary())
+    service, anki = _boards_service(Settings()), SafeAnkiConnect()
+    result = pull_approved_queue(service, anki)
+    summary = result.summary()
+    if result.anki_open and not result.paused and not result.interrupted:
+        summary += f" suggested={suggest_related(service, anki)}"
+    print(summary)
     return result.exit_code
 
 

@@ -1,0 +1,124 @@
+"""Suggest related AnKing notes for misses with no exact QID match.
+
+Read-only against Anki: only ``findNotes`` and ``notesInfo``. The owner reviews
+the stored suggestions later; nothing here queues or unsuspends a card.
+"""
+
+import re
+from datetime import timedelta
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from oms_hub.boards.anki_sync import AnkiUnavailable, SafeAnkiConnect, card_preview
+from oms_hub.boards.clock import to_utc_iso
+from oms_hub.boards.models import (
+    AnkingQidIndexModel,
+    AnkiQueueItemModel,
+    MissedQuestionModel,
+    QuestionBlockModel,
+    RelatedSuggestionModel,
+)
+from oms_hub.boards.service import BoardsService
+
+ANKING_TAG_QUERY = "tag:#AK_Step1_v12::*"
+MAX_TERMS = 4
+MAX_MISSES_PER_RUN = 25
+WINDOW_DAYS = 14
+
+_WORD = re.compile(r"[a-z]{4,}")
+STOPWORDS = frozenset(
+    "with from that this which what when there their into have been most more than then "
+    "also does will about after before because patient patients presents following".split()
+)
+
+
+def search_terms(takeaway: str | None, block_topic: str | None) -> list[str]:
+    """Up to four distinct lowercase words of 4+ letters, stopwords removed."""
+    terms: dict[str, None] = {}
+    for word in _WORD.findall(f"{takeaway or ''} {block_topic or ''}".lower()):
+        if word not in STOPWORDS:
+            terms.setdefault(word)
+    return list(terms)[:MAX_TERMS]
+
+
+def _candidates(service: BoardsService) -> list[tuple[str, list[str]]]:
+    cutoff = to_utc_iso(service.now() - timedelta(days=WINDOW_DAYS))
+    found: list[tuple[str, list[str]]] = []
+    with service.database.session() as session:
+        suggested = select(RelatedSuggestionModel.missed_q_id)
+        rows = session.execute(
+            select(
+                MissedQuestionModel.id, MissedQuestionModel.takeaway, QuestionBlockModel.block_topic
+            )
+            .join(QuestionBlockModel, QuestionBlockModel.id == MissedQuestionModel.block_id)
+            .where(
+                QuestionBlockModel.deleted_at.is_(None),
+                MissedQuestionModel.provider.in_(("truelearn", "uworld")),
+                MissedQuestionModel.created_at >= cutoff,
+                MissedQuestionModel.id.not_in(suggested),
+                ~select(AnkingQidIndexModel.note_id)
+                .where(
+                    AnkingQidIndexModel.provider == MissedQuestionModel.provider,
+                    AnkingQidIndexModel.raw_qid == MissedQuestionModel.raw_qid,
+                )
+                .exists(),
+            )
+            .order_by(MissedQuestionModel.created_at, MissedQuestionModel.id)
+        ).all()
+        for miss_id, takeaway, topic in rows:
+            terms = search_terms(takeaway, topic)
+            if terms:
+                found.append((miss_id, terms))
+            if len(found) >= MAX_MISSES_PER_RUN:
+                break
+    return found
+
+
+def _queued_notes(service: BoardsService) -> set[int]:
+    with service.database.session() as session:
+        return set(session.scalars(select(AnkiQueueItemModel.note_id)))
+
+
+def _find(anki: SafeAnkiConnect, terms: list[str]) -> tuple[list[int], list[str]]:
+    for size in range(len(terms), 0, -1):
+        used = terms[:size]
+        notes = anki.invoke("findNotes", query=f"{ANKING_TAG_QUERY} {' '.join(used)}")
+        if notes:
+            return sorted({int(note) for note in notes}), used
+    return [], terms
+
+
+def suggest_related(service: BoardsService, anki: SafeAnkiConnect, per_miss: int = 10) -> int:
+    """Store related-note suggestions for unmatched recent misses; returns rows stored."""
+    stored = 0
+    queued = _queued_notes(service)
+    try:
+        for miss_id, terms in _candidates(service):
+            note_ids, used = _find(anki, terms)
+            note_ids = [note for note in note_ids if note not in queued][:per_miss]
+            if not note_ids:
+                continue
+            previews = {
+                int(note["noteId"]): card_preview(note.get("fields", {}))
+                for note in anki.invoke("notesInfo", notes=note_ids)
+                if note
+            }
+            stamp = to_utc_iso(service.now())
+            with service.database.session() as session:
+                for note_id in note_ids:
+                    session.add(
+                        RelatedSuggestionModel(
+                            id=str(uuid4()),
+                            missed_q_id=miss_id,
+                            note_id=note_id,
+                            card_preview=previews.get(note_id),
+                            search_text=" ".join(used)[:200],
+                            status="suggested",
+                            created_at=stamp,
+                        )
+                    )
+            stored += len(note_ids)
+    except AnkiUnavailable:
+        pass
+    return stored

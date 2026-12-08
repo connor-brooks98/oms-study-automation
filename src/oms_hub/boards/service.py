@@ -755,6 +755,9 @@ class BoardsService:
 
     # -- helpers ----------------------------------------------------------
 
+    def now(self) -> datetime:
+        return self._clock()
+
     def _stamp(self) -> str:
         return to_utc_iso(self._clock())
 
