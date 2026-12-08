@@ -89,3 +89,17 @@ def test_library_shows_material_counts(tmp_path):
     assert metrics == {"Lectures": "1", "Materials ready": "0", "Needs attention": "0"}
     link = document.css_first('.topbar a[href="/processes"]')
     assert link.text(strip=True) == "Uploads & processing"
+
+
+def test_lecture_page_uses_the_redesign_grid(tmp_path):
+    """Part C3: title in the topbar; materials and passes left, checklist and details right."""
+    app, lecture_id = app_with_lecture(tmp_path)
+    document = HTMLParser(TestClient(app).get(f"/lectures/{lecture_id}").text)
+
+    assert "Lecture 28" in document.css_first(".topbar h1").text()
+    left, right = document.css(".hub.lecture-page .workspace-grid > .stack")
+    assert left.css_first("[data-material-panel]") is not None
+    assert left.css_first("#pass-tracker [data-pass-progress]") is not None
+    assert right.css_first("[data-processing-checklist]") is not None
+    assert right.css_first(".metadata-panel form.form-grid") is not None
+    assert document.css_first(".lecture-breadcrumb a[href='/lectures']") is not None

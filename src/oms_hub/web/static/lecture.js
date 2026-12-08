@@ -28,6 +28,7 @@
     const passCount = documentRef.querySelector("[data-pass-count]");
     const addPass = documentRef.querySelector("[data-add-pass]");
     const feedback = documentRef.querySelector("[data-pass-feedback]");
+    const progress = documentRef.querySelector("[data-pass-progress]");
     if (!rows.length) return;
 
     const announce = (message) => {
@@ -43,6 +44,11 @@
         passCount.classList.add(completed === rows.length ? "sh-pill--ok" : "sh-pill--info");
         void passCount.offsetWidth;
         passCount.classList.add("t-number");
+      }
+      if (progress) {
+        progress.setAttribute("aria-valuenow", String(completed));
+        const bar = progress.firstElementChild;
+        if (bar) bar.style.width = `${Math.round((completed / rows.length) * 100)}%`;
       }
       const saving = rows.some((row) => (
         row.querySelector("[data-pass-complete]").disabled

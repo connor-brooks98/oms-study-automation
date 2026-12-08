@@ -1,165 +1,161 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · Study Hub{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}{{ lecture.subject }} · Exam {{ lecture.exam_number }} · Lecture {{ "%02d"|format(lecture.lecture_number) }}{% if lecture.lecturer %} · {{ lecture.lecturer }}{% endif %}{% endblock %}
 {% block content %}
-<article class="page-shell sh-container lecture-page" data-lecture-context='{{ {"id": lecture.id, "title": title}|tojson }}' style="--course-hue: {{ course_hue }}; --sh-hue: {{ course_hue }}">
-  <nav class="breadcrumbs" aria-label="Breadcrumb">
-    <a href="/lectures">Lectures</a><span aria-hidden="true">/</span>
-    <span>{{ lecture.subject }}</span><span aria-hidden="true">/</span>
-    <span>Exam {{ lecture.exam_number }}</span>
-  </nav>
-  <nav class="file-actions" aria-label="Lecture navigation">
-    {% if previous_lecture %}<a class="button secondary sh-btn sh-btn--secondary" href="/lectures/{{ previous_lecture.id }}">Previous lecture</a>{% endif %}
-    {% if next_lecture %}<a class="button secondary sh-btn sh-btn--secondary" href="/lectures/{{ next_lecture.id }}">Next lecture</a>{% endif %}
-  </nav>
-
-  <header class="lecture-heading sh-header">
-    <span class="course-rail sh-subject-spine" aria-hidden="true"></span>
-    <div>
-      <h1 class="sh-title">{{ title }}</h1>
-      <span class="course-badge sh-subject-pill">{{ lecture.subject }}</span>
-    </div>
-  </header>
-
-  {% set completed_passes = lecture.passes|selectattr('completed_on')|list|length %}
-  {% set pass_total = lecture.passes|length %}
-
-  <div class="lecture-workbench">
-    <div class="file-card-grid material-panel-grid">
-      {% with kind='slides', revision=slide_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
-      {% if transcript_parts|length > 1 %}
-      {% for part in transcript_parts %}
-      {% with kind='transcripts', revision=part.revision, lecture=part.lecture, part=part %}{% include "components/lecture_material_panel.html" %}{% endwith %}
-      {% endfor %}
-      {% else %}
-      {% with kind='transcripts', revision=transcript_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
-      {% endif %}
-    </div>
+{% set completed_passes = lecture.passes|selectattr('completed_on')|list|length %}
+{% set pass_total = lecture.passes|length %}
+<article class="hub lecture-page" data-lecture-context='{{ {"id": lecture.id, "title": title}|tojson }}' style="--course-hue: {{ course_hue }}">
+  <div class="page-intro lecture-intro">
+    <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+      <a class="text-link" href="/lectures">← Lecture library</a><span aria-hidden="true">/</span>
+      <span><span class="course-dot" aria-hidden="true"></span> {{ lecture.subject }}</span><span aria-hidden="true">/</span>
+      <a href="/lectures/exams/{{ lecture.exam_number }}/passes?subject={{ lecture.subject|urlencode }}">Exam {{ lecture.exam_number }}</a>
+    </nav>
+    <nav class="action-row file-actions" aria-label="Lecture navigation">
+      {% if previous_lecture %}<a class="btn-outline" href="/lectures/{{ previous_lecture.id }}">← Previous lecture</a>{% endif %}
+      {% if next_lecture %}<a class="btn-outline" href="/lectures/{{ next_lecture.id }}">Next lecture →</a>{% endif %}
+    </nav>
   </div>
-
-  <details class="pass-tracker sh-card t-accordion" id="pass-tracker" data-pass-tracker open>
-    <summary class="lecture-panel-summary pass-tracker-summary">
-      <span class="lecture-panel-summary__copy">
-        <span class="mono-label">Study progress</span>
-        <strong>Pass tracker</strong>
-      </span>
-      <span class="pass-tracker-count"><span class="sh-pill {% if completed_passes == pass_total %}sh-pill--ok{% else %}sh-pill--info{% endif %}" data-pass-count>{{ completed_passes }}/{{ pass_total }}</span> <span class="pass-count-label">completed / configured</span></span>
-    </summary>
-    <div class="pass-tracker-body lecture-panel-body">
-      <div class="pass-ledger-head" aria-hidden="true">
-        <span></span><span>Pass</span><span>Completed</span><span>Resource used</span>
-      </div>
-      <div class="pass-ledger">
-        {% for pass_item in lecture.passes %}
-        <div class="pass-ledger-row{% if pass_item.completed_on %} is-complete{% endif %}" data-pass-row data-pass-position="{{ pass_item.position }}">
-          <label class="pass-check sh-check">
-            <input type="checkbox" data-pass-complete data-pass-position="{{ pass_item.position }}" aria-label="Mark pass {{ pass_item.position }} complete" {% if pass_item.completed_on %}checked{% endif %}>
-            <span class="sr-only">Mark pass {{ pass_item.position }} complete</span>
-          </label>
-          <strong class="pass-name">Pass {{ pass_item.position }}</strong>
-          <label class="pass-date-label" for="pass-date-{{ pass_item.position }}">
-            <span class="sr-only">Completion date for pass {{ pass_item.position }}</span>
-            <input class="pass-date sh-input" id="pass-date-{{ pass_item.position }}" type="date" value="{{ pass_item.completed_on or '' }}" data-pass-date required {% if not pass_item.completed_on %}disabled{% endif %}>
-          </label>
-          <div class="pass-resource-label">
-            <span class="sr-only">Resource used for pass {{ pass_item.position }}</span>
-            <select class="pass-resource sh-select" data-pass-resource data-pass-position="{{ pass_item.position }}" aria-label="Resource used for pass {{ pass_item.position }}">
-              <option value="">Choose resource</option>
-              {% if pass_item.resource and pass_item.resource not in pass_resources and pass_item.resource != "Other" %}<option value="{{ pass_item.resource }}" selected>{{ pass_item.resource }}</option>{% endif %}
-              {% for resource in pass_resources %}<option value="{{ resource }}" {% if pass_item.resource == resource %}selected{% endif %}>{{ resource }}</option>{% endfor %}
-              <option value="Other" {% if pass_item.resource == "Other" %}selected{% endif %}>Other</option>
-            </select>
-            <div class="pass-resource-custom t-page-enter" data-pass-resource-custom hidden>
-              <label class="sr-only" for="pass-resource-name-{{ pass_item.position }}">Resource name for pass {{ pass_item.position }}</label>
-              <input class="sh-input" id="pass-resource-name-{{ pass_item.position }}" maxlength="100" required autocomplete="off" data-pass-resource-name>
-              <button class="sh-btn sh-btn--secondary" type="button" data-add-pass-resource>Add &amp; use</button>
-            </div>
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      <div class="pass-tracker-actions">
-        <p class="pass-tracker-hint">Finish the current passes to unlock another.</p>
-        <button class="sh-btn sh-btn--secondary" type="button" data-add-pass {% if not lecture.passes or completed_passes != pass_total %}disabled{% endif %}>+ Add pass</button>
-      </div>
-      <p class="sr-only" role="status" aria-live="polite" data-pass-feedback data-toast-source></p>
-    </div>
-  </details>
-
-  <details class="checklist-card sh-card t-accordion" data-processing-checklist>
-    {% set all_complete = release_steps and (release_steps|selectattr('status', 'equalto', 'complete')|list|length == release_steps|length) %}
-    {% set release_completed = release_steps|selectattr('status', 'equalto', 'complete')|list|length %}
-    <summary class="lecture-panel-summary">
-      <span class="lecture-panel-summary__copy">
-        <span class="mono-label">First release</span>
-        <strong>Processing checklist</strong>
-      </span>
-      <span class="sh-pill {% if all_complete %}sh-pill--ok{% else %}sh-pill--bare{% endif %}">{% if all_complete %}{{ release_steps|length }}/{{ release_steps|length }} complete{% else %}{{ release_completed }}/{{ release_steps|length }} complete{% endif %}</span>
-    </summary>
-    <ol class="compact-checklist lecture-panel-body">
-      {% for step in release_steps %}
-      {% set step_tone = "sh-pill--ok" if step.status in ("complete", "completed", "ready", "configured", "connected", "skipped") else "sh-pill--info" if step.status in ("processing", "queued", "running", "pending", "in_progress") else "sh-pill--warn" if step.status in ("needs_review", "review") else "sh-pill--err" if step.status in ("failed", "quarantined") else "" %}
-      <li class="sh-step {% if step.status == 'complete' %}sh-step--ok{% endif %}">
-        <span class="status-dot sh-dot {{ step_tone.replace('pill', 'dot') }} status-{{ step.status }}" aria-hidden="true"></span>
-        <span>{% if step.name == "pdf_converted" %}PDF Converted{% else %}{{ step.name.replace('_', ' ').title() }}{% endif %}</span>
-        <span class="status-pill sh-pill {{ step_tone }} status-{{ step.status }}">{{ step.status.replace('_', ' ').title() }}</span>
-      </li>
-      {% endfor %}
-    </ol>
-    <p><a href="/processes?lecture_id={{ lecture.id }}">View this lecture's processes</a></p>
-  </details>
-
 
   <div data-material-reviews>
   {% for revision in proposed_revisions %}
-  <section class="sh-card review-card">
+  <section class="notice review-card">
     <div>
       <h2>{{ 'Transcript' if revision.kind.value == 'transcripts' else 'Lecture materials' }} replacement ready</h2>
       <p>Your current file stays available until you approve the replacement.</p>
     </div>
-    <a class="sh-btn sh-btn--primary" href="/review#replacement-{{ revision.id }}">Review replacement</a>
+    <a class="btn-primary" href="/review#replacement-{{ revision.id }}">Review replacement</a>
   </section>
   {% endfor %}
   </div>
-
-  {% if combine_candidate or group_members|length > 1 %}
-  <section class="sh-card lecture-group-card" data-lecture-group>
-    <div>
-      <h2>Multi-hour lecture</h2>
-      {% if group_members|length > 1 %}
-      <p class="field-help">Combined from {% for member in group_members %}Lecture {{ member.lecture_number }}{% if not loop.last %}, {% endif %}{% endfor %}. One set of slides, one transcript per hour, all in one OMS-II folder.</p>
-      {% else %}
-      <p class="field-help">Was Lecture {{ combine_candidate.lecture_number }} the second hour of this lecture, with no slides of its own? Combine them to keep one set of slides and both transcripts together.</p>
-      {% endif %}
+  <div class="workspace-grid">
+    <div class="stack">
+      <div class="lecture-workbench">
+      <div class="file-card-grid material-panel-grid">
+        {% with kind='slides', revision=slide_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+        {% if transcript_parts|length > 1 %}
+        {% for part in transcript_parts %}
+        {% with kind='transcripts', revision=part.revision, lecture=part.lecture, part=part %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+        {% endfor %}
+        {% else %}
+        {% with kind='transcripts', revision=transcript_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+        {% endif %}
+      </div>
+      </div>
+    <details class="pass-tracker card-white t-accordion" id="pass-tracker" data-pass-tracker open>
+      <summary class="lecture-panel-summary pass-tracker-summary">
+        <span class="lecture-panel-summary__copy">
+          <span class="mono-label">Study progress</span>
+          <strong>Pass tracker</strong>
+        </span>
+        <span class="pass-tracker-count"><span class="sh-pill {% if completed_passes == pass_total %}sh-pill--ok{% else %}sh-pill--info{% endif %}" data-pass-count>{{ completed_passes }}/{{ pass_total }}</span> <span class="pass-count-label">completed / configured</span></span>
+      </summary>
+      <div class="pass-tracker-body lecture-panel-body">
+        <div class="progress-bar" data-pass-progress role="progressbar" aria-label="Passes completed" aria-valuemin="0" aria-valuemax="{{ pass_total }}" aria-valuenow="{{ completed_passes }}"><div class="progress-seg" style="width: {{ (completed_passes / pass_total * 100)|round|int if pass_total else 0 }}%"></div></div>
+        <div class="pass-ledger-head" aria-hidden="true">
+          <span></span><span>Pass</span><span>Completed</span><span>Resource used</span>
+        </div>
+        <div class="pass-ledger">
+          {% for pass_item in lecture.passes %}
+          <div class="pass-ledger-row{% if pass_item.completed_on %} is-complete{% endif %}" data-pass-row data-pass-position="{{ pass_item.position }}">
+            <label class="pass-check sh-check">
+              <input type="checkbox" data-pass-complete data-pass-position="{{ pass_item.position }}" aria-label="Mark pass {{ pass_item.position }} complete" {% if pass_item.completed_on %}checked{% endif %}>
+              <span class="sr-only">Mark pass {{ pass_item.position }} complete</span>
+            </label>
+            <strong class="pass-name">Pass {{ pass_item.position }}</strong>
+            <label class="pass-date-label" for="pass-date-{{ pass_item.position }}">
+              <span class="sr-only">Completion date for pass {{ pass_item.position }}</span>
+              <input class="pass-date sh-input" id="pass-date-{{ pass_item.position }}" type="date" value="{{ pass_item.completed_on or '' }}" data-pass-date required {% if not pass_item.completed_on %}disabled{% endif %}>
+            </label>
+            <div class="pass-resource-label">
+              <span class="sr-only">Resource used for pass {{ pass_item.position }}</span>
+              <select class="pass-resource sh-select" data-pass-resource data-pass-position="{{ pass_item.position }}" aria-label="Resource used for pass {{ pass_item.position }}">
+                <option value="">Choose resource</option>
+                {% if pass_item.resource and pass_item.resource not in pass_resources and pass_item.resource != "Other" %}<option value="{{ pass_item.resource }}" selected>{{ pass_item.resource }}</option>{% endif %}
+                {% for resource in pass_resources %}<option value="{{ resource }}" {% if pass_item.resource == resource %}selected{% endif %}>{{ resource }}</option>{% endfor %}
+                <option value="Other" {% if pass_item.resource == "Other" %}selected{% endif %}>Other</option>
+              </select>
+              <div class="pass-resource-custom t-page-enter" data-pass-resource-custom hidden>
+                <label class="sr-only" for="pass-resource-name-{{ pass_item.position }}">Resource name for pass {{ pass_item.position }}</label>
+                <input class="sh-input" id="pass-resource-name-{{ pass_item.position }}" maxlength="100" required autocomplete="off" data-pass-resource-name>
+                <button class="sh-btn sh-btn--secondary" type="button" data-add-pass-resource>Add &amp; use</button>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="pass-tracker-actions">
+          <p class="pass-tracker-hint">Finish the current passes to unlock another.</p>
+          <button class="sh-btn sh-btn--secondary" type="button" data-add-pass {% if not lecture.passes or completed_passes != pass_total %}disabled{% endif %}>+ Add pass</button>
+        </div>
+        <p class="sr-only" role="status" aria-live="polite" data-pass-feedback data-toast-source></p>
+      </div>
+    </details>
     </div>
-    <div class="material-actions">
-      {% if combine_candidate %}
-      <form method="post" action="/lectures/{{ lecture.id }}/combine-next">
-        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-        <button class="sh-btn sh-btn--secondary" type="submit">Combine with Lecture {{ combine_candidate.lecture_number }}</button>
+    <div class="stack">
+    <details class="checklist-card card-white t-accordion" data-processing-checklist>
+      {% set all_complete = release_steps and (release_steps|selectattr('status', 'equalto', 'complete')|list|length == release_steps|length) %}
+      {% set release_completed = release_steps|selectattr('status', 'equalto', 'complete')|list|length %}
+      <summary class="lecture-panel-summary">
+        <span class="lecture-panel-summary__copy">
+          <span class="mono-label">First release</span>
+          <strong>Processing checklist</strong>
+        </span>
+        <span class="sh-pill {% if all_complete %}sh-pill--ok{% else %}sh-pill--bare{% endif %}">{% if all_complete %}{{ release_steps|length }}/{{ release_steps|length }} complete{% else %}{{ release_completed }}/{{ release_steps|length }} complete{% endif %}</span>
+      </summary>
+      <ol class="compact-checklist lecture-panel-body">
+        {% for step in release_steps %}
+        {% set step_tone = "sh-pill--ok" if step.status in ("complete", "completed", "ready", "configured", "connected", "skipped") else "sh-pill--info" if step.status in ("processing", "queued", "running", "pending", "in_progress") else "sh-pill--warn" if step.status in ("needs_review", "review") else "sh-pill--err" if step.status in ("failed", "quarantined") else "" %}
+        <li class="sh-step {% if step.status == 'complete' %}sh-step--ok{% endif %}">
+          <span class="status-dot sh-dot {{ step_tone.replace('pill', 'dot') }} status-{{ step.status }}" aria-hidden="true"></span>
+          <span>{% if step.name == "pdf_converted" %}PDF Converted{% else %}{{ step.name.replace('_', ' ').title() }}{% endif %}</span>
+          <span class="status-pill sh-pill {{ step_tone }} status-{{ step.status }}">{{ step.status.replace('_', ' ').title() }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="card-bottom"><a class="text-link" href="/processes?lecture_id={{ lecture.id }}">This lecture's processes →</a></p>
+    </details>
+    {% if combine_candidate or group_members|length > 1 %}
+    <section class="card-white lecture-group-card" data-lecture-group>
+      <div>
+        <h2 class="card-title">Multi-hour lecture</h2>
+        {% if group_members|length > 1 %}
+        <p class="field-help">Combined from {% for member in group_members %}Lecture {{ member.lecture_number }}{% if not loop.last %}, {% endif %}{% endfor %}. One set of slides, one transcript per hour, all in one OMS-II folder.</p>
+        {% else %}
+        <p class="field-help">Was Lecture {{ combine_candidate.lecture_number }} the second hour of this lecture, with no slides of its own? Combine them to keep one set of slides and both transcripts together.</p>
+        {% endif %}
+      </div>
+      <div class="material-actions">
+        {% if combine_candidate %}
+        <form method="post" action="/lectures/{{ lecture.id }}/combine-next">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+          <button class="sh-btn sh-btn--secondary" type="submit">Combine with Lecture {{ combine_candidate.lecture_number }}</button>
+        </form>
+        {% endif %}
+        {% if group_members|length > 1 %}
+        <form method="post" action="/lectures/{{ lecture.id }}/separate-last">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+          <button class="sh-btn sh-btn--secondary" type="submit">Separate Lecture {{ group_members[-1].lecture_number }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
+    <details class="metadata-panel card-white">
+      <summary class="card-title">Edit lecture details</summary>
+      <form class="form-grid" method="post" action="/lectures/{{ lecture.id }}/metadata">
+        <label class="field">Course <input class="sh-input" name="subject" value="{{ lecture.subject }}" required></label>
+        <label class="field">Exam <input class="sh-input" name="exam_number" type="number" min="1" value="{{ lecture.exam_number }}" required></label>
+        <label class="field">Lecture <input class="sh-input" name="lecture_number" type="number" min="1" value="{{ lecture.lecture_number }}" required></label>
+        <label class="field">Topic <input class="sh-input" name="topic" value="{{ lecture.topic }}" required></label>
+        <label class="field">Lecturer <input class="sh-input" name="lecturer" value="{{ lecture.lecturer }}"></label>
+        <label class="field">Exam date <input class="sh-input" name="exam_date" type="date" value="{{ lecture.exam_date or '' }}"></label>
+        <button class="button primary sh-btn sh-btn--primary" type="submit">Save details</button>
       </form>
-      {% endif %}
-      {% if group_members|length > 1 %}
-      <form method="post" action="/lectures/{{ lecture.id }}/separate-last">
-        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-        <button class="sh-btn sh-btn--secondary" type="submit">Separate Lecture {{ group_members[-1].lecture_number }}</button>
-      </form>
-      {% endif %}
+    </details>
     </div>
-  </section>
-  {% endif %}
-
-  <details class="metadata-panel sh-card">
-    <summary><span class="sh-disclose" aria-hidden="true">▸</span> Edit lecture details</summary>
-    <form method="post" action="/lectures/{{ lecture.id }}/metadata">
-      <label class="sh-field-label">Course <input class="sh-input" name="subject" value="{{ lecture.subject }}" required></label>
-      <label class="sh-field-label">Exam <input class="sh-input" name="exam_number" type="number" min="1" value="{{ lecture.exam_number }}" required></label>
-      <label class="sh-field-label">Lecture <input class="sh-input" name="lecture_number" type="number" min="1" value="{{ lecture.lecture_number }}" required></label>
-      <label class="sh-field-label">Topic <input class="sh-input" name="topic" value="{{ lecture.topic }}" required></label>
-      <label class="sh-field-label">Lecturer <input class="sh-input" name="lecturer" value="{{ lecture.lecturer }}"></label>
-      <label class="sh-field-label">Exam date <input class="sh-input" name="exam_date" type="date" value="{{ lecture.exam_date or '' }}"></label>
-      <button class="button primary sh-btn sh-btn--primary" type="submit">Save details</button>
-    </form>
-  </details>
+  </div>
 </article>
 {% endblock %}
 {% block scripts %}

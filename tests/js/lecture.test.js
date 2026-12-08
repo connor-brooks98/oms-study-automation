@@ -717,3 +717,37 @@ test("failed add pass restores the control and announces the server detail", asy
     else global.location = originalLocation;
   }
 });
+
+test("the pass progress bar follows the completed count", async () => {
+  const pass = buildPassRow({ position: 1 });
+  const passCount = new FakeLectureElement();
+  const documentRef = new FakeLectureDocument([], {
+    passRows: [pass.row],
+    passCount,
+    addPass: new FakeLectureElement(),
+  });
+  const bar = { style: { width: "0%" } };
+  const progress = { attributes: {}, firstElementChild: bar, setAttribute(name, value) { this.attributes[name] = value; } };
+  const baseQuery = documentRef.querySelector.bind(documentRef);
+  documentRef.querySelector = (selector) => (selector === "[data-pass-progress]" ? progress : baseQuery(selector));
+  const fetchImpl = async (_url, options = {}) => ({
+    ok: true,
+    async json() { return options.method ? { position: 1, completed_on: "2026-12-07", resource: "" } : {}; },
+  });
+  const originalLocation = global.location;
+  global.location = { pathname: "/lectures/42" };
+
+  try {
+    lecture.initialize(documentRef, fetchImpl);
+    pass.checkbox.checked = true;
+    await pass.checkbox.dispatch("change");
+    await flushMicrotasks();
+
+    assert.equal(passCount.textContent, "1/1");
+    assert.equal(bar.style.width, "100%");
+    assert.equal(progress.attributes["aria-valuenow"], "1");
+  } finally {
+    if (originalLocation === undefined) delete global.location;
+    else global.location = originalLocation;
+  }
+});
