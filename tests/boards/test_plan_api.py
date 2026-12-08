@@ -153,11 +153,16 @@ def test_highest_flag_wins_when_events_share_a_day(boards):
     _event(boards, "e2", "2027-05-11", "exam")
     _event(boards, "e3", "2027-05-12", "light")
     _event(boards, "e4", "2027-05-12", "heavy")
+    # Descending priority: the exam is inserted first, so last-inserted-wins
+    # would wrongly make this day light.
+    _event(boards, "e5", "2027-05-13", "exam")
+    _event(boards, "e6", "2027-05-13", "heavy")
     plan = _plan(boards)
     assert _day(plan, "2027-05-11")["capacity_flag"] == "exam"
-    heavy = _day(plan, "2027-05-12")
-    assert heavy["capacity_flag"] == "light"
-    assert heavy["available_minutes"] == 240
+    assert _day(plan, "2027-05-13")["capacity_flag"] == "exam"
+    light_day = _day(plan, "2027-05-12")
+    assert light_day["capacity_flag"] == "light"
+    assert light_day["available_minutes"] == 240
 
 
 def test_comsae_assessments_are_fixed_exam_days_others_are_not(boards):
