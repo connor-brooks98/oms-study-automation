@@ -99,6 +99,7 @@ def test_default_filters_drop_targeted_untimed_and_repeat_blocks() -> None:
         block("untimed", timing_mode="untimed"),
         block("repeat", pass_type="repeat"),
         block("mixedpass", pass_type="mixed"),
+        block("targeted-unlogged", selection_mode="targeted"),  # has misses, none logged
     ]
     misses = [
         miss("mixed", "Cardio"),
@@ -114,15 +115,23 @@ def test_default_filters_drop_targeted_untimed_and_repeat_blocks() -> None:
     assert [(w.correct, w.attempted) for w in summary.accuracy_trend] == [(30, 40)]
     assert summary.error_type_trend[0].untyped == 1
 
+    pooled = run(
+        blocks, misses, AnalyticsFilters(selection_mode="all", timing_mode="all", pass_type="all")
+    )
+    # 5 of 6 blocks with misses have logged QIDs once every mode is let in.
+    assert pooled.logging_coverage_pct == 83.3
+
 
 def test_review_focus_1_targeted_block_hidden_until_the_filter_picks_it() -> None:
+    targeted_ids = ["targeted-1", "targeted-2"]
     blocks = [
         block("timed-mixed", day=date(2026, 12, 1)),
-        block("targeted", selection_mode="targeted", correct=10),
+        *[block(i, selection_mode="targeted", correct=10) for i in targeted_ids],
+        block("targeted-unlogged", selection_mode="targeted", correct=10),  # no QIDs logged
     ]
     misses = [
         miss("timed-mixed", "Cardio", error_type="knowledge"),
-        *[miss("targeted", "Renal", "Path", error_type="reasoning") for _ in range(25)],
+        *[miss(targeted_ids[i % 2], "Renal", "Path", error_type="reasoning") for i in range(25)],
     ]
     default = run(blocks, misses)
     assert ("Renal", "Path") not in grid_misses(default)
@@ -133,11 +142,16 @@ def test_review_focus_1_targeted_block_hidden_until_the_filter_picks_it() -> Non
 
     targeted = run(blocks, misses, AnalyticsFilters(selection_mode="targeted"))
     assert grid_misses(targeted) == {("Renal", "Path"): 25}
+    assert [(t.label, t.misses, t.blocks) for t in targeted.top_weak_topics] == [
+        ("Renal · Path", 25, 2)
+    ]
+    assert targeted.logging_coverage_pct == 66.7  # 2 of 3 targeted blocks with misses
     assert [w.week_start for w in targeted.accuracy_trend] == [date(2026, 12, 7)]
     assert targeted.error_type_trend[0].reasoning == 25
 
     both = run(blocks, misses, AnalyticsFilters(selection_mode="all"))
     assert grid_misses(both) == {("Cardio", "Unknown"): 1, ("Renal", "Path"): 25}
+    assert both.logging_coverage_pct == 75.0  # 3 of 4
 
 
 def test_provider_and_all_filters_widen_the_view() -> None:
