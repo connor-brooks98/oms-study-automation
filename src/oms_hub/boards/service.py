@@ -113,6 +113,10 @@ class BoardsService:
         self._database = database
         self._clock = clock
 
+    @property
+    def database(self) -> Database:
+        return self._database
+
     # -- blocks -----------------------------------------------------------
 
     def save_block(self, payload: BlockIn) -> SavedBlock:

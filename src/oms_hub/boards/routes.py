@@ -15,6 +15,9 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
+from oms_hub.boards.analytics import AnalyticsFilters, summarize
+from oms_hub.boards.analytics_store import load_facts
+from oms_hub.boards.blueprint import load_blueprint
 from oms_hub.boards.clock import EASTERN, parse_utc_iso
 from oms_hub.boards.models import PROVIDERS
 from oms_hub.boards.qids import InvalidQid, parse_qids
@@ -88,6 +91,63 @@ def _json(
     else:
         content = body
     return JSONResponse(content, status_code=status, headers=_NO_STORE)
+
+
+def _analytics_filters(
+    provider: Provider | None,
+    selection_mode: Literal["mixed", "targeted", "all"],
+    timing_mode: Literal["timed", "untimed", "all"],
+    pass_type: Literal["first_pass", "repeat", "mixed", "all"],
+    days: Literal[14, 30] | None,
+) -> AnalyticsFilters:
+    return AnalyticsFilters(
+        provider=provider,
+        selection_mode=selection_mode,
+        timing_mode=timing_mode,
+        pass_type=pass_type,
+        days=days,
+    )
+
+
+@router.get("/api/boards/analytics/summary")
+def analytics_summary(
+    request: Request,
+    provider: Provider | None = None,
+    selection_mode: Literal["mixed", "targeted", "all"] = "mixed",
+    timing_mode: Literal["timed", "untimed", "all"] = "timed",
+    pass_type: Literal["first_pass", "repeat", "mixed", "all"] = "first_pass",
+    days: Literal[14, 30] | None = None,
+) -> JSONResponse:
+    service = _service(request)
+    filters = _analytics_filters(provider, selection_mode, timing_mode, pass_type, days)
+    today = service.eastern_today()
+    blocks, misses = load_facts(service.database, filters, today)
+    return _json(summarize(blocks, misses, filters, today, load_blueprint()))
+
+
+@router.get("/api/boards/analytics/blueprint")
+def analytics_blueprint(
+    request: Request,
+    provider: Provider | None = None,
+    selection_mode: Literal["mixed", "targeted", "all"] = "mixed",
+    timing_mode: Literal["timed", "untimed", "all"] = "timed",
+    pass_type: Literal["first_pass", "repeat", "mixed", "all"] = "first_pass",
+    days: Literal[14, 30] | None = None,
+) -> JSONResponse:
+    service = _service(request)
+    filters = _analytics_filters(provider, selection_mode, timing_mode, pass_type, days)
+    today = service.eastern_today()
+    blueprint = load_blueprint()
+    blocks, misses = load_facts(service.database, filters, today)
+    summary = summarize(blocks, misses, filters, today, blueprint)
+    content = summary.model_dump(mode="json")
+    return _json(
+        {
+            "blueprint_version": blueprint.version,
+            "dim1_table": content["dim1_table"],
+            "dim2_table": content["dim2_table"],
+        }
+    )
 
 
 @router.post("/api/boards/blocks")
