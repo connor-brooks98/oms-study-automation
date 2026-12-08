@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  {% set shell_asset_version = "20261208.2" %}
+  {% set shell_asset_version = "20261209.1" %}
   <link rel="stylesheet" href="/static/reset.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/tokens.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/shell.css?v={{ shell_asset_version }}">
@@ -30,8 +30,8 @@
     ("/boards", "Today / Overview"),
     ("/boards/log", "Block Logger & Review"),
     ("/boards/queue", "Anki Remediation Queue"),
-    (None, "Strengths & Blueprint"),
-    (None, "Assessments & Clearance"),
+    ("/boards/analytics", "Strengths & Blueprint"),
+    ("/boards/assessments", "Assessments & Clearance"),
     ("/boards/plan", "Schedule & Settings"),
   ] %}
   <svg class="sr-only" aria-hidden="true" focusable="false">
@@ -64,8 +64,7 @@
           </div>
           <div class="l1-subnav" id="l1Subnav"{% if section != 'level1' %} hidden{% endif %}>
             {% for href, label in level1_pages %}
-            {% if href %}<a class="nav-item{% if current_path == href %} active{% endif %}" href="{{ href }}"{% if current_path == href %} aria-current="page"{% endif %}>{{ label }}</a>
-            {% else %}<span class="nav-item" aria-disabled="true">{{ label }}<span class="nav-soon">MVP 2</span></span>{% endif %}
+            <a class="nav-item{% if current_path == href %} active{% endif %}" href="{{ href }}"{% if current_path == href %} aria-current="page"{% endif %}>{{ label }}</a>
             {% endfor %}
           </div>
         </div>

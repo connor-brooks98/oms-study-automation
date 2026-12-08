@@ -54,20 +54,18 @@ def test_sidebar_lists_exactly_the_approved_destinations(hub):
     ]
 
 
-def test_level1_subnav_lists_mvp1_pages_and_marks_mvp2_pages_unavailable(hub):
+def test_level1_subnav_lists_all_six_level1_pages(hub):
     subnav = _page(hub, "/").css_first("#l1Subnav")
 
     assert [link.attributes["href"] for link in subnav.css("a")] == [
         "/boards",
         "/boards/log",
         "/boards/queue",
+        "/boards/analytics",
+        "/boards/assessments",
         "/boards/plan",
     ]
-    unavailable = subnav.css('span[aria-disabled="true"]')
-    assert [item.text(strip=True) for item in unavailable] == [
-        "Strengths & BlueprintMVP 2",
-        "Assessments & ClearanceMVP 2",
-    ]
+    assert subnav.css('[aria-disabled="true"]') == []
     chevron = _page(hub, "/").css_first('[aria-controls="l1Subnav"]')
     assert chevron.attributes["aria-expanded"] == "false"
 

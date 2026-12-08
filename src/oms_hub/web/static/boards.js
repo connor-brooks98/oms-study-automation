@@ -137,6 +137,48 @@
 
   const checklistKey = (day) => `study-hub:l1-checklist:${day}`;
 
+  const fieldOf = (form, name) => form.querySelector(`[name='${name}']`);
+  const textOf = (form, name) => String(fieldOf(form, name)?.value ?? "").trim();
+  const numberOrNull = (value) => (value === "" ? null : Number(value));
+
+  // An assessment card (or the add form) as a JSON body. Ratings come from one
+  // select per blueprint category; an empty select is left out. The school's
+  // authorization is only confirmed when the box is ticked and Cleared is chosen.
+  const assessmentPayload = (form) => {
+    const breakdown = { dim1: {}, dim2: {} };
+    for (const select of form.querySelectorAll("select[data-l1-rating]")) {
+      const [dimension, code] = String(select.dataset.l1Rating || "").split(":");
+      if (select.value && breakdown[dimension] && code) breakdown[dimension][code] = select.value;
+    }
+    const rated = Object.keys(breakdown.dim1).length + Object.keys(breakdown.dim2).length > 0;
+    const body = {
+      name: textOf(form, "name"),
+      exam_type: textOf(form, "exam_type"),
+      exam_date: textOf(form, "exam_date"),
+      score_value: numberOrNull(textOf(form, "score_value")),
+      score_unit: textOf(form, "score_unit"),
+      target_threshold: numberOrNull(textOf(form, "target_threshold")),
+      notes: textOf(form, "notes") || null,
+      clearance_status: textOf(form, "clearance_status"),
+      breakdown: rated ? breakdown : null,
+    };
+    if (body.clearance_status === "cleared" && fieldOf(form, "confirm_school_authorization")?.checked) {
+      body.confirm_school_authorization = true;
+    }
+    return body;
+  };
+
+  // The optional Blueprint selects on a missed row; "Auto" (empty) sends null,
+  // which clears a saved override so the system/OMM rollup applies again.
+  const missedBlueprint = (form) => {
+    const body = {};
+    for (const name of ["dim1_competency", "dim2_presentation"]) {
+      const select = fieldOf(form, name);
+      if (select) body[name] = select.value || null;
+    }
+    return body;
+  };
+
   const initialize = (documentRef, { fetchImpl = root.fetch?.bind(root), storage = root.localStorage, location = root.location } = {}) => {
     const reload = (url) => navigate(location, url);
 
@@ -296,9 +338,40 @@
             is_omm: value("is_omm").checked,
             error_type: errorType || null,
             takeaway: value("takeaway").value,
+            ...missedBlueprint(row),
           });
           showStatus(status, "Saved", "ok");
         } catch (error) {
+          showStatus(status, error.message, "error");
+        }
+      });
+    }
+
+    // ---- Assessments -------------------------------------------------------
+    for (const card of documentRef.querySelectorAll("form[data-l1-assessment], form[data-l1-assessment-new]")) {
+      const status = card.querySelector(".l1-status");
+      const clearance = fieldOf(card, "clearance_status");
+      const authorized = fieldOf(card, "confirm_school_authorization");
+      // Ticking the box chooses Cleared; choosing anything else unticks it.
+      authorized?.addEventListener("change", () => { if (authorized.checked && clearance) clearance.value = "cleared"; });
+      clearance?.addEventListener("change", () => { if (authorized && clearance.value !== "cleared") authorized.checked = false; });
+      card.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const body = assessmentPayload(card);
+        if (body.clearance_status === "cleared" && !body.confirm_school_authorization) {
+          showStatus(status, "To mark cleared, tick “My school has authorized me to sit for Level 1”.", "error");
+          return;
+        }
+        const button = card.querySelector("button[type='submit']");
+        if (button) button.disabled = true;
+        showStatus(status, "Saving…");
+        try {
+          const id = card.dataset.l1Assessment;
+          if (id) await send(documentRef, fetchImpl, "PATCH", `/api/boards/assessments/${encodeURIComponent(id)}`, body);
+          else await send(documentRef, fetchImpl, "POST", "/api/boards/assessments", body);
+          reload();
+        } catch (error) {
+          if (button) button.disabled = false;
           showStatus(status, error.message, "error");
         }
       });
@@ -434,7 +507,7 @@
   };
 
   const api = {
-    blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, newBlockId, parseQids,
+    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, missedBlueprint, newBlockId, parseQids,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

@@ -6,8 +6,10 @@ import json
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
-from typing import Annotated, Literal, cast, get_args
+from typing import Annotated, Any, Literal, cast, get_args
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -15,12 +17,19 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
-from oms_hub.boards.analytics import AnalyticsFilters, summarize
+from oms_hub.boards.analytics import (
+    AnalyticsFilters,
+    AnalyticsSummary,
+    GridCell,
+    summarize,
+    tier_for,
+)
 from oms_hub.boards.analytics_store import load_facts
 from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.blueprint import load_blueprint
+from oms_hub.boards.charts import score_line, stacked_bars
 from oms_hub.boards.clock import EASTERN, parse_utc_iso
-from oms_hub.boards.models import PROVIDERS
+from oms_hub.boards.models import PROVIDER_NAMES, PROVIDERS
 from oms_hub.boards.qids import InvalidQid, parse_qids
 from oms_hub.boards.schemas import (
     AssessmentIn,
@@ -477,6 +486,7 @@ def log_page(
             "review_labels": _REVIEW_LABELS,
             "system_tags": get_args(SystemTag),
             "discipline_tags": get_args(DisciplineTag),
+            "blueprint": load_blueprint(),
         },
     )
 
@@ -503,4 +513,212 @@ def plan_page(request: Request) -> HTMLResponse:
         request,
         "boards_plan.html",
         {"weeks": service.list_weeks(), "events": service.events(), "settings": service.settings()},
+    )
+
+
+# -- Strengths & Blueprint ---------------------------------------------------
+
+_ANALYTICS_PATH = "/boards/analytics"
+_DEFAULT_FILTERS = AnalyticsFilters()
+_MODE_CHIPS: tuple[tuple[str, tuple[str, str, str]], ...] = (
+    ("Timed mixed", ("mixed", "timed", "first_pass")),
+    ("Targeted", ("targeted", "all", "first_pass")),
+    ("All modes", ("all", "all", "all")),
+)
+_TIMEFRAME_CHIPS: tuple[tuple[str, Literal[14, 30] | None], ...] = (
+    ("All", None),
+    ("30d", 30),
+    ("14d", 14),
+)
+_PASS_WORDS = {"first_pass": "first-pass", "repeat": "repeat", "mixed": "mixed-pass", "all": ""}
+_ERROR_SERIES = (
+    ("knowledge", "Knowledge"),
+    ("reasoning", "Reasoning"),
+    ("test_taking", "Test-taking"),
+    ("untyped", "Untyped"),
+)
+
+
+def _one(value: str, allowed: tuple[str, ...], default: str) -> str:
+    return value if value in allowed else default
+
+
+def _page_filters(
+    provider: str, selection_mode: str, timing_mode: str, pass_type: str, days: str
+) -> AnalyticsFilters:
+    """Like the API's filters, but a bad value falls back to its default instead of a 422."""
+    return AnalyticsFilters(
+        provider=cast(Provider, provider) if provider in PROVIDERS else None,
+        selection_mode=cast(
+            Literal["mixed", "targeted", "all"],
+            _one(selection_mode, ("mixed", "targeted", "all"), _DEFAULT_FILTERS.selection_mode),
+        ),
+        timing_mode=cast(
+            Literal["timed", "untimed", "all"],
+            _one(timing_mode, ("timed", "untimed", "all"), _DEFAULT_FILTERS.timing_mode),
+        ),
+        pass_type=cast(
+            Literal["first_pass", "repeat", "mixed", "all"],
+            _one(pass_type, ("first_pass", "repeat", "mixed", "all"), _DEFAULT_FILTERS.pass_type),
+        ),
+        days=14 if days == "14" else 30 if days == "30" else None,
+    )
+
+
+def _analytics_href(filters: AnalyticsFilters) -> str:
+    """The page URL for ``filters``; values left at their defaults are not repeated."""
+    query: dict[str, object] = {}
+    if filters.provider is not None:
+        query["provider"] = filters.provider
+    for name in ("selection_mode", "timing_mode", "pass_type", "days"):
+        value = getattr(filters, name)
+        if value != getattr(_DEFAULT_FILTERS, name):
+            query[name] = value
+    return f"{_ANALYTICS_PATH}?{urlencode(query)}" if query else _ANALYTICS_PATH
+
+
+def _filter_chips(filters: AnalyticsFilters) -> list[tuple[str, list[tuple[str, str, bool]]]]:
+    """Three chip groups; each chip changes its own group and keeps the other two."""
+    banks: list[tuple[str, Provider | None]] = [("All", None)]
+    banks += [(name, cast(Provider, code)) for code, name in PROVIDER_NAMES.items()]
+    mode = (filters.selection_mode, filters.timing_mode, filters.pass_type)
+    return [
+        (
+            "Bank",
+            [
+                (label, _analytics_href(replace(filters, provider=code)), filters.provider == code)
+                for label, code in banks
+            ],
+        ),
+        (
+            "Mode",
+            [
+                (
+                    label,
+                    _analytics_href(
+                        replace(
+                            filters,
+                            selection_mode=cast(Any, chip[0]),
+                            timing_mode=cast(Any, chip[1]),
+                            pass_type=cast(Any, chip[2]),
+                        )
+                    ),
+                    mode == chip,
+                )
+                for label, chip in _MODE_CHIPS
+            ],
+        ),
+        (
+            "Timeframe",
+            [
+                (label, _analytics_href(replace(filters, days=days)), filters.days == days)
+                for label, days in _TIMEFRAME_CHIPS
+            ],
+        ),
+    ]
+
+
+def _filter_words(filters: AnalyticsFilters) -> str:
+    kinds = [
+        _PASS_WORDS[filters.pass_type],
+        "" if filters.timing_mode == "all" else filters.timing_mode,
+        "" if filters.selection_mode == "all" else filters.selection_mode,
+    ]
+    blocks = ", ".join(word for word in kinds if word) or "all"
+    bank = PROVIDER_NAMES[filters.provider] if filters.provider else "all banks"
+    span = f"last {filters.days} days" if filters.days else "all time"
+    return f"Showing {blocks} blocks from {bank}, {span}."
+
+
+def _grid_rows(cells: list[GridCell]) -> tuple[list[str], list[tuple[str, list[GridCell | None]]]]:
+    """System rows by discipline columns, in tag order, for the tags that have misses."""
+    by_key = {(cell.system, cell.discipline): cell for cell in cells}
+    systems = [tag for tag in get_args(SystemTag) if any(c.system == tag for c in cells)]
+    columns = [tag for tag in get_args(DisciplineTag) if any(c.discipline == tag for c in cells)]
+    return columns, [
+        (system, [by_key.get((system, discipline)) for discipline in columns]) for system in systems
+    ]
+
+
+def _analytics_context(summary: AnalyticsSummary, filters: AnalyticsFilters) -> dict[str, object]:
+    columns, rows = _grid_rows(summary.grid)
+    logged_errors = sum(
+        week.knowledge + week.reasoning + week.test_taking + week.untyped
+        for week in summary.error_type_trend
+    )
+    accuracy = [(week.week_start, week.pct) for week in summary.accuracy_trend]
+    return {
+        "summary": summary,
+        "chips": _filter_chips(filters),
+        "filter_words": _filter_words(filters),
+        "has_blocks": bool(summary.accuracy_trend),
+        "grid_columns": columns,
+        "grid_rows": rows,
+        "error_chart": stacked_bars(summary.error_type_trend) if logged_errors else None,
+        "error_series": _ERROR_SERIES,
+        "omm_tier": tier_for(summary.omm_row.total),
+        "accuracy_chart": (
+            score_line(accuracy, thresholds=(), y_range=(0, 100), title="Accuracy")
+            if accuracy
+            else None
+        ),
+    }
+
+
+@router.get("/boards/analytics", response_class=HTMLResponse)
+def analytics_page(
+    request: Request,
+    provider: str = "",
+    selection_mode: str = "",
+    timing_mode: str = "",
+    pass_type: str = "",
+    days: str = "",
+) -> HTMLResponse:
+    service = _service(request)
+    filters = _page_filters(provider, selection_mode, timing_mode, pass_type, days)
+    today = service.eastern_today()
+    blocks, misses = load_facts(service.database, filters, today)
+    summary = summarize(blocks, misses, filters, today, load_blueprint())
+    return _page(request, "boards_analytics.html", _analytics_context(summary, filters))
+
+
+# -- Assessments & Clearance -------------------------------------------------
+
+_CLEARANCE_LABELS = {
+    "pending": "Pending",
+    "cleared": "Cleared",
+    "remediation": "Remediation",
+    "not_applicable": "Not applicable",
+}
+_ASSESSMENT_TYPE_LABELS = {
+    "truelearn_midterm": "TrueLearn midterm",
+    "comsae": "COMSAE",
+    "uworld_sa": "UWorld self-assessment",
+    "other": "Other",
+}
+
+
+@router.get("/boards/assessments", response_class=HTMLResponse)
+def assessments_page(request: Request) -> HTMLResponse:
+    service = _assessments(request)
+    rows = service.list()
+    comsae = [
+        (row.exam_date, row.score_value)
+        for row in rows
+        if row.score_unit == "comsae_3digit" and row.score_value is not None
+    ]
+    return _page(
+        request,
+        "boards_assessments.html",
+        {
+            "assessments": rows,
+            "banner": service.clearance_banner(),
+            "comsae_chart": score_line(comsae, title="COMSAE scores") if comsae else None,
+            "percent_scores": [
+                row for row in rows if row.score_unit == "percent" and row.score_value is not None
+            ],
+            "blueprint": load_blueprint(),
+            "clearance_labels": _CLEARANCE_LABELS,
+            "type_labels": _ASSESSMENT_TYPE_LABELS,
+        },
     )

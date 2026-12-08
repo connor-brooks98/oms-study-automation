@@ -16,3 +16,8 @@
 {%- endmacro %}
 
 {% macro provider_name(value) %}{{ {"truelearn": "TrueLearn", "uworld": "UWorld", "amboss": "AMBOSS"}.get(value, value) }}{% endmacro %}
+
+{# Sample-size tier of a count of logged misses (analytics.tier_for). #}
+{% macro tier_badge(tier) %}{% if tier == "low_n" %}<span class="l1-badge low">Low N</span>{% elif tier == "provisional" %}<span class="l1-badge provisional">Provisional</span>{% endif %}{% endmacro %}
+
+{% macro no_data(text="Log blocks and their missed QIDs to fill this in.") %}<div class="l1-empty"><strong>No data yet</strong><p class="l1-hint">{{ text }}</p></div>{% endmacro %}

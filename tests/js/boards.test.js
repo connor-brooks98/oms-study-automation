@@ -101,3 +101,73 @@ test("navigate reloads when only the hash would change", () => {
   assert.deepEqual(calls, [["reload"], ["assign", "http://hub/boards/log?block=b#review"], ["reload"]]);
   assert.equal(location.hash, "#review");
 });
+
+// A stand-in for the assessment <form>: named fields plus the rating selects.
+const fakeAssessmentForm = (fields, ratings = []) => ({
+  querySelector: (selector) => {
+    const name = /\[name='([^']+)'\]/.exec(selector)?.[1];
+    return name && name in fields ? fields[name] : null;
+  },
+  querySelectorAll: (selector) => (selector.includes("data-l1-rating") ? ratings : []),
+});
+const rating = (key, value) => ({ dataset: { l1Rating: key }, value });
+
+test("assessmentPayload builds the breakdown from the rating selects", () => {
+  const form = fakeAssessmentForm(
+    {
+      name: { value: "  Baseline COMSAE " },
+      exam_type: { value: "comsae" },
+      exam_date: { value: "2027-04-26" },
+      score_value: { value: "432" },
+      score_unit: { value: "comsae_3digit" },
+      target_threshold: { value: "400" },
+      notes: { value: "" },
+      clearance_status: { value: "not_applicable" },
+      confirm_school_authorization: { checked: true },
+    },
+    [rating("dim1:opp_omt", "low"), rating("dim1:patient_care", ""), rating("dim2:msk", "high")],
+  );
+
+  assert.deepEqual(boards.assessmentPayload(form), {
+    name: "Baseline COMSAE",
+    exam_type: "comsae",
+    exam_date: "2027-04-26",
+    score_value: 432,
+    score_unit: "comsae_3digit",
+    target_threshold: 400,
+    notes: null,
+    clearance_status: "not_applicable",
+    breakdown: { dim1: { opp_omt: "low" }, dim2: { msk: "high" } },
+  });
+});
+
+test("assessmentPayload confirms school authorization only when ticked and cleared", () => {
+  const fields = (status, ticked) => ({
+    name: { value: "Benchmark COMSAE #1" },
+    exam_type: { value: "comsae" },
+    exam_date: { value: "2027-05-24" },
+    score_value: { value: "" },
+    score_unit: { value: "comsae_3digit" },
+    target_threshold: { value: "450" },
+    notes: { value: "Dean signed off" },
+    clearance_status: { value: status },
+    confirm_school_authorization: { checked: ticked },
+  });
+
+  const cleared = boards.assessmentPayload(fakeAssessmentForm(fields("cleared", true)));
+  assert.equal(cleared.confirm_school_authorization, true);
+  assert.equal(cleared.score_value, null);
+  assert.equal(cleared.breakdown, null);
+  assert.equal(cleared.notes, "Dean signed off");
+
+  const unticked = boards.assessmentPayload(fakeAssessmentForm(fields("cleared", false)));
+  assert.equal("confirm_school_authorization" in unticked, false);
+  const pending = boards.assessmentPayload(fakeAssessmentForm(fields("pending", true)));
+  assert.equal("confirm_school_authorization" in pending, false);
+});
+
+test("missedBlueprint sends null for Auto so the override is cleared", () => {
+  const form = fakeAssessmentForm({ dim1_competency: { value: "" }, dim2_presentation: { value: "msk" } });
+  assert.deepEqual(boards.missedBlueprint(form), { dim1_competency: null, dim2_presentation: "msk" });
+  assert.deepEqual(boards.missedBlueprint(fakeAssessmentForm({})), {});
+});

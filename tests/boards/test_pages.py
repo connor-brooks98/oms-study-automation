@@ -188,3 +188,200 @@ def test_dashboard_level1_card_reads_the_today_summary(boards):
     assert "DOSYS week 1" in card.text()
     assert "40 / 40 questions this week" in card.text()
     assert "1 AnKing card waiting" in card.text()
+
+
+# -- MVP 2 pages (Task A7) ---------------------------------------------------
+
+
+def _misses(boards, block_id, qids, provider="truelearn", **tags):
+    items = boards.post(
+        f"/api/boards/blocks/{block_id}/qids", json={"provider": provider, "raw_qids": qids}
+    ).json()["items"]
+    items = [item for item in items if item["raw_qid"] in qids]
+    for item in items:
+        if tags:
+            assert boards.patch(f"/api/boards/missed/{item['id']}", json=tags).status_code == 200
+    return items
+
+
+def test_level1_nav_links_both_mvp2_pages(boards):
+    subnav = _page(boards, "/boards").css_first("#l1Subnav")
+
+    assert [link.attributes["href"] for link in subnav.css("a")] == [
+        "/boards",
+        "/boards/log",
+        "/boards/queue",
+        "/boards/analytics",
+        "/boards/assessments",
+        "/boards/plan",
+    ]
+    assert subnav.css('[aria-disabled="true"]') == []
+    assert "MVP 2" not in subnav.text()
+    for path, heading in (
+        ("/boards/analytics", "Strengths & Blueprint"),
+        ("/boards/assessments", "Assessments & Clearance"),
+    ):
+        response = boards.get(path)
+        page = _page(boards, path)
+        assert _title(page) == heading
+        assert page.css_first(f'#l1Subnav a[href="{path}"]').attributes["aria-current"] == "page"
+        assert page.css_first('link[href^="/static/boards.css"]') is not None
+        assert page.css_first('script[src^="/static/boards.js"]') is not None
+        assert "style=" not in response.text
+        assert "<script>" not in response.text
+        for banned in ("predicted", "probability", "chance of passing"):
+            assert banned not in response.text.lower()
+
+
+def test_analytics_page_shows_default_filters_and_empty_states(boards):
+    page = _page(boards, "/boards/analytics")
+    text = page.text()
+
+    active = {
+        group.attributes["aria-label"]: group.css_first('a[aria-current="true"]').text(strip=True)
+        for group in page.css("nav.l1-chips")
+    }
+    assert active == {"Bank": "All", "Mode": "Timed mixed", "Timeframe": "All"}
+    assert "Showing first-pass, timed, mixed blocks from all banks, all time." in text
+    assert "Misses logged: —" in page.css_first("[data-l1-coverage]").text()
+    assert "No data yet" in page.css_first("[data-l1-top]").text()
+    assert page.css("[data-l1-top] .l1-topic") == []
+    assert page.css("svg.chart-svg") == []
+    assert text.count("No data yet") >= 4
+    omm = page.css_first("[data-l1-omm]").text()
+    assert "OMM" in omm and "0 this week" in omm
+    tables = page.css("table.l1-blueprint")
+    assert len(tables) == 2
+    assert all("minimum %" in table.css_first("caption").text() for table in tables)
+    assert "Musculoskeletal" in tables[1].text()
+
+
+def test_analytics_filter_chips_keep_other_groups_and_bad_values_fall_back(boards):
+    page = _page(boards, "/boards/analytics?provider=uworld&days=14")
+
+    def chip(group, label):
+        nav = page.css_first(f'nav.l1-chips[aria-label="{group}"]')
+        return next(a for a in nav.css("a") if a.text(strip=True) == label)
+
+    assert chip("Bank", "UWorld").attributes["aria-current"] == "true"
+    assert chip("Timeframe", "14d").attributes["aria-current"] == "true"
+    targeted = chip("Mode", "Targeted").attributes["href"]
+    assert "provider=uworld" in targeted and "days=14" in targeted
+    assert "selection_mode=targeted" in targeted and "timing_mode=all" in targeted
+    all_modes = chip("Mode", "All modes").attributes["href"]
+    for part in ("selection_mode=all", "timing_mode=all", "pass_type=all"):
+        assert part in all_modes
+    amboss = chip("Bank", "AMBOSS").attributes["href"]
+    assert "provider=amboss" in amboss and "days=14" in amboss
+    assert "from UWorld, last 14 days" in page.text()
+
+    fallback = _page(boards, "/boards/analytics?provider=chegg&days=7&timing_mode=fast")
+    assert "Showing first-pass, timed, mixed blocks from all banks, all time." in fallback.text()
+
+
+def test_analytics_low_n_cells_are_badged(boards):
+    block = boards.post("/api/boards/blocks", json=block_payload(attempted=40, correct=20)).json()[
+        "block"
+    ]
+    other = boards.post(
+        "/api/boards/blocks",
+        json=block_payload(attempted=40, correct=30, completed_at="2027-01-05T10:00:00-05:00"),
+    ).json()["block"]
+    _misses(boards, block["id"], [str(1000 + n) for n in range(8)], system_tag="Cardio")
+    _misses(boards, other["id"], [str(2000 + n) for n in range(4)], system_tag="Cardio")
+    _misses(boards, block["id"], ["3001", "3002"], system_tag="Renal", discipline_tag="Pharm")
+
+    page = _page(boards, "/boards/analytics")
+
+    low = page.css(".l1-cell--low_n")
+    assert low and all("Low N" in cell.text() for cell in low)
+    assert any("2" in cell.text() for cell in low)
+    provisional = page.css(".l1-cell--provisional")
+    assert len(provisional) == 1
+    assert "12" in provisional[0].text() and "Provisional" in provisional[0].text()
+    topics = page.css("[data-l1-top] .l1-topic")
+    assert len(topics) == 1
+    assert "Cardio" in topics[0].text()
+    link = topics[0].css_first("a")
+    assert link.text(strip=True) == "Search AMBOSS"
+    assert link.attributes["href"].startswith("https://next.amboss.com/us/search?q=")
+    assert link.attributes["target"] == "_blank"
+    assert "noopener" in link.attributes["rel"]
+    assert "Misses logged: 100% of blocks" in page.css_first("[data-l1-coverage]").text()
+    assert page.css_first("svg.chart-svg") is not None
+
+
+def test_assessments_page_lists_seeded_cards_and_pending_banner(boards):
+    page = _page(boards, "/boards/assessments")
+
+    banner = page.css_first("[data-l1-clearance]").text()
+    assert "Pending" in banner
+    cards = page.css("details.l1-assessment")
+    assert [card.css_first("summary strong").text(strip=True) for card in cards] == [
+        "TrueLearn Midterm",
+        "Baseline COMSAE",
+        "Benchmark COMSAE #1",
+    ]
+    form = cards[2].css_first("form[data-l1-assessment]")
+    assert form.css_first('[name="clearance_status"] option[selected]').attributes["value"] == (
+        "pending"
+    )
+    labels = [label.text(strip=True) for label in form.css("label")]
+    assert "My school has authorized me to sit for Level 1" in labels
+    ratings = form.css("select[data-l1-rating]")
+    assert len(ratings) == 17
+    assert [o.attributes.get("value") or "" for o in ratings[0].css("option")] == [
+        "",
+        "low",
+        "borderline",
+        "high",
+    ]
+    assert "No data yet" in page.css_first("[data-l1-comsae]").text()
+    assert page.css_first("form[data-l1-assessment-new]") is not None
+
+
+def test_assessments_chart_plots_only_comsae_scores(boards):
+    rows = {row["name"]: row for row in boards.get("/api/boards/assessments").json()["assessments"]}
+    boards.patch(
+        f"/api/boards/assessments/{rows['TrueLearn Midterm']['id']}", json={"score_value": 62}
+    )
+    boards.patch(
+        f"/api/boards/assessments/{rows['Baseline COMSAE']['id']}", json={"score_value": 432}
+    )
+    boards.patch(
+        f"/api/boards/assessments/{rows['Benchmark COMSAE #1']['id']}",
+        json={"clearance_status": "cleared", "confirm_school_authorization": True},
+    )
+
+    page = _page(boards, "/boards/assessments")
+
+    chart = page.css_first("[data-l1-comsae]")
+    assert len(chart.css("circle.chart-point")) == 1
+    assert "432" in chart.text()
+    assert "62" not in chart.text()
+    assert "62%" in page.css_first("[data-l1-percent-scores]").text()
+    assert "Cleared" in page.css_first("[data-l1-clearance]").text()
+    assert "Benchmark COMSAE #1" in page.css_first("[data-l1-clearance]").text()
+    benchmark = page.css("details.l1-assessment")[2]
+    assert "checked" in benchmark.css_first('[name="confirm_school_authorization"]').attributes
+
+
+def test_blueprint_selects_on_missed_row(boards):
+    block_id = _seed(boards)
+    missed = boards.get(f"/api/boards/blocks/{block_id}/qids").json()["items"][0]
+    boards.patch(f"/api/boards/missed/{missed['id']}", json={"dim2_presentation": "msk"})
+
+    page = _page(boards, f"/boards/log?block={block_id}")
+
+    rows = page.css("form[data-l1-missed]")
+    blueprint = rows[0].css_first("details.l1-blueprint")
+    assert blueprint.css_first("summary").text(strip=True) == "Blueprint"
+    dim1 = blueprint.css_first('select[name="dim1_competency"]')
+    dim2 = blueprint.css_first('select[name="dim2_presentation"]')
+    assert [o.attributes.get("value") or "" for o in dim1.css("option")][:2] == ["", "opp_omt"]
+    assert len(dim1.css("option")) == 8
+    assert len(dim2.css("option")) == 11
+    assert dim2.css_first("option[selected]").attributes["value"] == "msk"
+    assert dim1.css_first("option[selected]") is None
+    assert "open" in blueprint.attributes
+    assert "open" not in rows[1].css_first("details.l1-blueprint").attributes
