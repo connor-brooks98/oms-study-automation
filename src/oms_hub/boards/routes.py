@@ -17,11 +17,14 @@ from sqlalchemy.exc import OperationalError
 
 from oms_hub.boards.analytics import AnalyticsFilters, summarize
 from oms_hub.boards.analytics_store import load_facts
+from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.blueprint import load_blueprint
 from oms_hub.boards.clock import EASTERN, parse_utc_iso
 from oms_hub.boards.models import PROVIDERS
 from oms_hub.boards.qids import InvalidQid, parse_qids
 from oms_hub.boards.schemas import (
+    AssessmentIn,
+    AssessmentPatch,
     BlockIn,
     BlockPatch,
     DisciplineTag,
@@ -64,6 +67,14 @@ def _service(request: Request) -> BoardsService:
 def _mutation(request: Request) -> BoardsService:
     service = _service(request)
     require_form_csrf(request, None)
+    return service
+
+
+def _assessments(request: Request, *, mutate: bool = False) -> AssessmentsService:
+    _owner(request)
+    service = cast(AssessmentsService, request.app.state.assessments_service)
+    if mutate:
+        require_form_csrf(request, None)
     return service
 
 
@@ -307,6 +318,43 @@ def delete_event(request: Request, external_id: str) -> Response:
     service = _mutation(request)
     with _errors():
         service.delete_event(external_id)
+    return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.get("/api/boards/assessments")
+def list_assessments(request: Request) -> JSONResponse:
+    service = _assessments(request)
+    with _errors():
+        rows = service.list()
+    return _json({"assessments": [row.model_dump(mode="json") for row in rows]})
+
+
+@router.get("/api/boards/assessments/banner")
+def clearance_banner(request: Request) -> JSONResponse:
+    service = _assessments(request)
+    with _errors():
+        return _json(service.clearance_banner())
+
+
+@router.post("/api/boards/assessments")
+def create_assessment(request: Request, body: AssessmentIn) -> JSONResponse:
+    service = _assessments(request, mutate=True)
+    with _errors():
+        return _json(service.create(body), 201)
+
+
+@router.patch("/api/boards/assessments/{assessment_id}")
+def update_assessment(request: Request, assessment_id: str, patch: AssessmentPatch) -> JSONResponse:
+    service = _assessments(request, mutate=True)
+    with _errors():
+        return _json(service.update(assessment_id, patch))
+
+
+@router.delete("/api/boards/assessments/{assessment_id}")
+def delete_assessment(request: Request, assessment_id: str) -> Response:
+    service = _assessments(request, mutate=True)
+    with _errors():
+        service.delete(assessment_id)
     return Response(status_code=204, headers=_NO_STORE)
 
 

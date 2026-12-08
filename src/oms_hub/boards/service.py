@@ -841,6 +841,9 @@ def _settings_out(config: dict[str, str]) -> BoardsSettings:
         overdue_pause_threshold=int(config["overdue_pause_threshold"]),
         last_mac_pull_at=config["last_mac_pull_at"],
         last_mac_overdue_count=int(config["last_mac_overdue_count"]),
+        booked_exam_date=(
+            date.fromisoformat(config["booked_exam_date"]) if config["booked_exam_date"] else None
+        ),
     )
 
 

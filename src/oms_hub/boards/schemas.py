@@ -12,6 +12,10 @@ SelectionMode = Literal["targeted", "mixed"]
 PassType = Literal["first_pass", "repeat", "mixed"]
 ReviewStatus = Literal["not_reviewed", "in_review", "reviewed"]
 RuleStatus = Literal["provisional", "verified"]
+AssessmentType = Literal["truelearn_midterm", "comsae", "uworld_sa", "other"]
+ScoreUnit = Literal["percent", "comsae_3digit"]
+ClearanceStatus = Literal["pending", "cleared", "remediation", "not_applicable"]
+Rating = Literal["low", "borderline", "high"]
 
 
 class _Strict(BaseModel):
@@ -277,10 +281,12 @@ class BoardsSettings(BaseModel):
     overdue_pause_threshold: int
     last_mac_pull_at: str
     last_mac_overdue_count: int
+    booked_exam_date: date | None = None
 
 
 class SettingsPatch(_Strict):
     target_exam_date: date | None = None
+    booked_exam_date: date | None = None
     comsa1_date: date | None = None
     daily_card_cap: int | None = Field(default=None, ge=0, le=100)
     overdue_pause_threshold: int | None = Field(default=None, ge=0, le=10000)
@@ -344,3 +350,69 @@ class TodayOut(BaseModel):
     next_exam: EventOut | None
     queue_summary: QueueSummary
     next_block_hint: NextBlockHint | None
+
+
+class Breakdown(_Strict):
+    """Owner-entered ratings per blueprint category; codes are checked by the service."""
+
+    dim1: dict[str, Rating] = Field(default_factory=dict)
+    dim2: dict[str, Rating] = Field(default_factory=dict)
+
+
+class AssessmentIn(_Strict):
+    name: str = Field(min_length=1, max_length=80)
+    exam_type: AssessmentType
+    exam_date: date
+    score_value: float | None = None
+    score_unit: ScoreUnit
+    target_threshold: float
+    breakdown: Breakdown | None = None
+    clearance_status: ClearanceStatus = "pending"
+    notes: str | None = Field(default=None, max_length=1000)
+    confirm_school_authorization: bool = False
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class AssessmentPatch(_Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    exam_type: AssessmentType | None = None
+    exam_date: date | None = None
+    score_value: float | None = None
+    score_unit: ScoreUnit | None = None
+    target_threshold: float | None = None
+    breakdown: Breakdown | None = None
+    clearance_status: ClearanceStatus | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+    confirm_school_authorization: bool = False
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class AssessmentOut(BaseModel):
+    id: str
+    name: str
+    exam_type: AssessmentType
+    exam_date: date
+    score_value: float | None
+    score_unit: ScoreUnit
+    target_threshold: float
+    blueprint_version: str
+    breakdown: dict[str, dict[str, Rating]] | None
+    clearance_status: ClearanceStatus
+    notes: str | None
+    created_at: str
+    updated_at: str
+
+
+class ClearanceBanner(BaseModel):
+    status: ClearanceStatus
+    source_name: str | None
+    preferred_exam_date: date
+    booked_exam_date: date | None

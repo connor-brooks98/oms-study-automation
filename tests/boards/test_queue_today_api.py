@@ -258,6 +258,7 @@ def test_settings_patch_validates_ranges(boards):
         "overdue_pause_threshold": 50,
         "last_mac_pull_at": "",
         "last_mac_overdue_count": 0,
+        "booked_exam_date": None,
     }
 
     saved = boards.patch(
