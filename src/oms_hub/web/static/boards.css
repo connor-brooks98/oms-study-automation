@@ -72,6 +72,15 @@
 .l1-table .l1-input{min-width:70px;padding:6px;font-size:11px}
 .l1-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .l1-filters select,.l1-filters input{max-width:160px}
+/* Block History: title on the left, the three filters spread in one row beside it. */
+.l1-history-heading{flex-wrap:nowrap}
+.l1-history-heading>div:first-child{flex:none}
+.l1-history-heading .l1-filters{flex:1 1 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:10px;max-width:720px;margin-left:auto}
+.l1-history-heading .l1-filters select{max-width:none;width:100%}
+@media (max-width:760px){
+.l1-history-heading{flex-wrap:wrap}
+.l1-history-heading .l1-filters{grid-template-columns:repeat(2,minmax(0,1fr));max-width:none;width:100%;margin-left:0}
+}
 .l1-queue-item{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;cursor:pointer;gap:10px}
 .l1-queue-item.selected{background:#e8f0ff;border-color:#99b5fb}
 .l1-queue-item strong{font-size:13px;display:block;margin-bottom:3px}

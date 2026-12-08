@@ -513,6 +513,23 @@
 
 .hub .plan-card .btn-primary { align-self: flex-start; }
 
+/* Dashboard: the upload card and the Level 1 card share the first row, top and
+   bottom; recent lectures sit under the upload card. */
+.hub .dashboard-grid {
+  grid-template-areas: "upload level1" "recent .";
+  align-items: stretch;
+}
+.hub .dashboard-grid > .card,
+.hub .dashboard-grid > .card-white,
+.hub .dashboard-grid > .card-ai { margin: 0; }
+.hub .dashboard-upload { grid-area: upload; }
+.hub .dashboard-recent { grid-area: recent; align-self: start; }
+.hub .dashboard-level1 { grid-area: level1; }
+.hub .dashboard-level1 .btn-primary { margin-top: auto; }
+@media (max-width: 1100px) {
+  .hub .dashboard-grid { grid-template-areas: "upload" "level1" "recent"; }
+}
+
 .hub .notice {
   padding: 14px 16px;
   border: 1px solid #f3d9ae;
@@ -760,8 +777,33 @@
 /* ---- Part C5: settings, uploads, exam passes, tracker preview, artifact text ---- */
 .hub.settings-page .settings-disclosure { padding: 0; overflow: hidden; }
 .hub.settings-page .settings-disclosure > summary { min-height: 0; padding: 20px 22px; }
-.hub.settings-page .settings-disclosure-content { padding: 0 22px 22px; }
+.hub.settings-page .settings-disclosure-content { margin: 0; padding: 20px 22px 22px; }
 .hub.settings-page .settings-disclosure .sh-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* OpenAI card: status pills side by side next to the heading; every input row
+   shares one button column so the fields end at the same edge; action buttons
+   are normal-size buttons instead of two half-width slabs. */
+.hub.settings-page .provider-card-heading { align-items: center; }
+.hub.settings-page .provider-card-heading h3 { margin: 0; }
+.hub.settings-page .provider-card-status { flex-direction: row; align-items: center; }
+.hub.settings-page .provider-action-row,
+.hub.settings-page .password-control { grid-template-columns: minmax(0, 1fr) 8rem; gap: 8px; }
+.hub.settings-page .provider-action-row .sh-btn,
+.hub.settings-page .password-control .sh-btn { width: 100%; justify-content: center; }
+.hub.settings-page .provider-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.hub.settings-page .provider-buttons .sh-btn { width: auto; min-height: 0; padding-inline: 18px; white-space: nowrap; }
+.hub.settings-page .field-message:empty { display: none; }
+/* Tracker: the label sits above the file picker, like every other field. */
+.hub.settings-page .tracker-settings { margin-top: 0; }
+.hub.settings-page .tracker-settings form { margin: 0; justify-items: start; }
+.hub.settings-page .tracker-settings .sh-file {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.hub.settings-page .tracker-settings .sh-file input { width: 100%; }
 .hub .upload-workbench { gap: 24px; align-items: start; }
 .hub .upload-workbench .upload-form { padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--bg-page); }
 .hub .upload-assignment > summary { font-size: 14px; color: var(--ink-strong); }

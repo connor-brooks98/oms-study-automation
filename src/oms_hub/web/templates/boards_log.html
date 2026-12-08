@@ -70,7 +70,7 @@
   </section>
 
   <section class="card-white" aria-labelledby="l1-history-title">
-    <div class="l1-heading"><div><h2 id="l1-history-title">Block History</h2><p class="l1-hint">{{ blocks.total }} block{{ "" if blocks.total == 1 else "s" }}{% if filtered %} match these filters{% endif %}.</p></div>
+    <div class="l1-heading l1-history-heading"><div><h2 id="l1-history-title">Block History</h2><p class="l1-hint">{{ blocks.total }} block{{ "" if blocks.total == 1 else "s" }}{% if filtered %} match these filters{% endif %}.</p></div>
       <form class="l1-filters" method="get" action="/boards/log" aria-label="Filter blocks">
         <select class="l1-input" name="provider" aria-label="Question bank"><option value="">All banks</option>{% for value, label in (("truelearn", "TrueLearn"), ("uworld", "UWorld")) %}<option value="{{ value }}" {{ "selected" if filters.provider == value }}>{{ label }}</option>{% endfor %}</select>
         <select class="l1-input" name="review_status" aria-label="Review status"><option value="">All statuses</option>{% for value, label in review_labels.items() %}<option value="{{ value }}" {{ "selected" if filters.review_status == value }}>{{ label }}</option>{% endfor %}</select>

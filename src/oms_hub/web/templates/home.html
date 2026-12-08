@@ -8,9 +8,8 @@
   {% if review_count %}
   <p class="notice">{{ review_count }} item{{ '' if review_count == 1 else 's' }} need a decision before processing can continue. <a class="text-link" href="/processes#decisions">Open Uploads &amp; processing →</a></p>
   {% endif %}
-  <div class="workspace-grid">
-    <div class="stack">
-      <section class="card" aria-labelledby="upload-card-title">
+  <div class="workspace-grid dashboard-grid">
+      <section class="card dashboard-upload" aria-labelledby="upload-card-title">
         <div class="card-header"><h2 class="card-title" id="upload-card-title">Upload lecture materials</h2><span class="badge-auto">PPTX → PDF auto-convert</span></div>
         <a class="dropzone" href="/uploads">
           <span class="dropzone-icon" aria-hidden="true"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#i-upload"/></svg></span>
@@ -20,7 +19,7 @@
         </a>
         <div class="card-bottom"><span class="hint">Files are matched by course, exam and lecture.</span><a class="text-link" href="/lectures">Browse lectures →</a></div>
       </section>
-      <section class="card-white" aria-labelledby="recent-title">
+      <section class="card-white dashboard-recent" aria-labelledby="recent-title">
         <div class="card-header"><h2 class="card-title" id="recent-title">Recent lectures</h2><a class="text-link" href="/lectures">View library →</a></div>
         {% if recent_rows %}
         <div class="file-list">
@@ -47,9 +46,7 @@
         </div>
         {% endif %}
       </section>
-    </div>
-    <div class="stack">
-      <section class="card-ai plan-card" aria-labelledby="level1-card-title">
+      <section class="card-ai plan-card dashboard-level1" aria-labelledby="level1-card-title">
         {% set l1_week = level1.current_week %}
         {% set l1_exam = level1.countdowns["target_exam"] %}
         <span class="plan-tag">{% if l1_week %}DOSYS week {{ l1_week.week_number }}{% else %}COMLEX-USA Level 1{% endif %}</span>
@@ -57,7 +54,6 @@
         <p class="ai-bubble">{% if l1_week %}<strong>{{ l1_week.completed_questions }} / {{ l1_week.required_questions }} questions this week</strong>{% if l1_week.status == "met" %} · requirement met{% elif l1_week.remaining_questions %} · {{ l1_week.remaining_questions }} to go{% endif %}<br>{% endif %}{% if l1_exam.days >= 0 %}{{ l1_exam.days }} days to your Level 1 target ({{ l1_exam.date.strftime("%b %-d") }}).{% endif %}{% if level1.queue_summary.pending %} {{ level1.queue_summary.pending }} AnKing card{{ "" if level1.queue_summary.pending == 1 else "s" }} waiting.{% endif %}</p>
         <a class="btn-primary" href="/boards">Open Level 1 Hub <span aria-hidden="true">→</span></a>
       </section>
-    </div>
   </div>
 </div>
 {% endblock %}
