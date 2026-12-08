@@ -154,15 +154,30 @@ def test_dashboard_has_redesign_cards(hub):
 def test_lecture_library_links_unmatched_and_processes(hub):
     page = _page(hub, "/lectures")
 
-    link = next(a for a in page.css("a") if "Unmatched uploads & processes" in a.text())
+    link = next(a for a in page.css("a") if "Uploads & processing" in a.text())
     assert link.attributes["href"] == "/processes"
     assert page.css_first(".topbar h1").text(strip=True) == "Lecture library"
 
 
-def test_processes_page_still_reaches_unmatched_uploads(hub):
+def test_processes_page_lists_decisions_before_processes(hub):
+    """Part C4: unmatched uploads, replacements and import issues live on /processes."""
     page = _page(hub, "/processes")
 
-    assert page.css_first('a[href="/quarantine"]') is not None
+    assert page.css_first(".topbar h1").text(strip=True) == "Uploads & processing"
+    sections = [node.attributes.get("id") for node in page.css(".uploads-hub > section")]
+    assert sections.index("decisions") < sections.index("processes")
+    assert page.css_first("[data-processes]") is not None
+
+
+@pytest.mark.parametrize(
+    ("old", "anchor"),
+    [("/quarantine", "/processes#unmatched"), ("/review", "/processes#replacements")],
+)
+def test_quarantine_and_review_redirect_to_processes(hub, old, anchor):
+    response = hub.get(old, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == anchor
 
 
 def test_shell_css_bridges_old_components():

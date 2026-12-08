@@ -388,8 +388,14 @@ def separate_last_lecture(
     return _regroup(request, lecture_id, csrf_token, combine=False)
 
 
-@router.get("/review", response_class=HTMLResponse)
-def review(request: Request) -> HTMLResponse:
+@router.get("/review")
+def review() -> RedirectResponse:
+    """Review moved to the Uploads & processing page (Part C4)."""
+    return RedirectResponse("/processes#replacements", status_code=303)
+
+
+def review_context(request: Request) -> dict[str, object]:
+    """Replacements, lecture steps and tracker issues for the Uploads & processing page."""
     repository = _repo(request)
     proposed_revisions = IngestionRepository(
         request.app.state.database
@@ -407,17 +413,13 @@ def review(request: Request) -> HTMLResponse:
             for step in item.steps
         )
     ]
-    return templates.TemplateResponse(
-        request=request,
-        name="review.html",
-        context={
-            "lectures": lectures,
-            "lecture_hues": {lecture.id: _course_hue(lecture.subject) for lecture in lectures},
-            "import_issues": repository.list_import_issues(),
-            "proposed_revisions": proposed_revisions,
-            "proposed_revision_labels": proposed_revision_labels,
-        },
-    )
+    return {
+        "review_lectures": lectures,
+        "lecture_hues": {lecture.id: _course_hue(lecture.subject) for lecture in lectures},
+        "import_issues": repository.list_import_issues(),
+        "proposed_revisions": proposed_revisions,
+        "proposed_revision_labels": proposed_revision_labels,
+    }
 
 
 @router.post("/lectures/{lecture_id}/metadata")
@@ -467,7 +469,7 @@ def resolve_import_issue(
         )
     )
     repository.resolve_import_issue(issue_id)
-    return RedirectResponse("/review", status_code=303)
+    return RedirectResponse("/processes#import-issues", status_code=303)
 
 
 @router.get("/api/lectures", response_model=list[LectureApi])

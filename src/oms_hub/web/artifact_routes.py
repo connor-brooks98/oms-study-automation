@@ -167,7 +167,7 @@ def approve_replacement(
         raise HTTPException(status_code=409, detail=diagnostic.as_detail()) from error
     except ArtifactError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return RedirectResponse("/review", status_code=303)
+    return RedirectResponse("/processes#replacements", status_code=303)
 
 
 @router.post("/review/replacements/{revision_id}/keep")
@@ -181,4 +181,4 @@ def keep_replacement(
         raise HTTPException(status_code=404, detail="revision not found") from error
     except ArtifactConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return RedirectResponse("/review", status_code=303)
+    return RedirectResponse("/processes#replacements", status_code=303)

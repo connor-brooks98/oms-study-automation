@@ -445,7 +445,7 @@
           row.append(remove);
         } else if (item.state === "quarantined") {
           const recovery = documentRef.createElement("a");
-          recovery.href = item.lecture_id ? `/lectures/${item.lecture_id}` : "/quarantine";
+          recovery.href = item.lecture_id ? `/lectures/${item.lecture_id}` : "/processes#unmatched";
           recovery.textContent = item.lecture_id ? "Review lecture materials" : "Review upload";
           row.append(recovery);
         }

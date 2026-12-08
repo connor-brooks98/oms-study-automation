@@ -46,9 +46,10 @@ def test_failed_duplicate_does_not_offer_approval_for_current_transcript(tmp_pat
             canonical_derived_path=str(source), state="current", current=True,
         ))
 
-    response = TestClient(app).get("/review")
+    response = TestClient(app).get("/processes")
     assert response.status_code == 200
-    assert "No replacement files need review." in response.text
+    assert "Nothing needs a decision." in response.text
+    assert 'id="replacements"' not in response.text
     assert 'action="/review/replacements/' not in response.text
     assert app.state.ingestion_repository.list_proposed_revisions() == []
     with app.state.database.session() as session:

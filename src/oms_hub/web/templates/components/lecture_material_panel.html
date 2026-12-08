@@ -86,7 +86,7 @@
   <div class="material-recovery" data-material-recovery{% if not progress.active and not progress.failed and (not revision or ready) %} hidden{% endif %}>
     <a href="/processes?lecture_id={{ lecture.id }}">View processes</a>
     <a href="/lectures/{{ lecture.id }}" data-material-refresh>Refresh files</a>
-    <a href="/review">Review replacements</a>
+    <a href="/processes#replacements">Review replacements</a>
   </div>
   {% set removed = removed_source|selectattr('kind.value', 'equalto', kind)|list %}
   {% if removed and not is_slides %}

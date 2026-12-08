@@ -735,3 +735,24 @@
   .hub.lecture-page .pass-ledger-row > .pass-date-label,
   .hub.lecture-page .pass-ledger-row > .pass-resource-label { grid-column: 2; }
 }
+
+/* Uploads & processing (/processes) */
+.btn-outline.danger { color: #b42318; border-color: #f1c6c0; }
+.btn-outline.danger:hover { border-color: #b42318; background: #fff4f2; }
+.uploads-hub .decision-group { padding-top: 16px; border-top: 1px solid var(--line); }
+.uploads-hub .decision-group + .decision-group { margin-top: 18px; }
+.uploads-hub .decision-group > .hint { margin-bottom: 12px; }
+.uploads-hub .decision-item {
+  display: flex; flex-direction: column; gap: 12px; margin-top: 10px; padding: 16px;
+  border: 1px solid var(--line); border-radius: var(--radius-row); background: var(--bg-card-soft);
+}
+.uploads-hub .decision-item h4 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; color: var(--ink-strong); }
+.uploads-hub .decision-evidence { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-muted); }
+.uploads-hub .decision-assign { display: flex; flex-direction: column; gap: 10px; }
+.uploads-hub .decision-item form { margin: 0; }
+.uploads-hub .process-filters { margin: 0 0 12px; }
+.uploads-hub .process-filters .sh-input,
+.uploads-hub .process-filters .sh-select { width: 100%; }
+.uploads-hub [data-process-message] { margin: 12px 0; }
+.uploads-hub .process-card { border-radius: var(--radius-row); background: var(--bg-card-soft); }
+.uploads-hub .process-card h2 { font-size: 14px; }

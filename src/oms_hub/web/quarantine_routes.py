@@ -1,15 +1,12 @@
-from pathlib import Path
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import RedirectResponse
 
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.service import IngestionService
 from oms_hub.repositories import CatalogRepository
 
-templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 router = APIRouter(prefix="/quarantine")
 
 
@@ -24,15 +21,12 @@ def _service(request: Request) -> IngestionService:
     return cast(IngestionService, request.app.state.ingestion_service)
 
 
-@router.get("", response_class=HTMLResponse)
-def quarantine_page(request: Request) -> HTMLResponse:
+def unmatched_context(request: Request) -> dict[str, object]:
+    """Unmatched uploads for the Uploads & processing page."""
     repository = _repository(request)
     items = repository.list_quarantined()
     lectures = CatalogRepository(request.app.state.database).list_lectures()
-    return templates.TemplateResponse(
-        request=request,
-        name="quarantine.html",
-        context={
+    return {
             "items": items,
             "deletable_ids": {
                 item.id for item in items if repository.can_delete_unmatched(item.id)
@@ -47,8 +41,13 @@ def quarantine_page(request: Request) -> HTMLResponse:
                 }
                 for lecture in lectures
             ],
-        },
-    )
+        }
+
+
+@router.get("")
+def quarantine_page() -> RedirectResponse:
+    """Unmatched uploads moved to the Uploads & processing page (Part C4)."""
+    return RedirectResponse("/processes#unmatched", status_code=303)
 
 
 @router.post("/{item_id}/assign")
@@ -63,4 +62,4 @@ def assign_item(
         raise HTTPException(404, "upload or lecture not found") from error
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
-    return RedirectResponse("/quarantine", status_code=303)
+    return RedirectResponse("/processes#unmatched", status_code=303)

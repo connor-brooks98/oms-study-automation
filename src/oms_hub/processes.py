@@ -176,7 +176,7 @@ class ProcessService:
         upload = session.get(UploadItemModel, row.upload_item_id)
         if upload is not None:
             title, lecture_id = upload.original_filename, upload.lecture_id
-            detail_url = f"/lectures/{lecture_id}" if lecture_id else "/quarantine"
+            detail_url = f"/lectures/{lecture_id}" if lecture_id else "/processes#unmatched"
         stage = row.action
         # Restarting transcript cleaning repeats a paid OpenAI request.
         unsafe_paid_recovery = bool(upload and upload.kind == "transcripts")

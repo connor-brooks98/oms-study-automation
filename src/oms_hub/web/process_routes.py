@@ -10,6 +10,8 @@ from sqlalchemy.exc import OperationalError
 
 from oms_hub.processes import ProcessService
 from oms_hub.web.csrf import require_form_csrf
+from oms_hub.web.quarantine_routes import unmatched_context
+from oms_hub.web.routes import review_context
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -28,7 +30,7 @@ def processes_page(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request=request,
         name="processes.html",
-        context={},
+        context={**review_context(request), **unmatched_context(request)},
         headers={"Cache-Control": "private, no-store"},
     )
 
