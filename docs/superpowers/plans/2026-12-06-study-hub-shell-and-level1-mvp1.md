@@ -401,6 +401,18 @@ Topbar titles; `.hub` cards. Settings: three `card-white` sections (OpenAI, Tran
 
 Delete `study-hub.css` and `app.css` rules no template or script uses any more (grep each selector across `templates/`, `static/*.js` and `tests/`), and the in-page header styles. Record the remaining code for dropped features (kept tables and modules from P2) as an owner question rather than deleting it.
 
+### Part C as built (Dec 7)
+
+Commits on `level1`: C1 `29d92749`, C2 `226da16f`, C3 `db3cc3f1`, C4 `815d5ea5`, C5 `b0ff8aba`, C6 `51b97d61` and `eaba5494`.
+
+- **C1:** the bridge lives at the end of `shell.css` (`/* ---- Part C:`): study-hub tokens are re-pointed inside `.main`, and `.main .sh-*` rules give old components the preview's look.
+- **C2:** the library topbar button is "Uploads & processing" with a count of items needing a decision (`attention_count` = lecture steps needing review + unmatched uploads + proposed replacements).
+- **C3:** the lecture title is the topbar title. The pass tracker gained a progress bar (`data-pass-progress`) that `lecture.js` updates when a pass is ticked.
+- **C4:** `quarantine.html` and `review.html` are deleted. `/processes` builds its context from `review_context()` (`routes.py`) and `unmatched_context()` (`quarantine_routes.py`). The "Needs a decision" card shows each group (`#replacements`, `#unmatched`, `#import-issues`, `#lecture-steps`) only when it has items; otherwise it shows "Nothing needs a decision." `GET /quarantine` and `GET /review` return 303 to the anchors. Upload sizes use `filesizeformat`.
+- **C5:** settings keeps its three disclosures (now `card-white`) rather than `setting-line` rows; the controls and `settings.js` hooks are unchanged. Tracker preview uses `mini-stats`; its ambiguous-row copy now points at Import issues on Uploads & processing.
+- **C6:** `app.css` went from 2,708 to 1,068 lines and `study-hub.css` from 693 to 433. A selector was removed only if one of its classes appears in no template, script, Python module or test (dynamically built prefixes such as `status-` count as used); `.lecture-quiz-panel`, `.pipeline-card` and `.sh-title`, which only absence assertions mention, went too, with the `--quiz-*`, `--correct`, `--incorrect` and `--highlight` tokens. Computed styles of every element matched old vs new on all pages at 1280 px and on six pages at 375 px. `shell.css` was not pruned.
+- Gates after C6: 633 passed, 2 skipped; 113 JS tests; ruff and mypy clean.
+
 ## Later plans (not in this document)
 
 - **MVP 2** (`docs/specs/level1/mvp_2_…`, due Feb 25, 2027) and **MVP 3** (`docs/specs/level1/mvp_3_…`, due Apr 5, 2027) get their own plans after MVP 1 ships.
@@ -410,3 +422,4 @@ Delete `study-hub.css` and `app.css` rules no template or script uses any more (
 1. Should UWorld blocks count toward DOSYS 790? Default: yes (spec counts them toward totals and the ≥50 % TrueLearn share); the checkbox can exclude any block.
 2. The real DOSYS 790 week table once the syllabus is published (week 15 placement especially).
 3. Multi-hour lectures are combined by hand from the lecture page (no automatic detection from the tracker). Default: manual.
+4. Leftovers from the dropped features (C6). No dropped-feature tables remain (the mini starts from an empty database), and no module is unreachable from `app`, `cli` and `db`. What is left: the `IngestionWorker.on_filed` hook and its "Optional NotebookLM queue stopped" warning (`src/oms_hub/ingestion/worker.py`; nothing in `src` sets it, one test in `tests/v2/test_processes.py` uses it); the operations docs `quiz-builder.md`, `notebook-delivery.md` and its two Oct 8 records, `gpt-study-platform.md`, `codex-session-contract.md` and `a0-rehearsal-offline-runtime.md`; and the default pass resources "Lecture outline" and "Practice questions" (labels for how a pass was studied, not features). Default: keep them until the owner says to remove or archive them.
