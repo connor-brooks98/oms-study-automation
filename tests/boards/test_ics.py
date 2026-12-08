@@ -137,3 +137,48 @@ def test_garbage_raises_feed_invalid(junk: bytes) -> None:
     with pytest.raises(FeedInvalid):
         parse_feed(junk, date(2027, 4, 1))
     assert issubclass(FeedInvalid, ValueError)
+
+
+def test_late_utc_event_on_last_window_day_is_kept() -> None:
+    # 2027-04-22T03:30Z is Apr 21 23:30 Eastern, the last day of [Apr 1, Apr 22).
+    data = _cal(_ev("UID:l1", "DTSTART:20270422T033000Z", "SUMMARY:Late"))
+    events = parse_feed(data, date(2027, 4, 1), days=21)
+    assert [e.event_date for e in events] == [date(2027, 4, 21)]
+
+
+def test_start_boundary_uses_eastern_date() -> None:
+    data = _cal(
+        # Apr 1 00:30 Eastern is Apr 1 04:30Z: kept.
+        _ev("UID:b1", "DTSTART:20270401T043000Z", "SUMMARY:On start"),
+        # Mar 31 23:30 Eastern is Apr 1 03:30Z (Apr 1 in UTC): must be excluded.
+        _ev("UID:b2", "DTSTART:20270401T033000Z", "SUMMARY:Before start"),
+        # Apr 1 20:00 Eastern is Apr 2 00:00Z: kept on Apr 1.
+        _ev("UID:b3", "DTSTART:20270402T000000Z", "SUMMARY:Evening"),
+    )
+    events = parse_feed(data, date(2027, 4, 1), days=21)
+    assert [(e.title, e.event_date) for e in events] == [
+        ("Evening", date(2027, 4, 1)),
+        ("On start", date(2027, 4, 1)),
+    ]
+
+
+def test_recurrence_flood_is_rejected_quickly() -> None:
+    import time
+
+    data = _cal(
+        _ev("UID:x1", "DTSTART:20270401T000000Z", "RRULE:FREQ=SECONDLY", "SUMMARY:Flood")
+    )
+    began = time.monotonic()
+    with pytest.raises(FeedInvalid, match="too many events"):
+        parse_feed(data, date(2027, 4, 1))
+    assert time.monotonic() - began < 3
+
+
+def test_uidless_events_do_not_collide() -> None:
+    data = _cal(
+        _ev("DTSTART;VALUE=DATE:20270410", "SUMMARY:A"),
+        _ev("DTSTART;VALUE=DATE:20270410", "SUMMARY:B"),
+    )
+    events = parse_feed(data, date(2027, 4, 1))
+    assert [e.title for e in events] == ["A", "B"]
+    assert len({e.external_id for e in events}) == 2

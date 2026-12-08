@@ -19,6 +19,7 @@ import recurring_ical_events
 
 MAX_FEED_BYTES = 5_000_000
 MAX_TITLE_CHARS = 120
+MAX_EVENTS = 2000
 EASTERN = ZoneInfo("America/New_York")
 
 _EXAM_RE = re.compile(r"\b(?:exam|quiz|osce)\b", re.IGNORECASE)
@@ -75,8 +76,13 @@ def _event_dates(component: Any, start: date, end: date) -> list[date]:
     return [d for d in dates if start <= d < end]
 
 
-def _external_id(uid: str, recurrence_id: str, event_date: date) -> str:
-    digest = hashlib.sha256(f"{uid}|{recurrence_id}|{event_date}".encode()).hexdigest()
+def _external_id(uid: str, recurrence_id: str, event_date: date, title: str) -> str:
+    if uid:
+        key = f"{uid}|{recurrence_id}|{event_date}"
+    else:
+        # Without a UID, the title keeps same-day events apart.
+        key = "|".join(["", "", event_date.isoformat(), title])
+    digest = hashlib.sha256(key.encode()).hexdigest()
     return "ics:" + digest[:40]
 
 
@@ -87,7 +93,21 @@ def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
         cal = icalendar.Calendar.from_ical(data)
         if not isinstance(cal, icalendar.Calendar) or cal.name != "VCALENDAR":
             raise FeedInvalid("not a VCALENDAR")
-        components = recurring_ical_events.of(cal).between(start, end)
+        # Plain dates are read as UTC midnight, so widen by a day on each side;
+        # the per-date filter below trims the extras. Pagination caps how many
+        # occurrences are ever built, so a recurrence flood cannot hang us.
+        page = (
+            recurring_ical_events.of(cal)
+            .paginate(
+                MAX_EVENTS + 1,
+                earliest_end=start - timedelta(days=1),
+                latest_start=end + timedelta(days=1),
+            )
+            .generate_next_page()
+        )
+        components = list(page.components)
+        if len(components) > MAX_EVENTS:
+            raise FeedInvalid("too many events")
         found: dict[str, CalendarEvent] = {}
         for component in components:
             title = _clean_title(component.get("SUMMARY"))
@@ -95,8 +115,10 @@ def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
             rec = component.get("RECURRENCE-ID")
             rec_text = str(rec.dt) if rec is not None else ""
             for event_date in _event_dates(component, start, end):
-                ext = _external_id(uid, rec_text, event_date)
+                ext = _external_id(uid, rec_text, event_date, title)
                 found[ext] = CalendarEvent(ext, title, event_date, classify(title))
+                if len(found) > MAX_EVENTS:
+                    raise FeedInvalid("too many events")
     except FeedInvalid:
         raise
     except Exception as exc:
