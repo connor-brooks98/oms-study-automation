@@ -163,3 +163,24 @@ def test_processes_page_still_reaches_unmatched_uploads(hub):
     page = _page(hub, "/processes")
 
     assert page.css_first('a[href="/quarantine"]') is not None
+
+
+def test_shell_css_bridges_old_components():
+    """Part C1: pages still built from study-hub.css components take the preview's look."""
+    from pathlib import Path
+
+    import oms_hub.web
+
+    css = (Path(oms_hub.web.__file__).parent / "static" / "shell.css").read_text()
+    bridge = css[css.index("/* ---- Part C:") :]
+    for rule in (
+        "--brand: var(--blue);",
+        "--card: var(--bg-page);",
+        ".main .sh-btn {",
+        ".main .sh-card {",
+        ".main .sh-pill--ok",
+        ".hub .mini-stats",
+        ".hub .setting-line",
+        ".hub .progress-bar",
+    ):
+        assert rule in bridge, rule
