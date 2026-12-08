@@ -7,7 +7,7 @@ import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast, get_args
 from urllib.parse import urlencode
@@ -349,6 +349,27 @@ def delete_event(request: Request, external_id: str) -> Response:
     return Response(status_code=204, headers=_NO_STORE)
 
 
+@router.post("/api/boards/events/{external_id}/keep")
+def keep_event(request: Request, external_id: str) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.keep_event(external_id))
+
+
+@router.post("/api/boards/events/{external_id}/dismiss")
+def dismiss_event(request: Request, external_id: str) -> JSONResponse:
+    service = _mutation(request)
+    with _errors():
+        return _json(service.dismiss_event(external_id))
+
+
+@router.get("/api/boards/calendar/status")
+def calendar_status(request: Request) -> JSONResponse:
+    service = _service(request)
+    with _errors():
+        return _json(service.calendar_status())
+
+
 @router.get("/api/boards/plan")
 def get_plan(request: Request) -> JSONResponse:
     service = _service(request)
@@ -459,6 +480,13 @@ def _last_sync(value: str) -> str:
         return "Never"
     moment = parse_utc_iso(value).astimezone(EASTERN)
     return moment.strftime("%b %-d, %-I:%M %p").replace("AM", "am").replace("PM", "pm")
+
+
+def _hours_since(moment: datetime | None, now: datetime) -> int | None:
+    """Whole hours from ``moment`` to ``now`` (never negative); ``None`` when never."""
+    if moment is None:
+        return None
+    return max(0, int((now - moment).total_seconds() // 3600))
 
 
 def _page(request: Request, name: str, context: dict[str, object]) -> HTMLResponse:
@@ -582,10 +610,13 @@ def queue_page(request: Request) -> HTMLResponse:
 def plan_page(request: Request) -> HTMLResponse:
     service = _service(request)
     plan = service.dedicated_plan()
+    calendar = service.calendar_status()
     return _page(
         request,
         "boards_plan.html",
         {
+            "calendar": calendar,
+            "calendar_hours": _hours_since(calendar.last_calendar_sync_at, service.now()),
             "weeks": service.list_weeks(),
             "events": service.events(),
             "settings": service.settings(),

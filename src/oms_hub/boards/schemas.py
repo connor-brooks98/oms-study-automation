@@ -1,6 +1,6 @@
 """Request and response bodies for ``/api/boards`` (unknown fields are refused)."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Self
 from uuid import UUID
 
@@ -346,7 +346,15 @@ class EventOut(BaseModel):
     event_date: date
     capacity_flag: CapacityFlag
     manual_override: bool
+    # A calendar event the owner has not kept yet (Keep / Dismiss on the plan page).
+    suggested: bool
     days: int
+
+
+class CalendarStatus(BaseModel):
+    last_calendar_sync_at: datetime | None
+    is_stale: bool  # more than 48 hours since the last sync, or never synced
+    never_synced: bool
 
 
 class Countdown(BaseModel):

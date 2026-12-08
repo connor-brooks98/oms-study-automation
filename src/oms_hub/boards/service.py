@@ -5,6 +5,7 @@ is recomputed from rows on every read; nothing is cached.
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, cast
 from uuid import uuid4
@@ -14,7 +15,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from oms_hub.boards.clock import EASTERN, eastern_date, to_utc_iso
+from oms_hub.boards.clock import EASTERN, eastern_date, parse_utc_iso, to_utc_iso
 from oms_hub.boards.compliance import (
     BlockFacts,
     TimingMode,
@@ -22,6 +23,7 @@ from oms_hub.boards.compliance import (
     compute_week_compliance,
     week_for_date,
 )
+from oms_hub.boards.ics import CalendarEvent
 from oms_hub.boards.models import (
     BOARDS_MODELS,
     CAPACITY_FLAGS,
@@ -46,6 +48,7 @@ from oms_hub.boards.schemas import (
     BlockPage,
     BlockPatch,
     BoardsSettings,
+    CalendarStatus,
     Countdown,
     DayOverrideIn,
     EventIn,
@@ -74,6 +77,7 @@ from oms_hub.models import Base
 
 DUPLICATE_EXTERNAL_TEST_ID = "duplicate_external_test_id"
 UNDONE_BLOCK = "This block was undone. Restore it before editing."
+STALE_AFTER = timedelta(hours=48)
 
 # The fields a replayed save must match exactly (id aside) to count as the same block.
 _BLOCK_FIELDS = (
@@ -103,6 +107,16 @@ class BoardsConflict(RuntimeError):
 
 class BoardsInvalid(ValueError):
     """The request is well-formed but not acceptable."""
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    """What one calendar sync changed."""
+
+    added: int
+    updated: int
+    removed: int
+    kept: int
 
 
 class CapExceeded(RuntimeError):
@@ -600,7 +614,7 @@ class BoardsService:
             week = self._week_out(session, week_rule.week_id) if week_rule else None
             todays = session.scalars(
                 select(SchoolEventModel.capacity_flag).where(
-                    SchoolEventModel.event_date == today.isoformat()
+                    SchoolEventModel.event_date == today.isoformat(), *_ACTIVE
                 )
             ).all()
             capacity = max(todays, key=CAPACITY_FLAGS.index, default="normal")
@@ -609,6 +623,7 @@ class BoardsService:
                 .where(
                     SchoolEventModel.capacity_flag == "exam",
                     SchoolEventModel.event_date >= today.isoformat(),
+                    *_ACTIVE,
                 )
                 .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
                 .limit(1)
@@ -685,12 +700,7 @@ class BoardsService:
     def events(self) -> list[EventOut]:
         today = self._today()
         with self._database.session() as session:
-            rows = session.scalars(
-                select(SchoolEventModel).order_by(
-                    SchoolEventModel.event_date, SchoolEventModel.title
-                )
-            ).all()
-            return [_event_out(row, today) for row in rows]
+            return [_event_out(row, today) for row in _active_events(session)]
 
     def add_event(self, event: EventIn) -> EventOut:
         with self._database.session() as session:
@@ -717,6 +727,9 @@ class BoardsService:
                 raise BoardsNotFound(external_id)
             for name, value in changes.items():
                 setattr(row, name, value.isoformat() if isinstance(value, date) else value)
+            if row.source == "ics":
+                # An edited calendar event is the owner's now; later syncs leave it alone.
+                row.manual_override = True
             row.last_seen_at = self._stamp()
             session.flush()
             return _event_out(row, self._today())
@@ -727,6 +740,108 @@ class BoardsService:
             if row is None:
                 raise BoardsNotFound(external_id)
             session.delete(row)
+
+    def keep_event(self, external_id: str) -> EventOut:
+        """Accept a suggested calendar event as-is; later syncs never change it."""
+        with self._database.session() as session:
+            row = session.get(SchoolEventModel, external_id)
+            if row is None:
+                raise BoardsNotFound(external_id)
+            row.manual_override = True
+            session.flush()
+            return _event_out(row, self._today())
+
+    def dismiss_event(self, external_id: str) -> EventOut:
+        """Hide a calendar event for good; later syncs only note that it is still in the feed."""
+        with self._database.session() as session:
+            row = session.get(SchoolEventModel, external_id)
+            if row is None:
+                raise BoardsNotFound(external_id)
+            if row.dismissed_at is None:
+                row.dismissed_at = self._stamp()
+            session.flush()
+            return _event_out(row, self._today())
+
+    # -- calendar sync -----------------------------------------------------
+
+    def sync_calendar(
+        self, events: Sequence[CalendarEvent], window_start: date, days: int = 21
+    ) -> SyncResult:
+        """Apply one read of the school feed, in one transaction.
+
+        Manual events (``source != "ics"``) are never touched. An event the owner
+        kept or dismissed only has ``last_seen_at`` refreshed. A feed event missing
+        from this batch is marked removed only when it falls in the half-open
+        window ``[window_start, window_start + days)``.
+        """
+        stamp = self._stamp()
+        added = updated = removed = kept = 0
+        seen: set[str] = set()
+        with self._database.session() as session:
+            for event in events:
+                seen.add(event.external_id)
+                values = {
+                    "title": event.title,
+                    "event_date": event.event_date.isoformat(),
+                    "capacity_flag": event.capacity_flag,
+                }
+                row = session.get(SchoolEventModel, event.external_id)
+                if row is None:
+                    session.add(
+                        SchoolEventModel(
+                            external_id=event.external_id,
+                            source="ics",
+                            manual_override=False,
+                            last_seen_at=stamp,
+                            **values,
+                        )
+                    )
+                    session.flush()
+                    added += 1
+                    continue
+                if row.source != "ics":
+                    continue
+                if row.manual_override or row.dismissed_at is not None:
+                    row.last_seen_at = stamp
+                    kept += 1
+                    continue
+                changed = row.removed_at is not None or any(
+                    getattr(row, name) != value for name, value in values.items()
+                )
+                for name, value in values.items():
+                    setattr(row, name, value)
+                row.removed_at = None
+                row.last_seen_at = stamp
+                if changed:
+                    updated += 1
+            window_end = window_start + timedelta(days=days)
+            for row in session.scalars(
+                select(SchoolEventModel).where(
+                    SchoolEventModel.source == "ics",
+                    SchoolEventModel.manual_override.is_(False),
+                    SchoolEventModel.dismissed_at.is_(None),
+                    SchoolEventModel.removed_at.is_(None),
+                    SchoolEventModel.event_date >= window_start.isoformat(),
+                    SchoolEventModel.event_date < window_end.isoformat(),
+                )
+            ):
+                if row.external_id not in seen:
+                    row.removed_at = stamp
+                    removed += 1
+            _set_config(session, "last_calendar_sync_at", stamp, stamp)
+        return SyncResult(added=added, updated=updated, removed=removed, kept=kept)
+
+    def calendar_status(self) -> CalendarStatus:
+        with self._database.session() as session:
+            value = _config(session)["last_calendar_sync_at"]
+        if not value:
+            return CalendarStatus(last_calendar_sync_at=None, is_stale=True, never_synced=True)
+        synced = parse_utc_iso(value)
+        return CalendarStatus(
+            last_calendar_sync_at=synced,
+            is_stale=self._clock() - synced > STALE_AFTER,
+            never_synced=False,
+        )
 
     # -- dedicated plan ----------------------------------------------------
 
@@ -956,12 +1071,16 @@ def _config(session: Session) -> dict[str, str]:
     return {**DEFAULT_CONFIG, **stored}
 
 
+# Calendar events still in force: not removed by a sync and not dismissed by the owner.
+_ACTIVE = (SchoolEventModel.removed_at.is_(None), SchoolEventModel.dismissed_at.is_(None))
+
+
 def _active_events(session: Session) -> Sequence[SchoolEventModel]:
-    """Calendar events still in force: not removed by a sync and not dismissed by the owner."""
+    """Events still in force, by date then title."""
     return session.scalars(
-        select(SchoolEventModel).where(
-            SchoolEventModel.removed_at.is_(None), SchoolEventModel.dismissed_at.is_(None)
-        )
+        select(SchoolEventModel)
+        .where(*_ACTIVE)
+        .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
     ).all()
 
 
@@ -1009,6 +1128,7 @@ def _event_out(row: SchoolEventModel, today: date) -> EventOut:
         event_date=day,
         capacity_flag=cast(Any, row.capacity_flag),
         manual_override=row.manual_override,
+        suggested=row.source == "ics" and not row.manual_override,
         days=(day - today).days,
     )
 

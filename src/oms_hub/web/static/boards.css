@@ -275,3 +275,7 @@ details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;wi
 .l1-dedicated-stats{gap:8px}
 .l1-dedicated-stats strong{font-size:19px}
 }
+/* ---- MVP 3: calendar card and suggested events ----------------------------- */
+.l1-calendar-sync{font-size:13px;font-weight:650;color:var(--ink-strong)}
+.l1-stale{font-weight:600}
+.l1-badge.suggested{background:#fff2da;color:#925a12}

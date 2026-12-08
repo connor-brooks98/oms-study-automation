@@ -543,6 +543,23 @@
         remove.disabled = false;
       }
     });
+    // A suggested calendar event: Keep accepts it as-is, Dismiss hides it for good.
+    documentRef.addEventListener("click", async (event) => {
+      const keep = event.target.closest("[data-l1-keep-event]");
+      const dismiss = event.target.closest("[data-l1-dismiss-event]");
+      const target = keep || dismiss;
+      if (!target) return;
+      const id = keep ? keep.dataset.l1KeepEvent : dismiss.dataset.l1DismissEvent;
+      const peers = target.closest(".l1-actions")?.querySelectorAll("button") || [target];
+      for (const peer of peers) peer.disabled = true;
+      try {
+        await send(documentRef, fetchImpl, "POST", `/api/boards/events/${encodeURIComponent(id)}/${keep ? "keep" : "dismiss"}`);
+        reload("/boards/plan#events");
+      } catch (error) {
+        for (const peer of peers) peer.disabled = false;
+        showStatus(documentRef.querySelector("#l1-events-status"), error.message, "error");
+      }
+    });
 
     const settingsForm = documentRef.querySelector("#l1-settings-form");
     settingsForm?.addEventListener("submit", async (event) => {

@@ -75,6 +75,12 @@
     </div>
   </section>
 
+  <section class="card-white" id="calendar" aria-label="Calendar">
+    {{ l1.heading("Calendar", "The Mac mini reads the OMS-2 school calendar. New events show below as Suggested until you keep or dismiss them.") }}
+    <p class="l1-calendar-sync">{% if calendar.never_synced %}Not set up yet{% else %}Last synced: {{ calendar_hours }} hour{{ "" if calendar_hours == 1 else "s" }} ago{% endif %}</p>
+    {% if calendar.is_stale and not calendar.never_synced %}<p class="l1-note l1-stale l1-after" role="status">Stale calendar — the Mac mini hasn't synced in over 48 hours. Planning still works.</p>{% endif %}
+  </section>
+
   <div class="l1-grid equal">
     <section class="card-white" id="events" aria-labelledby="l1-events-title">
       {{ l1.heading("OMS-2 exams and busy days", "Exams appear on Today; a heavy or exam day marks today's load.") }}
@@ -84,8 +90,9 @@
         <label class="l1-field">Load<select name="capacity_flag">{% for flag in ("exam", "heavy", "normal", "light") %}<option value="{{ flag }}">{{ flag | capitalize }}</option>{% endfor %}</select></label>
         <div class="l1-actions"><button type="submit" class="btn-primary">Add</button><span class="l1-status" role="status" aria-live="polite"></span></div>
       </form>
+      <p class="l1-status" id="l1-events-status" role="status" aria-live="polite"></p>
       {% for event in events %}
-      <div class="l1-kv"><span>{{ event.title }} · {{ event.event_date.strftime("%a, %b %-d") }}{% if event.days < 0 %} <span class="l1-hint">(past)</span>{% endif %}</span><span class="l1-actions">{{ l1.pill(event.capacity_flag | capitalize, "red" if event.capacity_flag == "exam" else "") }}<button type="button" class="text-link" data-l1-delete-event="{{ event.external_id }}" aria-label="Delete {{ event.title }}">Delete</button></span></div>
+      <div class="l1-kv"><span>{{ event.title }} · {{ event.event_date.strftime("%a, %b %-d") }}{% if event.days < 0 %} <span class="l1-hint">(past)</span>{% endif %}{% if event.suggested %} <span class="l1-badge suggested">Suggested</span>{% endif %}</span><span class="l1-actions">{{ l1.pill(event.capacity_flag | capitalize, "red" if event.capacity_flag == "exam" else "") }}{% if event.suggested %}<button type="button" class="text-link" data-l1-keep-event="{{ event.external_id }}" aria-label="Keep {{ event.title }}">Keep</button><button type="button" class="text-link" data-l1-dismiss-event="{{ event.external_id }}" aria-label="Dismiss {{ event.title }}">Dismiss</button>{% else %}<button type="button" class="text-link" data-l1-delete-event="{{ event.external_id }}" aria-label="Delete {{ event.title }}">Delete</button>{% endif %}</span></div>
       {% else %}
       <p class="l1-hint" style="margin-top:12px">No exams entered yet.</p>
       {% endfor %}
