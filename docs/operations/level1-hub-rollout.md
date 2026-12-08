@@ -395,6 +395,8 @@ It prints one line:
 | `calendar=error reason=fetch` | The feed could not be fetched. |
 | `calendar=error reason=too-large` | The feed is over 5 MB. |
 | `calendar=error reason=invalid` | The feed could not be read as a calendar, or had more than 2,000 events in the window. |
+| `calendar=error reason=keychain` | The URL could not be read from the system keychain (for example, the keychain is locked). |
+| `calendar=error reason=database` | The feed was read but the events could not be saved to the Hub database. |
 
 Every one of these exits 0. A failed sync leaves your events and the last
 sync time as they were.
@@ -409,6 +411,10 @@ How the sync reads the feed:
   title are stored. Descriptions, locations and attendees are never read.
   Titles are shown as plain text.
 - The feed is read in a stream and stopped at 5 MB, with a 20-second timeout.
+- Redirects are followed only to `https://` addresses. A redirect to `http://`
+  is refused before it is sent and reported as `reason=fetch`.
+- Request logging from the HTTP library is turned down to warnings, so the URL
+  never lands in the logs.
 - An event with no UID gets an id that includes its title, so a renamed
   UID-less event shows as one removed and one added.
 

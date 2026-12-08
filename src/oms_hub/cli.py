@@ -89,12 +89,27 @@ class _FeedTooLarge(Exception):
     pass
 
 
+class _InsecureRequest(Exception):
+    pass
+
+
+def _require_https(request: httpx.Request) -> None:
+    """Refuse any request, including a redirect hop, that is not https."""
+    if request.url.scheme != "https":
+        raise _InsecureRequest
+
+
 def _calendar_secrets() -> SecretStore:
     return KeyringSecretStore()
 
 
-def _calendar_http_client() -> httpx.Client:
-    return httpx.Client(timeout=CALENDAR_TIMEOUT_SECONDS, follow_redirects=True)
+def _calendar_http_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
+    return httpx.Client(
+        timeout=CALENDAR_TIMEOUT_SECONDS,
+        follow_redirects=True,
+        transport=transport,
+        event_hooks={"request": [_require_https]},
+    )
 
 
 def boards_calendar_url(args: argparse.Namespace) -> int:
@@ -132,12 +147,19 @@ def _fetch_calendar(client: httpx.Client, url: str) -> bytes:
 def boards_calendar_sync(args: argparse.Namespace) -> int:
     """Every 6 hours: read the school calendar feed into the Hub (read-only feed)."""
     del args
-    url = _calendar_secrets().get(CALENDAR_SECRET_KEY)
+    # Every failure maps to a fixed reason code: exception text and tracebacks can
+    # contain the secret feed URL, so none of it is printed or logged.
+    try:
+        url = _calendar_secrets().get(CALENDAR_SECRET_KEY)
+    except Exception:
+        print("calendar=error reason=keychain")
+        return 0
     if not url:
         print("calendar=not-configured")
         return 0
-    # Every failure maps to a fixed reason code: exception text and tracebacks can
-    # contain the secret feed URL, so none of it is printed or logged.
+    # httpx logs every request URL at INFO; keep the secret URL out of the logs.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     reason = ""
     data = b""
     try:
@@ -157,7 +179,11 @@ def boards_calendar_sync(args: argparse.Namespace) -> int:
     if reason:
         print(f"calendar=error reason={reason}")
         return 0
-    result = _boards_service(Settings()).sync_calendar(events, start)
+    try:
+        result = _boards_service(Settings()).sync_calendar(events, start)
+    except Exception:
+        print("calendar=error reason=database")
+        return 0
     print(
         f"calendar=ok events={len(events)} added={result.added} "
         f"updated={result.updated} removed={result.removed} kept={result.kept}"

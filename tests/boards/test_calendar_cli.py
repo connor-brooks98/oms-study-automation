@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import plistlib
 import shutil
 import subprocess
@@ -52,8 +53,9 @@ def wired(boards, monkeypatch):
     monkeypatch.setattr(cli, "Settings", lambda: None)
     monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
     monkeypatch.setattr(cli, "_calendar_secrets", lambda: store)
+    real_client = cli._calendar_http_client
     monkeypatch.setattr(
-        cli, "_calendar_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handle))
+        cli, "_calendar_http_client", lambda: real_client(transport=httpx.MockTransport(handle))
     )
     monkeypatch.setattr(cli, "utc_now", lambda: datetime(2027, 1, 7, 17, 0, tzinfo=UTC))
     boards.store = store
@@ -125,6 +127,76 @@ def test_failed_sync_keeps_previous_sync_time(wired, capsys):
     wired.state["handler"] = lambda request: httpx.Response(500)
     assert _sync(capsys) == (0, "calendar=error reason=fetch")
     assert wired.service.calendar_status().last_calendar_sync_at == before
+
+
+def test_redirect_to_http_is_refused_before_it_is_sent(wired, capsys):
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.scheme)
+        if request.url.scheme == "https":
+            return httpx.Response(
+                302, headers={"location": "http://calendar.example.test/private/token-abc123/x"}
+            )
+        return httpx.Response(200, content=_feed("Anatomy exam"))
+
+    wired.state["handler"] = handle
+    assert _sync(capsys) == (0, "calendar=error reason=fetch")
+    assert seen == ["https"]
+    assert wired.service.events() == []
+
+
+def test_https_redirect_is_still_followed(wired, capsys):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("feed.ics"):
+            return httpx.Response(302, headers={"location": "https://cdn.example.test/moved.ics"})
+        return httpx.Response(200, content=_feed("Anatomy exam"))
+
+    wired.state["handler"] = handle
+    assert _sync(capsys)[1].startswith("calendar=ok events=1")
+
+
+@pytest.fixture
+def quiet_http_loggers():
+    names = ("httpx", "httpcore")
+    levels = {name: logging.getLogger(name).level for name in names}
+    for name in names:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    yield
+    for name, level in levels.items():
+        logging.getLogger(name).setLevel(level)
+
+
+def test_sync_logs_never_contain_the_url(wired, capsys, caplog, quiet_http_loggers):
+    caplog.set_level(logging.INFO)
+    assert _sync(capsys)[1].startswith("calendar=ok")
+    wired.state["handler"] = lambda request: httpx.Response(500)
+    assert _sync(capsys) == (0, "calendar=error reason=fetch")
+
+    for record in caplog.records:
+        text = record.getMessage()
+        assert SECRET_URL not in text
+        assert "token-abc123" not in text
+
+
+class RaisingStore(FakeStore):
+    def get(self, key: str) -> str | None:
+        raise RuntimeError(f"keychain locked while reading {SECRET_URL}")
+
+
+def test_keychain_error_is_reported_without_details(wired, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_calendar_secrets", lambda: RaisingStore())
+    assert _sync(capsys) == (0, "calendar=error reason=keychain")
+    assert wired.service.calendar_status().never_synced
+
+
+def test_database_error_is_reported_without_details(wired, monkeypatch, capsys):
+    class BrokenService:
+        def sync_calendar(self, events: object, start: object) -> object:
+            raise RuntimeError(f"database is locked; feed {SECRET_URL}")
+
+    monkeypatch.setattr(cli, "_boards_service", lambda settings: BrokenService())
+    assert _sync(capsys) == (0, "calendar=error reason=database")
 
 
 def test_calendar_url_rejects_http_and_stores_webcal_as_https(monkeypatch, capsys):
