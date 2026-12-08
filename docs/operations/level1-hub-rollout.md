@@ -8,7 +8,9 @@ It lives under **Level 1 Hub** in the sidebar: Today (`/boards`), Block Logger
 Settings (`/boards/plan`).
 
 MVP 2 (analytics, assessments and related-card suggestions) is described in
-[MVP 2](#mvp-2-analytics-assessments-and-related-cards) at the end of this guide.
+[MVP 2](#mvp-2-analytics-assessments-and-related-cards) near the end of this guide.
+MVP 3 (dedicated-phase pacing and read-only calendar sync) is described in
+[MVP 3](#mvp-3-dedicated-pacing-and-calendar-sync) at the very end.
 
 Nothing here runs without the owner. Step 1 replaces the running Hub, step 4
 installs software, and step 6 starts two jobs, one of which unsuspends cards in
@@ -62,13 +64,14 @@ sqlite3 ~/Library/Application\ Support/OMSStudyHub/hub.db \
   "SELECT version FROM schema_version"
 ```
 
-The Hub accepts an empty database, a version 43 database or a version 44
-database. On first start, version 43 becomes version 44 (the seven `boards_*`
-tables are added and the provisional weeks and default settings are seeded),
-and then version 45 (see [MVP 2](#mvp-2-analytics-assessments-and-related-cards)).
+The Hub accepts an empty database, a version 43, 44 or 45 database. On first
+start, version 43 becomes version 44 (the seven `boards_*` tables are added and
+the provisional weeks and default settings are seeded), then version 45 (see
+[MVP 2](#mvp-2-analytics-assessments-and-related-cards)), then version 46 (see
+[MVP 3](#mvp-3-dedicated-pacing-and-calendar-sync)).
 Existing lecture data is not touched. Any other version stops the Hub with a
-message and changes nothing. With the MVP 2 code the query should print `45`.
-With MVP 1 code only, it prints `44`.
+message and changes nothing. With the MVP 3 code the query should print `46`.
+With MVP 2 code it prints `45`, and with MVP 1 code only, `44`.
 
 ## 4. Install Anki and AnkiConnect
 
@@ -161,7 +164,7 @@ git switch <the previous revision>
 deploy/macos/install-launch-agent.sh
 ```
 
-The previous code refuses a version 44 or 45 database, so restore the backup
+The previous code refuses a version 44, 45 or 46 database, so restore the backup
 before starting it. Cards that were unsuspended stay unsuspended; suspend them again
 in Anki's Browse window if needed.
 
@@ -175,8 +178,9 @@ owner's approval first.
 
 ### What happens on upgrade (v44 to v45)
 
-The Hub now expects schema version 45. It accepts an empty database, a version
-43 database or a version 44 database.
+MVP 2 expects schema version 45. (MVP 3 raises this to 46; see
+[MVP 3](#mvp-3-dedicated-pacing-and-calendar-sync).) It accepts an empty
+database, a version 43 database or a version 44 database.
 
 - A version 44 database upgrades in place on first start. Every block, miss and
   queue item is kept.
@@ -281,3 +285,197 @@ now runs one more step.
    pending approval, with its preview and the label "Related, not a QID
    match", and is not unsuspended until you approve it.
 5. Run a pull with Anki closed. It exits 0 and prints no `suggested=` value.
+
+## MVP 3: dedicated pacing and calendar sync
+
+MVP 3 adds a dedicated-phase plan to Schedule & Settings and a read-only feed
+of school events from your OMS-2 calendar. It is built on branch
+`claude/level1-mvp3`, on top of MVP 2. It is not pushed, and nothing has been
+deployed to the mini or the NUC. Deploying needs the owner's approval, and
+every step below happens after that approval.
+
+### What happens on upgrade (v45 to v46)
+
+The Hub now expects schema version 46. It accepts an empty database or a
+version 43, 44 or 45 database.
+
+- A version 45 database upgrades in place on first start. Every block, miss,
+  queue item, assessment and calendar event is kept.
+- The upgrade adds one table, `boards_dedicated_day_plan`. It holds only the
+  day overrides you save by hand. The plan itself is never stored.
+- It adds two nullable columns on school events: `removed_at` and
+  `dismissed_at`.
+- It seeds four settings once: `dedicated_start_date` (2027-04-13),
+  `review_min_per_q` (3.0), `dedicated_q_target` (1600) and
+  `last_calendar_sync_at` (empty). A value you have set is never overwritten.
+- The JSON and CSV exports include the new table.
+- A new database starts at 46. Any other version stops the Hub with a message
+  and changes nothing.
+
+The new code needs two Python packages, `icalendar` and
+`recurring-ical-events`. Step 2's `uv pip install -e .` installs them. Without
+it the Hub does not start the calendar command.
+
+After an approved deploy, check:
+
+```bash
+curl -s http://127.0.0.1:8787/health/ready
+sqlite3 ~/Library/Application\ Support/OMSStudyHub/hub.db \
+  "SELECT version FROM schema_version"
+```
+
+The query should print `46`. Back up `hub.db` first, as in step 1. The
+rollback is the same: restore the backup, because older code refuses a
+version 46 database.
+
+### The dedicated plan
+
+On **Schedule & Settings** (`/boards/plan`) the **Dedicated plan** section has:
+
+- A pacing form: target date, question target (default 1,600) and review
+  minutes per question (default 3.0), with **Recalculate**. A target date
+  before the dedicated start (Apr 13, 2027) is refused.
+- A conflict banner when the plan cannot fit. The Hub never shrinks review time
+  to make a day fit. It flags the day and shows the total shortfall.
+- A Monday to Sunday week grid. Each day shows its questions, review minutes
+  and flags.
+- A per-day override with **Save** and **Reset**. A saved override is used
+  as-is.
+
+**Today** (`/boards`) shows a **Dedicated · today** card from Apr 13 through
+the target date. Before Apr 13 the page is unchanged.
+
+How the numbers work:
+
+- The plan is computed on every request from your settings, the questions
+  logged so far and the school events. Only overrides are stored.
+- The plan covers Apr 13 to the target date. It never changes DOSYS 790 weeks,
+  compliance or a logged block.
+- Rounding is round half up.
+- Stamina days (Saturdays) and the endurance day (240 questions) are fixed
+  first. An override day marked as a stamina day counts once and keeps its own
+  review.
+- A day next to a stamina day gets that day's review carried over, so it often
+  has 0 regular questions. This follows the pacing rules in the plan.
+- The plan shows counts and minutes only. It never shows a score or a pass
+  chance.
+
+### Store the calendar feed URL
+
+Do this once, after the deploy is approved and the Hub is running the new
+code. The feed URL is a secret. It lives in the macOS keychain (key
+`oms2-calendar-ics-url`). The Hub never prints it, logs it, puts it in an error
+message or writes it to the database.
+
+```bash
+cd ~/Developer/oms-study-automation
+.venv/bin/oms-hub boards calendar-url
+```
+
+Paste the URL at the hidden prompt. Both `https://` and `webcal://` work, and
+`webcal://` is stored as `https://`. Any other value is refused, and this is
+the only calendar command that exits non-zero. To forget the URL:
+
+```bash
+.venv/bin/oms-hub boards calendar-url --clear
+```
+
+### Run a sync by hand
+
+```bash
+.venv/bin/oms-hub boards calendar-sync
+```
+
+It prints one line:
+
+| Line | Meaning |
+| --- | --- |
+| `calendar=ok events=N added=A updated=U removed=R kept=K` | The feed was read. `kept` counts events you have kept or dismissed, which sync does not touch. |
+| `calendar=not-configured` | No URL is stored yet. |
+| `calendar=error reason=fetch` | The feed could not be fetched. |
+| `calendar=error reason=too-large` | The feed is over 5 MB. |
+| `calendar=error reason=invalid` | The feed could not be read as a calendar, or had more than 2,000 events in the window. |
+
+Every one of these exits 0. A failed sync leaves your events and the last
+sync time as they were.
+
+How the sync reads the feed:
+
+- Read-only. The Hub never writes to any calendar.
+- The window is today (Eastern time) plus 21 days.
+- Recurring events are expanded. Recurrences that repeat every second or minute
+  are skipped.
+- Only the title (up to 120 characters), the date and a flag derived from the
+  title are stored. Descriptions, locations and attendees are never read.
+  Titles are shown as plain text.
+- The feed is read in a stream and stopped at 5 MB, with a 20-second timeout.
+- An event with no UID gets an id that includes its title, so a renamed
+  UID-less event shows as one removed and one added.
+
+### Install the calendar job
+
+Do this after the URL is stored. The job runs the sync every 6 hours.
+
+```bash
+cd ~/Developer/oms-study-automation
+deploy/macos/install-launch-agent.sh "$PWD" com.omsstudy.boards-calendar
+launchctl list | grep com.omsstudy.boards-calendar
+tail -n 3 ~/Library/Logs/OMSStudyHub/boards-calendar.out.log
+```
+
+- The label is `com.omsstudy.boards-calendar` and the interval is 21,600
+  seconds. The job has no run-at-load setting, so the first run comes up to
+  6 hours after install; run the sync by hand to see a result sooner.
+- Logs: `~/Library/Logs/OMSStudyHub/boards-calendar.out.log` and
+  `boards-calendar.err.log`.
+- With no URL stored, the job prints `calendar=not-configured` and exits 0.
+
+To stop it:
+
+```bash
+launchctl bootout gui/$(id -u)/com.omsstudy.boards-calendar
+```
+
+### Suggested, Keep and Dismiss
+
+Synced events arrive as **Suggested**. A Suggested event already counts toward
+Today's capacity and the plan. You do not have to review it.
+
+| Action | What it does |
+| --- | --- |
+| Keep | The event becomes yours. Sync never changes it again, even if the feed changes or drops it. |
+| Dismiss | The event is hidden for good and no longer counts. Sync never brings it back. |
+| Edit | Editing a synced event keeps it. |
+| Delete | On a synced event, Delete dismisses it, so the next sync cannot add it again. |
+
+There is no un-dismiss button. Events you add by hand are not Suggested and
+sync never touches them.
+
+An event that disappears from the feed is marked removed and stops counting. If
+the feed lists it again, it returns.
+
+### The staleness banner
+
+The Calendar card on Schedule & Settings shows when the last sync worked:
+
+- `Not set up yet` if it has never synced.
+- `Last synced: N hours ago` otherwise.
+- A yellow banner, "Stale calendar — the Mac mini hasn't synced in over 48
+  hours. Planning still works.", after 48 hours.
+
+A stale or missing calendar never blocks planning. If the banner shows, read
+`boards-calendar.err.log` and run the sync by hand.
+
+### What to check after an approved deploy
+
+1. The version query above prints `46`, and `/health/ready` answers.
+2. `/boards/plan` opens, and the Dedicated plan section shows the form, the
+   week grid and no error.
+3. Change the review minutes, press Recalculate and see the plan change. Save
+   a day override, then Reset it.
+4. The Calendar card says `Not set up yet`.
+5. Store the URL, then run `calendar-sync` by hand. The line starts with
+   `calendar=ok`, and Suggested events show with Keep and Dismiss.
+6. Keep one event and Dismiss another. Run the sync again. Neither changes.
+7. Install the job and check that `launchctl list` shows it. Its first line in
+   `boards-calendar.out.log` can take up to 6 hours.

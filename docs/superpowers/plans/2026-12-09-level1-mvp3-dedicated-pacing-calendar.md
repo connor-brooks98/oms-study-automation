@@ -399,3 +399,44 @@ The plan page gains a **Calendar** card:
 3. On a day with a heavy school event during dedicated, 240 study minutes are planned. **Default:** 240.
 4. Unreviewed Suggested events already count toward Today's capacity and the plan. **Default:** yes. Dismiss one to stop it counting.
 5. The ICS feed URL: you will paste it into `oms-hub boards calendar-url` on the mini after the deploy is approved. Nothing here needs it before then.
+
+## As built (Dec 9, 2026)
+
+Parts A and B are built on branch `claude/level1-mvp3`, on top of `claude/level1-mvp2`. The sections above are the plan; this section records where the build differs. The branch is not pushed. Nothing has been deployed to the mini, and the NUC is untouched.
+
+**What shipped**
+
+- Schema v46, with in-place upgrades from v43, v44 and v45. New table `boards_dedicated_day_plan` (manual day overrides only). New nullable columns `removed_at` and `dismissed_at` on `boards_school_event_snapshot`. New config keys `dedicated_start_date` (2027-04-13), `review_min_per_q` (3.0), `dedicated_q_target` (1600) and `last_calendar_sync_at`. The new table is also in the JSON and CSV exports.
+- The pacing engine is computed on every request, never stored. Rounding is round half up.
+- The Plan page has a "Dedicated plan" section: pacing form with Recalculate, conflict banner, Monday to Sunday week grid, and a per-day override with Save and Reset. Today shows "Dedicated · today" from Apr 13 through the target date.
+- Calendar: `oms-hub boards calendar-url` (hidden prompt; `https://` or `webcal://`, stored as `https://`; `--clear`) and `oms-hub boards calendar-sync`. The sync prints `calendar=ok events=N added=A updated=U removed=R kept=K`, `calendar=not-configured`, or `calendar=error reason=<fetch|too-large|invalid>`. It exits 0 in every case except a rejected `calendar-url` value.
+- The feed is capped at 5 MB (streamed) with a 20-second timeout. The window is today (Eastern) plus 21 days. Recurring events are expanded.
+- Suggested, Keep and Dismiss on synced events. Staleness: "Not set up yet", "Last synced: N hours ago", and a yellow banner after 48 hours.
+- launchd job `deploy/macos/com.omsstudy.boards-calendar.plist`, every 6 hours, logs in `~/Library/Logs/OMSStudyHub/boards-calendar.{out,err}.log`.
+- New dependencies: `icalendar` 7.3.3 and `recurring-ical-events` 3.10.0. The mini needs `uv pip install -e .` during deploy.
+- Rollout steps are in `docs/operations/level1-hub-rollout.md`, under MVP 3.
+
+**Deviations from the plan above**
+
+| Plan | As built | Why |
+| --- | --- | --- |
+| Rule 6: subtract all stamina questions | Only engine-assigned stamina days count in that sum. Override days count once, in the override sum. (R1) | Avoids counting an override's questions twice. |
+| Stamina review carry applies to every stamina day | Applies to engine-assigned stamina days only. An override marked as a stamina day keeps its own review. (R2) | Overrides are used as-is. |
+| Calendar window not pinned | Half-open: `[start, start + 21 days)` in both the parser and the removal sweep. (R3) | Matches `recurring_ical_events.between`. A boundary event no longer flips to removed. |
+| Target date unchecked | A target date earlier than the dedicated start is refused with 422. (R5) | The engine's output for that input is meaningless. |
+| External id from UID, date and title rules as planned | An event with no UID gets an id that includes its title. Events with a UID keep the planned formula. (R6) | Two UID-less events on one date collided. |
+| Parse the whole feed | `between()` on a widened window. Recurrences of SECONDLY or MINUTELY frequency are skipped before expansion. More than 2,000 events produced in the window raises an invalid-feed error. (R7, R7a) | An hourly-or-faster recurrence could hang the sync (a SECONDLY rule took 30 s and 1.78 million objects). The widened window keeps evening events on the last day. |
+| Delete removes a synced event | Delete on a synced event sets `dismissed_at`. A hand-added event is still deleted. | A hard delete let the next sync re-add the event as Suggested and lose the owner's edits. |
+| Pacing settings read inline | New `pacing_settings()` helper and `PacingSettings` type, outside the planned file list. | Both pages need the same settings. |
+
+**Notes**
+
+- A day next to a stamina day gets that day's review carried over. With 40-question block granularity and less free time, it often gets 0 regular questions. This follows the pacing rules; it is not a fault.
+- Unreviewed Suggested events already count toward capacity and the plan. Dismiss one to stop it.
+- There is no un-dismiss in the UI. Events that vanish from the feed get `removed_at` and return if the feed lists them again.
+- Calendar sync never changes an event that has been kept, dismissed or edited.
+- Event descriptions, locations and attendees are never read. Titles (up to 120 characters) are escaped on every page and never sent to an LLM.
+- The feed URL is held in the keychain under `oms2-calendar-ics-url`. It is never printed, logged or stored in the database. The `openai-api-key` entry is not touched.
+- The token-based push endpoint from the spec was not built. The Hub pulls the feed itself.
+- Known small gaps, deferred: a locked keychain or database error during sync shows a traceback (no URL); the feed fetch follows an https-to-http redirect; the 20-second timeout is per read, not total; the installer's usage line does not list `boards-calendar`; on narrow screens the week grid hides padding cells; one hourly recurrence yields about 504 rows per window.
+

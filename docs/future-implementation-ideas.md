@@ -86,6 +86,14 @@ Prior art: the AnkiWeb add-on "TrueLearn → AnKing: Find, Preview & Unsuspend C
 
 Decided during implementation: search the takeaway and block topic only (the Hub never stores explanations), drop the last term until something matches, cap at 10 per miss, and accept no pasted explanation text.
 
+### 2026-12-09 — Calendar sync uses the ICS feed, not a push endpoint
+
+**Status:** Implemented in Level 1 MVP 3 (built 2026-12-09, not yet deployed). See the [plan's as-built notes](superpowers/plans/2026-12-09-level1-mvp3-dedicated-pacing-calendar.md#as-built-dec-9-2026) and the [rollout guide](operations/level1-hub-rollout.md#mvp-3-dedicated-pacing-and-calendar-sync).
+
+The Hub reads Connor's OMS-2 school calendar from its ICS feed. `oms-hub boards calendar-sync` pulls it every 6 hours, read-only. The feed URL is stored in the keychain.
+
+The token-based push endpoint was not built. In that design, a script on the Mac would POST events to the Hub with an API token. The ICS pull needs no token and no new listener, and the Hub never writes to any calendar. If the feed ever stops being available, a push endpoint is the fallback.
+
 ### 2026-09-08 — Google AI cloud API integration
 
 **Status:** Superseded as the required backend by the approved GPT direction on 2026-09-11; existing Google artifacts retained
