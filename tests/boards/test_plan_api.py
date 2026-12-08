@@ -92,3 +92,73 @@ def test_plan_validation(boards):
         ).status_code
         == 403
     )
+
+
+def _event(boards, external_id, day, flag, **columns):
+    from oms_hub.boards.models import SchoolEventModel
+
+    with boards.database.session() as session:
+        session.add(
+            SchoolEventModel(
+                external_id=external_id,
+                source="calendar",
+                title="Event",
+                event_date=day,
+                capacity_flag=flag,
+                manual_override=False,
+                last_seen_at="2027-01-07T17:00:00Z",
+                **columns,
+            )
+        )
+
+
+def test_active_exam_event_makes_the_day_exam(boards):
+    _event(boards, "e1", "2027-05-11", "exam")
+    day = _day(_plan(boards), "2027-05-11")
+    assert day["capacity_flag"] == "exam"
+    assert day["planned_questions"] == 0
+
+
+def test_dismissed_or_removed_events_do_not_affect_the_plan(boards):
+    _event(boards, "e1", "2027-05-11", "exam", dismissed_at="2027-01-07T17:00:00Z")
+    _event(boards, "e2", "2027-05-12", "exam", removed_at="2027-01-07T17:00:00Z")
+    plan = _plan(boards)
+    assert _day(plan, "2027-05-11")["capacity_flag"] == "normal"
+    assert _day(plan, "2027-05-12")["capacity_flag"] == "normal"
+
+
+def test_highest_flag_wins_when_events_share_a_day(boards):
+    _event(boards, "e1", "2027-05-11", "heavy")
+    _event(boards, "e2", "2027-05-11", "exam")
+    _event(boards, "e3", "2027-05-12", "light")
+    _event(boards, "e4", "2027-05-12", "heavy")
+    plan = _plan(boards)
+    assert _day(plan, "2027-05-11")["capacity_flag"] == "exam"
+    heavy = _day(plan, "2027-05-12")
+    assert heavy["capacity_flag"] == "light"
+    assert heavy["available_minutes"] == 240
+
+
+def test_comsae_assessments_are_fixed_exam_days_others_are_not(boards):
+    from oms_hub.boards.models import AssessmentModel
+
+    with boards.database.session() as session:
+        for name, exam_type, day in (
+            ("Extra COMSAE", "comsae", "2027-05-11"),
+            ("Midterm", "truelearn_midterm", "2027-05-12"),
+        ):
+            session.add(
+                AssessmentModel(
+                    id=f"id-{name}",
+                    name=name,
+                    exam_type=exam_type,
+                    exam_date=day,
+                    score_unit="comsae_3digit" if exam_type == "comsae" else "percent",
+                    target_threshold=60,
+                    created_at="2027-01-07T17:00:00Z",
+                    updated_at="2027-01-07T17:00:00Z",
+                )
+            )
+    plan = _plan(boards)
+    assert _day(plan, "2027-05-11")["capacity_flag"] == "exam"
+    assert _day(plan, "2027-05-12")["capacity_flag"] == "normal"
