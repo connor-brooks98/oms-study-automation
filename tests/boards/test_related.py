@@ -289,3 +289,14 @@ def test_unknown_suggestion_is_404_and_mutations_need_csrf(boards):
     assert boards.post("/api/boards/related/nope/dismiss").status_code == 404
     boards.headers.pop("X-CSRF-Token", None)
     assert boards.post("/api/boards/related/nope/queue").status_code in (403, 404)
+
+
+def test_undone_block_refuses_queue_and_dismiss_and_hides_suggestions(boards):
+    block_id, ids = _suggest(boards)
+    assert boards.delete(f"/api/boards/blocks/{block_id}").status_code == 200
+
+    assert boards.post(f"/api/boards/related/{ids[0]}/queue").status_code == 404
+    assert boards.post(f"/api/boards/related/{ids[1]}/dismiss").status_code == 404
+    assert _queue_items(boards) == []
+    assert suggestions_for_block(boards.service, block_id) == {}
+    assert sorted(s for _, s, *_ in _suggestions(boards)) == ["suggested", "suggested"]

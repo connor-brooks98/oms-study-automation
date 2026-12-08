@@ -10,6 +10,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from oms_hub.boards.anki_sync import AnkiError, AnkiUnavailable, SafeAnkiConnect, card_preview
 from oms_hub.boards.clock import to_utc_iso
@@ -162,8 +163,10 @@ def suggestions_for_block(service: BoardsService, block_id: str) -> dict[str, li
                 RelatedSuggestionModel.card_preview,
             )
             .join(MissedQuestionModel, MissedQuestionModel.id == RelatedSuggestionModel.missed_q_id)
+            .join(QuestionBlockModel, QuestionBlockModel.id == MissedQuestionModel.block_id)
             .where(
                 MissedQuestionModel.block_id == block_id,
+                QuestionBlockModel.deleted_at.is_(None),
                 RelatedSuggestionModel.status == "suggested",
             )
             .order_by(RelatedSuggestionModel.created_at, RelatedSuggestionModel.note_id)
@@ -173,12 +176,24 @@ def suggestions_for_block(service: BoardsService, block_id: str) -> dict[str, li
     return grouped
 
 
+def _require_live(session: Session, suggestion: RelatedSuggestionModel) -> None:
+    """Suggestions of an undone block are not reviewable: answer as if missing."""
+    block = session.scalar(
+        select(QuestionBlockModel)
+        .join(MissedQuestionModel, MissedQuestionModel.block_id == QuestionBlockModel.id)
+        .where(MissedQuestionModel.id == suggestion.missed_q_id)
+    )
+    if block is None or block.deleted_at is not None:
+        raise BoardsNotFound(suggestion.id)
+
+
 def queue_suggestion(service: BoardsService, suggestion_id: str) -> str:
     """Send a suggestion to the approval queue (once per note) and mark it queued."""
     with service.database.session() as session:
         suggestion = session.get(RelatedSuggestionModel, suggestion_id)
         if suggestion is None:
             raise BoardsNotFound(suggestion_id)
+        _require_live(session, suggestion)
         if suggestion.status == "suggested":
             already = session.scalar(
                 select(AnkiQueueItemModel.id).where(
@@ -204,6 +219,7 @@ def dismiss_suggestion(service: BoardsService, suggestion_id: str) -> str:
         suggestion = session.get(RelatedSuggestionModel, suggestion_id)
         if suggestion is None:
             raise BoardsNotFound(suggestion_id)
+        _require_live(session, suggestion)
         if suggestion.status == "suggested":
             suggestion.status = "dismissed"
     return "dismissed"
