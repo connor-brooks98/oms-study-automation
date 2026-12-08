@@ -308,7 +308,9 @@ version 43, 44 or 45 database.
 - It seeds four settings once: `dedicated_start_date` (2027-04-13),
   `review_min_per_q` (3.0), `dedicated_q_target` (1600) and
   `last_calendar_sync_at` (empty). A value you have set is never overwritten.
-- The JSON and CSV exports include the new table.
+- The JSON and CSV exports include the new table. In the CSV export, a text
+  cell that starts with `=`, `+`, `-` or `@` gets a leading `'` so a
+  spreadsheet does not run it as a formula.
 - A new database starts at 46. Any other version stops the Hub with a message
   and changes nothing.
 
@@ -343,7 +345,9 @@ On **Schedule & Settings** (`/boards/plan`) the **Dedicated plan** section has:
   as-is.
 
 **Today** (`/boards`) shows a **Dedicated · today** card from Apr 13 through
-the target date. Before Apr 13 the page is unchanged.
+the target date. Before Apr 13 the page is unchanged. While a DOSYS 790 week
+still covers the day (week 15 runs to Apr 18), its strip and weekly video
+toggle show below the Dedicated card.
 
 How the numbers work:
 
@@ -353,10 +357,15 @@ How the numbers work:
   compliance or a logged block.
 - Rounding is round half up.
 - Stamina days (Saturdays) and the endurance day (240 questions) are fixed
-  first. An override day marked as a stamina day counts once and keeps its own
-  review.
+  first, over the whole span from Apr 13 to the target date. A stamina day that
+  has passed is not planned again, and its carried review still shows on the
+  two study days after it. An override day marked as a stamina day counts once
+  and keeps its own review (the checkbox only adds the badge).
 - A day next to a stamina day gets that day's review carried over, so it often
   has 0 regular questions. This follows the pacing rules in the plan.
+- Regular questions are spread by free time in 40-question blocks. Leftover
+  blocks are spaced evenly across the remaining days rather than piled onto
+  the earliest dates.
 - The plan shows counts and minutes only. It never shows a score or a pass
   chance.
 
@@ -417,6 +426,7 @@ How the sync reads the feed:
   never lands in the logs.
 - An event with no UID gets an id that includes its title, so a renamed
   UID-less event shows as one removed and one added.
+- Cancelled events (`STATUS:CANCELLED`) are skipped.
 
 ### Install the calendar job
 
@@ -456,6 +466,13 @@ Today's capacity and the plan. You do not have to review it.
 
 There is no un-dismiss button. Events you add by hand are not Suggested and
 sync never touches them.
+
+On Schedule & Settings, the events list hides calendar events dated before
+today, and lists calendar events flagged Normal (lectures and the like) in a
+collapsed **Other calendar events (N)** section below the main list, still with
+Keep and Dismiss. Exam and heavy calendar events and the events you add stay in
+the main list. This only changes the list: the events are stored and counted as
+before.
 
 An event that disappears from the feed is marked removed and stops counting. If
 the feed lists it again, it returns.
