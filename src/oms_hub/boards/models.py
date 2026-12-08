@@ -1,6 +1,6 @@
 """Level 1 Hub tables (spec §3, with the plan's ``boards_`` prefix and deviations)."""
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from oms_hub.models import Base
@@ -18,9 +18,38 @@ RULE_STATUSES = ("provisional", "verified")
 ERROR_TYPES = ("knowledge", "reasoning", "test_taking")
 QUEUE_STATUSES = ("pending_approval", "approved", "synced", "skipped", "already_active")
 CAPACITY_FLAGS = ("light", "normal", "heavy", "exam")
+# Feb 2025 NBOME blueprint codes: Dimension 1 competency domains and Dimension 2
+# clinical presentations. A manual value on a miss overrides the system rollup.
+DIM1_CODES = (
+    "opp_omt",
+    "patient_care",
+    "knowledge_app",
+    "pbl",
+    "communication",
+    "professionalism",
+    "systems_practice",
+)
+DIM2_CODES = (
+    "msk",
+    "community_health",
+    "neuro_psych",
+    "gi_nutrition",
+    "cardio_heme",
+    "respiratory",
+    "human_dev_repro",
+    "endocrine",
+    "gu_renal_breast",
+    "integumentary",
+)
+BLUEPRINT_VERSION = "2025-02"
+ASSESSMENT_TYPES = ("truelearn_midterm", "comsae", "uworld_sa", "other")
+SCORE_UNITS = ("percent", "comsae_3digit")
+CLEARANCE_STATUSES = ("pending", "cleared", "remediation", "not_applicable")
+SUGGESTION_STATUSES = ("suggested", "queued", "dismissed")
 
 
 def _one_of(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
+    """``column IN (...)``; a NULL passes, so nullable columns stay nullable."""
     allowed = ", ".join(f"'{value}'" for value in values)
     return CheckConstraint(f"{column} IN ({allowed})", name=name)
 
@@ -99,6 +128,8 @@ class MissedQuestionModel(Base):
             name="ck_boards_missed_error",
         ),
         UniqueConstraint("block_id", "raw_qid", name="uq_boards_missed_block_qid"),
+        _one_of("dim1_competency", DIM1_CODES, "ck_boards_missed_dim1"),
+        _one_of("dim2_presentation", DIM2_CODES, "ck_boards_missed_dim2"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -118,6 +149,12 @@ class MissedQuestionModel(Base):
     error_subtype: Mapped[str | None] = mapped_column(String(40), nullable=True)
     takeaway: Mapped[str | None] = mapped_column(String(220), nullable=True)
     created_at: Mapped[str] = mapped_column(String(20))
+    # Schema v45. The dimension columns hold manual overrides of the blueprint rollup.
+    blueprint_version: Mapped[str] = mapped_column(
+        String(10), default=BLUEPRINT_VERSION, server_default=text(f"'{BLUEPRINT_VERSION}'")
+    )
+    dim1_competency: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    dim2_presentation: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class AnkingQidIndexModel(Base):
@@ -178,6 +215,57 @@ class SchoolEventModel(Base):
     last_seen_at: Mapped[str] = mapped_column(String(20))
 
 
+class AssessmentModel(Base):
+    """A scheduled or taken assessment. Clearance is set by hand, never by a score."""
+
+    __tablename__ = "boards_assessment"
+    __table_args__ = (
+        _one_of("exam_type", ASSESSMENT_TYPES, "ck_boards_assessment_type"),
+        _one_of("score_unit", SCORE_UNITS, "ck_boards_assessment_unit"),
+        _one_of("clearance_status", CLEARANCE_STATUSES, "ck_boards_assessment_clearance"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    exam_type: Mapped[str] = mapped_column(String(20))
+    exam_date: Mapped[str] = mapped_column(String(10))
+    score_value: Mapped[float | None] = mapped_column(nullable=True)
+    score_unit: Mapped[str] = mapped_column(String(14))
+    target_threshold: Mapped[float]
+    blueprint_version: Mapped[str] = mapped_column(
+        String(10), default=BLUEPRINT_VERSION, server_default=text(f"'{BLUEPRINT_VERSION}'")
+    )
+    breakdown_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    clearance_status: Mapped[str] = mapped_column(
+        String(14), default="pending", server_default=text("'pending'")
+    )
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[str] = mapped_column(String(20))
+
+
+class RelatedSuggestionModel(Base):
+    """An AnKing note found by keyword search for a miss with no exact QID match."""
+
+    __tablename__ = "boards_related_suggestion"
+    __table_args__ = (
+        _one_of("status", SUGGESTION_STATUSES, "ck_boards_related_status"),
+        UniqueConstraint("missed_q_id", "note_id", name="uq_boards_related_miss_note"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    missed_q_id: Mapped[str] = mapped_column(
+        ForeignKey("boards_missed_question.id", ondelete="CASCADE")
+    )
+    note_id: Mapped[int]
+    card_preview: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    search_text: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(
+        String(10), default="suggested", server_default=text("'suggested'")
+    )
+    created_at: Mapped[str] = mapped_column(String(20))
+
+
 BOARDS_MODELS = (
     RequirementWeekModel,
     QuestionBlockModel,
@@ -186,4 +274,6 @@ BOARDS_MODELS = (
     AnkiQueueItemModel,
     BoardsConfigModel,
     SchoolEventModel,
+    AssessmentModel,
+    RelatedSuggestionModel,
 )

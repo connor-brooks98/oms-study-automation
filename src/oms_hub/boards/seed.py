@@ -1,20 +1,30 @@
-"""Provisional DOSYS 790 weeks and default settings (rule_version ``2026-11-13-draft``).
+"""Provisional DOSYS 790 weeks, default settings and the assessment milestones.
 
 Week 1 is Tue 2027-01-05 → Sun 2027-01-10; weeks 2–15 run Monday→Sunday. Each
 deadline is that Sunday 23:59 in America/New_York. The real table replaces this
 once the syllabus is published (edited on /boards/plan, which flips rows to
-``verified``).
+``verified``; rule_version ``2026-11-13-draft``).
+
+The three assessments are the MVP 2 spec's milestones. Only the Benchmark COMSAE
+can clear the owner for the exam, so the other two seed as ``not_applicable``.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from types import MappingProxyType
+from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 
 from oms_hub.boards.clock import EASTERN, to_utc_iso, utc_now
-from oms_hub.boards.models import BoardsConfigModel, RequirementWeekModel
+from oms_hub.boards.models import (
+    BLUEPRINT_VERSION,
+    AssessmentModel,
+    BoardsConfigModel,
+    RequirementWeekModel,
+)
 from oms_hub.db import Database
 
 RULE_VERSION = "2026-11-13-draft"
@@ -61,12 +71,40 @@ DEFAULT_CONFIG: Mapping[str, str] = MappingProxyType(
         "overdue_pause_threshold": "50",
         "last_mac_pull_at": "",
         "last_mac_overdue_count": "0",
+        "booked_exam_date": "",
     }
 )
 
 
+@dataclass(frozen=True)
+class AssessmentSeed:
+    name: str
+    exam_type: str
+    exam_date: date
+    score_unit: str
+    target_threshold: float
+    clearance_status: str
+
+
+DEFAULT_ASSESSMENTS = (
+    AssessmentSeed(
+        "TrueLearn Midterm", "truelearn_midterm", date(2027, 2, 26), "percent", 50, "not_applicable"
+    ),
+    AssessmentSeed(
+        "Baseline COMSAE", "comsae", date(2027, 4, 26), "comsae_3digit", 400, "not_applicable"
+    ),
+    AssessmentSeed(
+        "Benchmark COMSAE #1", "comsae", date(2027, 5, 24), "comsae_3digit", 450, "pending"
+    ),
+)
+
+
 def seed_boards(database: Database) -> None:
-    """Insert missing weeks and settings; rows the owner edited are never overwritten."""
+    """Insert missing weeks, settings and assessments; owner edits are never overwritten.
+
+    Assessments have no natural key, so a seeded one counts as present when a row
+    with its name exists.
+    """
     stamp = to_utc_iso(utc_now())
     with database.session() as session:
         session.execute(
@@ -102,4 +140,21 @@ def seed_boards(database: Database) -> None:
                 ]
             )
             .on_conflict_do_nothing()
+        )
+        present = set(session.scalars(select(AssessmentModel.name)))
+        session.add_all(
+            AssessmentModel(
+                id=str(uuid4()),
+                name=seed.name,
+                exam_type=seed.exam_type,
+                exam_date=seed.exam_date.isoformat(),
+                score_unit=seed.score_unit,
+                target_threshold=seed.target_threshold,
+                blueprint_version=BLUEPRINT_VERSION,
+                clearance_status=seed.clearance_status,
+                created_at=stamp,
+                updated_at=stamp,
+            )
+            for seed in DEFAULT_ASSESSMENTS
+            if seed.name not in present
         )
