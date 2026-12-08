@@ -256,3 +256,69 @@ def test_suggested_title_is_escaped_on_plan_page(boards):
     page = boards.get("/boards/plan").text
     assert "<b>x</b>" not in page
     assert "&lt;b&gt;x&lt;/b&gt;" in page
+
+
+def _main_rows(page):
+    return [
+        row for row in page.css("#events .l1-kv") if row.parent.tag != "details"
+    ]
+
+
+def test_plan_page_hides_past_calendar_events(boards, clock):
+    boards.service.sync_calendar(
+        [_event("a", "Renal exam", "2027-01-08", "exam"), _event("b", "Lecture", "2027-01-09")],
+        WINDOW,
+    )
+    boards.post(
+        "/api/boards/events",
+        json={"title": "OMM practical", "event_date": "2027-01-08", "capacity_flag": "exam"},
+    )
+    clock.set("2027-01-10T12:00:00-05:00")
+
+    page = HTMLParser(boards.get("/boards/plan").text)
+    text = page.css_first("#events").text()
+    assert "Renal exam" not in text
+    assert "Lecture" not in text
+    assert "OMM practical" in text
+    assert page.css_first("#events details.l1-other-events") is None
+    # Storage and the API are unchanged: only the page list hides them.
+    assert sorted(_listed(boards))[:2] == ["a", "b"]
+
+
+def test_plan_page_collapses_normal_calendar_events(boards):
+    boards.service.sync_calendar(
+        [
+            _event("a", "Renal exam", "2027-01-12", "exam"),
+            _event("b", "Lab practical", "2027-01-13", "heavy"),
+            _event("c", "Lecture", "2027-01-12"),
+            _event("d", "Small group", "2027-01-14"),
+        ],
+        WINDOW,
+    )
+    boards.post(
+        "/api/boards/events",
+        json={"title": "Study group", "event_date": "2027-01-11", "capacity_flag": "normal"},
+    )
+
+    html = boards.get("/boards/plan").text
+    page = HTMLParser(html)
+    main = [row.text() for row in _main_rows(page)]
+    assert len(main) == 3
+    assert "Study group" in main[0]
+    assert "Renal exam" in main[1]
+    assert "Lab practical" in main[2]
+
+    other = page.css_first("#events details.l1-other-events")
+    assert other is not None
+    assert "open" not in other.attributes
+    assert other.css_first("summary").text(strip=True) == "Other calendar events (2)"
+    rows = other.css(".l1-kv")
+    assert ["Lecture" in rows[0].text(), "Small group" in rows[1].text()] == [True, True]
+    for row, external_id in zip(rows, ("c", "d"), strict=True):
+        assert row.css_first(".l1-badge.suggested").text(strip=True) == "Suggested"
+        assert row.css_first("[data-l1-keep-event]").attributes["data-l1-keep-event"] == external_id
+        assert (
+            row.css_first("[data-l1-dismiss-event]").attributes["data-l1-dismiss-event"]
+            == external_id
+        )
+    assert html.index("Lab practical") < html.index("Other calendar events")

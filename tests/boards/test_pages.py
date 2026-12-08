@@ -616,6 +616,10 @@ def test_plan_page_shows_dedicated_grid_and_form(boards):
     assert day_form.attributes["data-l1-plan-day"] == "2027-04-13"
     for name in ("capacity_flag", "available_minutes", "planned_questions", "is_stamina_day"):
         assert day_form.css_first(f'[name="{name}"]') is not None, name
+    # Under R2 the override checkbox only adds a badge; say so next to it.
+    stamina_hint = day_form.css_first('label:has([name="is_stamina_day"]) + .l1-hint')
+    assert stamina_hint is not None
+    assert stamina_hint.text(strip=True) == "Badge only. This day's review stays on this day."
 
     # Weeks run Monday to Sunday: Apr 13, 2027 is a Tuesday, so Monday is padding.
     first_week = section.css_first(".l1-plan-week")

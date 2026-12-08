@@ -42,6 +42,7 @@ from oms_hub.boards.schemas import (
     DayOverrideIn,
     DisciplineTag,
     EventIn,
+    EventOut,
     EventPatch,
     MissedPatch,
     PacingPatch,
@@ -606,11 +607,21 @@ def queue_page(request: Request) -> HTMLResponse:
     )
 
 
+def _split_events(events: list[EventOut]) -> tuple[list[EventOut], list[EventOut]]:
+    """Plan page list only (R10): past calendar events are hidden, and calendar
+    events flagged normal go to a collapsed "Other calendar events" list."""
+    shown = [e for e in events if not (e.source == "ics" and e.days < 0)]
+    other = [e for e in shown if e.source == "ics" and e.capacity_flag == "normal"]
+    main = [e for e in shown if not (e.source == "ics" and e.capacity_flag == "normal")]
+    return main, other
+
+
 @router.get("/boards/plan", response_class=HTMLResponse)
 def plan_page(request: Request) -> HTMLResponse:
     service = _service(request)
     plan = service.dedicated_plan()
     calendar = service.calendar_status()
+    events, other_events = _split_events(service.events())
     return _page(
         request,
         "boards_plan.html",
@@ -618,7 +629,8 @@ def plan_page(request: Request) -> HTMLResponse:
             "calendar": calendar,
             "calendar_hours": _hours_since(calendar.last_calendar_sync_at, service.now()),
             "weeks": service.list_weeks(),
-            "events": service.events(),
+            "events": events,
+            "other_events": other_events,
             "settings": service.settings(),
             "pacing": service.pacing_settings(),
             "plan": plan,
