@@ -112,7 +112,7 @@
       {{ l1.heading("Targets and queue limits") }}
       <form id="l1-settings-form" class="l1-form two">
         <label class="l1-field">COMLEX Level 1 target date<input name="target_exam_date" type="date" required value="{{ settings.target_exam_date.isoformat() }}"></label>
-        <label class="l1-field">COMSAE #1 date<input name="comsa1_date" type="date" required value="{{ settings.comsa1_date.isoformat() }}"></label>
+        <p class="l1-hint">COMSAE dates are set on <a class="text-link" href="/boards/assessments">Assessments</a>, so the countdown and the plan use the same date.</p>
         <label class="l1-field">Daily AnKing card cap<input name="daily_card_cap" type="number" min="0" max="100" required value="{{ settings.daily_card_cap }}"></label>
         <label class="l1-field">Pause when Anki has this many overdue<input name="overdue_pause_threshold" type="number" min="0" max="10000" required value="{{ settings.overdue_pause_threshold }}"></label>
         <div class="l1-actions"><button type="submit" class="btn-primary">Save settings</button><span class="l1-status" role="status" aria-live="polite"></span></div>

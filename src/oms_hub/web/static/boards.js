@@ -114,6 +114,9 @@
   // The Targets form also edits the exam date, which reshapes the plan grid.
   const targetDateChanged = (input) => Boolean(input) && input.value !== input.defaultValue;
 
+  // An empty booked date clears a cancelled booking.
+  const bookedDatePayload = (value) => ({ booked_exam_date: String(value || "").trim() || null });
+
   const showStatus = (element, text, tone) => {
     if (!element) return;
     element.textContent = text;
@@ -454,14 +457,13 @@
     booked?.addEventListener("submit", async (event) => {
       event.preventDefault();
       const status = booked.querySelector(".l1-status");
-      const value = textOf(booked, "booked_exam_date");
-      if (!value) { showStatus(status, "Pick the date you booked.", "error"); return; }
       showStatus(status, "Saving…");
       try {
-        await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings", { booked_exam_date: value });
+        await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings",
+          bookedDatePayload(textOf(booked, "booked_exam_date")));
         reload();
       } catch (error) {
-        showStatus(status, error.message, "error");
+        showStatus(status, failureText(error, "Not saved"), "error");
       }
     });
 
@@ -576,7 +578,6 @@
       try {
         await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings", {
           target_exam_date: data.get("target_exam_date"),
-          comsa1_date: data.get("comsa1_date"),
           daily_card_cap: Number(data.get("daily_card_cap")),
           overdue_pause_threshold: Number(data.get("overdue_pause_threshold")),
         });
@@ -656,7 +657,7 @@
   };
 
   const api = {
-    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, failureText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, targetDateChanged, unitForType,
+    assessmentPayload, blockIdFor, bookedDatePayload, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, failureText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, targetDateChanged, unitForType,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

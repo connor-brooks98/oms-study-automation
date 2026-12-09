@@ -238,3 +238,49 @@ def test_cancelled_events_are_skipped() -> None:
         ("Cardio exam", date(2027, 4, 15)),
         ("Small group", date(2027, 4, 26)),
     ]
+
+
+def _ids(data: bytes, start: date) -> list[str]:
+    return [e.external_id for e in parse_feed(data, start)]
+
+
+def test_rescheduled_event_keeps_its_id() -> None:
+    before = _cal(_ev("UID:s1", "DTSTART:20270412T140000Z", "SUMMARY:Renal exam"))
+    after = _cal(_ev("UID:s1", "DTSTART:20270415T140000Z", "SUMMARY:Renal exam"))
+    assert _ids(before, date(2027, 4, 10)) == _ids(after, date(2027, 4, 10))
+
+
+def test_rescheduled_multiday_event_keeps_one_id_per_day_of_the_event() -> None:
+    before = _cal(
+        _ev("UID:m1", "DTSTART;VALUE=DATE:20270420", "DTEND;VALUE=DATE:20270423", "SUMMARY:Block")
+    )
+    after = _cal(
+        _ev("UID:m1", "DTSTART;VALUE=DATE:20270426", "DTEND;VALUE=DATE:20270429", "SUMMARY:Block")
+    )
+    ids = _ids(before, date(2027, 4, 15))
+    assert len(set(ids)) == 3
+    assert _ids(after, date(2027, 4, 15)) == ids
+    # A window that starts mid-event still names each day by its place in the event.
+    assert _ids(before, date(2027, 4, 21)) == ids[1:]
+
+
+def test_moved_recurring_occurrence_keeps_its_id() -> None:
+    weekly = _ev(
+        "UID:r1",
+        "DTSTART;VALUE=DATE:20270405",
+        "DTEND;VALUE=DATE:20270406",
+        "RRULE:FREQ=WEEKLY;COUNT=3",
+        "SUMMARY:Lab",
+    )
+    moved = _ev(
+        "UID:r1",
+        "RECURRENCE-ID;VALUE=DATE:20270412",
+        "DTSTART;VALUE=DATE:20270414",
+        "DTEND;VALUE=DATE:20270415",
+        "SUMMARY:Lab",
+    )
+    before = parse_feed(_cal(weekly), date(2027, 4, 1))
+    after = parse_feed(_cal(weekly, moved), date(2027, 4, 1))
+    assert len({e.external_id for e in before}) == 3
+    assert [e.external_id for e in after] == [e.external_id for e in before]
+    assert [e.event_date for e in after] == [date(2027, 4, 5), date(2027, 4, 14), date(2027, 4, 19)]

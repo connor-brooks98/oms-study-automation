@@ -59,8 +59,9 @@
       <div class="l1-kv"><span>Booked exam date</span><strong>{{ banner.booked_exam_date.strftime("%a, %b %-d, %Y") if banner.booked_exam_date else "Not booked yet" }}</strong></div>
     </div>
     <form class="l1-booked" data-l1-booked novalidate>
-      <label class="l1-field">Booked exam date<input name="booked_exam_date" type="date" required value="{{ banner.booked_exam_date.isoformat() if banner.booked_exam_date else '' }}"></label>
+      <label class="l1-field">Booked exam date<input name="booked_exam_date" type="date" value="{{ banner.booked_exam_date.isoformat() if banner.booked_exam_date else '' }}"></label>
       <button type="submit" class="btn-outline">Save booked date</button>
+      <p class="l1-hint">Leave it empty to clear a cancelled booking.</p>
       <span class="l1-status" role="status" aria-live="polite"></span>
     </form>
   </section>

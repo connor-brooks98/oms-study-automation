@@ -301,7 +301,6 @@ class QueueDecision(_Strict):
 
 class BoardsSettings(BaseModel):
     target_exam_date: date
-    comsa1_date: date
     daily_card_cap: int
     overdue_pause_threshold: int
     last_mac_pull_at: str
@@ -312,7 +311,6 @@ class BoardsSettings(BaseModel):
 class SettingsPatch(_Strict):
     target_exam_date: date | None = None
     booked_exam_date: date | None = None
-    comsa1_date: date | None = None
     daily_card_cap: int | None = Field(default=None, ge=0, le=100)
     overdue_pause_threshold: int | None = Field(default=None, ge=0, le=10000)
 
@@ -360,6 +358,7 @@ class CalendarStatus(BaseModel):
 class Countdown(BaseModel):
     date: date
     days: int
+    name: str | None = None
 
 
 class QueueSummary(BaseModel):

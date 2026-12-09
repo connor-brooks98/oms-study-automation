@@ -175,6 +175,7 @@ def test_today_countdowns_and_current_week(boards, clock):
     assert body["countdowns"]["comsa1"] == {
         "date": "2027-05-24",
         "days": (date(2027, 5, 24) - today).days,
+        "name": "Benchmark COMSAE #1",
     }
     assert body["countdowns"]["target_exam"]["days"] == (date(2027, 6, 5) - today).days
     assert body["current_week"]["week_id"] == "2027-W01"
@@ -255,7 +256,6 @@ def test_events_crud(boards):
 def test_settings_patch_validates_ranges(boards):
     assert boards.get("/api/boards/settings").json() == {
         "target_exam_date": "2027-06-05",
-        "comsa1_date": "2027-05-24",
         "daily_card_cap": 10,
         "overdue_pause_threshold": 50,
         "last_mac_pull_at": "",
@@ -344,3 +344,52 @@ def test_export_csv_neutralizes_formula_cells(boards):
     # Only the CSV path is changed: JSON keeps the raw titles.
     tables = boards.get("/api/boards/export", params={"format": "json"}).json()
     assert sorted(row["title"] for row in tables["boards_school_event_snapshot"]) == sorted(titles)
+
+
+def _assessment(boards, name):
+    rows = boards.get("/api/boards/assessments").json()["assessments"]
+    return next(row for row in rows if row["name"] == name)
+
+
+def test_comsae_countdown_and_plan_share_the_assessment_date(boards):
+    benchmark = _assessment(boards, "Benchmark COMSAE #1")
+    moved = boards.patch(
+        f"/api/boards/assessments/{benchmark['id']}", json={"exam_date": "2027-05-25"}
+    )
+    assert moved.status_code == 200
+
+    assert boards.get("/api/boards/today").json()["countdowns"]["comsa1"]["date"] == "2027-05-25"
+    days = {day["plan_date"]: day for day in boards.get("/api/boards/plan").json()["days"]}
+    assert days["2027-05-25"]["capacity_flag"] == "exam"
+    assert days["2027-05-24"]["capacity_flag"] != "exam"
+    # The old separate setting is gone, so the two dates cannot drift apart.
+    assert "comsa1_date" not in boards.get("/api/boards/settings").json()
+    assert (
+        boards.patch("/api/boards/settings", json={"comsa1_date": "2027-05-30"}).status_code == 422
+    )
+
+
+def test_comsae_countdown_hidden_once_no_comsae_is_pending(boards):
+    benchmark = _assessment(boards, "Benchmark COMSAE #1")
+    cleared = boards.patch(
+        f"/api/boards/assessments/{benchmark['id']}",
+        json={"clearance_status": "cleared", "confirm_school_authorization": True},
+    )
+    assert cleared.status_code == 200
+    countdowns = boards.get("/api/boards/today").json()["countdowns"]
+    assert "comsa1" not in countdowns
+    assert "target_exam" in countdowns
+    assert boards.get("/boards").status_code == 200
+
+
+def test_booked_exam_date_can_be_cleared(boards):
+    assert boards.patch("/api/boards/settings", json={"booked_exam_date": "2027-06-10"}).json()[
+        "booked_exam_date"
+    ] == "2027-06-10"
+    cleared = boards.patch("/api/boards/settings", json={"booked_exam_date": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["booked_exam_date"] is None
+    banner = boards.get("/api/boards/assessments/banner").json()
+    assert banner["booked_exam_date"] is None
+    # Every other setting still refuses an empty value.
+    assert boards.patch("/api/boards/settings", json={"daily_card_cap": None}).status_code == 422

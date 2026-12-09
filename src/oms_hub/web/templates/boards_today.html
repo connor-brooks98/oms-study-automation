@@ -68,8 +68,9 @@
     <div class="l1-stack">
       <section class="card-white" aria-labelledby="l1-countdown-title">
         {{ l1.heading("Key Countdown", "", '<a class="text-link" href="/boards/plan">Edit dates</a>' | safe) }}
-        {% for key, name, tone in (("target_exam", "COMLEX Level 1 (target)", ""), ("comsa1", "COMSAE #1", "warm")) %}
+        {% for key, label, tone in (("target_exam", "COMLEX Level 1 (target)", ""), ("comsa1", "COMSAE", "warm")) if key in today.countdowns %}
         {% set countdown = today.countdowns[key] %}
+        {% set name = countdown.name or label %}
         <div class="l1-countdown {{ tone }}"><div><h3>{{ name }}</h3><p class="l1-hint">{{ countdown.date.strftime("%a, %b %-d, %Y") }}</p></div><strong>{% if countdown.days >= 0 %}{{ countdown.days }} day{{ "" if countdown.days == 1 else "s" }}{% else %}Past{% endif %}</strong></div>
         {% endfor %}
       </section>

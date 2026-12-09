@@ -1,6 +1,6 @@
 """Parse the owner's OMS-2 school calendar ICS feed into dated, classified events.
 
-Read-only by design: only SUMMARY, UID, RECURRENCE-ID and the dates are read.
+Read-only by design: only SUMMARY, UID, STATUS, the recurrence fields and the dates are read.
 Descriptions, locations and attendees are never touched. Titles are untrusted
 text and are kept as plain, length-capped strings.
 """
@@ -60,7 +60,8 @@ def _eastern_date(value: date | datetime) -> date:
     return value
 
 
-def _event_dates(component: Any, start: date, end: date) -> list[date]:
+def _event_days(component: Any, start: date, end: date) -> list[tuple[int, date]]:
+    """Each date the event covers inside the window, with its place in the event (0, 1, …)."""
     dtstart = component.get("DTSTART")
     if dtstart is None:
         return []
@@ -73,17 +74,40 @@ def _event_dates(component: Any, start: date, end: date) -> list[date]:
         if dtend is not None and not isinstance(dtend.dt, datetime) and dtend.dt > first:
             last = dtend.dt
         dates = [first + timedelta(days=i) for i in range((last - first).days)]
-    return [d for d in dates if start <= d < end]
+    return [(index, d) for index, d in enumerate(dates) if start <= d < end]
 
 
-def _external_id(uid: str, recurrence_id: str, event_date: date, title: str) -> str:
+def _external_id(uid: str, occurrence: str, day_index: int, event_date: date, title: str) -> str:
+    """A stable name for one day of one occurrence.
+
+    With a UID, the name leaves out the date, so an event the school reschedules
+    keeps its name and the owner's Keep or Dismiss still applies. ``occurrence``
+    is the original start of a recurring occurrence (its RECURRENCE-ID), which a
+    moved occurrence keeps; ``day_index`` tells the days of a multi-day event apart.
+    """
     if uid:
-        key = f"{uid}|{recurrence_id}|{event_date}"
+        key = f"{uid}|{occurrence}|{day_index}"
     else:
-        # Without a UID, the title keeps same-day events apart.
+        # Without a UID, the date and title keep same-day events apart.
         key = "|".join(["", "", event_date.isoformat(), title])
     digest = hashlib.sha256(key.encode()).hexdigest()
     return "ics:" + digest[:40]
+
+
+def _recurring_uids(cal: Any) -> set[str]:
+    """UIDs with a rule, extra dates or a moved occurrence in the feed itself.
+
+    The expansion library gives every occurrence a RECURRENCE-ID, single events
+    included; for a single event that is its own start, which moves when the
+    event is rescheduled, so it is ignored.
+    """
+    return {
+        str(c.get("UID", ""))
+        for c in cal.walk("VEVENT")
+        if c.get("RRULE") is not None
+        or c.get("RDATE") is not None
+        or c.get("RECURRENCE-ID") is not None
+    }
 
 
 def _is_flood(component: Any) -> bool:
@@ -110,6 +134,7 @@ def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
         if not isinstance(cal, icalendar.Calendar) or cal.name != "VCALENDAR":
             raise FeedInvalid("not a VCALENDAR")
         _drop_flood_components(cal)
+        recurring = _recurring_uids(cal)
         # Plain dates are read as UTC midnight, so widen by a day on each side;
         # the per-date filter below trims the extras.
         components = recurring_ical_events.of(cal).between(
@@ -124,9 +149,9 @@ def parse_feed(data: bytes, start: date, days: int = 21) -> list[CalendarEvent]:
             title = _clean_title(component.get("SUMMARY"))
             uid = str(component.get("UID", ""))
             rec = component.get("RECURRENCE-ID")
-            rec_text = str(rec.dt) if rec is not None else ""
-            for event_date in _event_dates(component, start, end):
-                ext = _external_id(uid, rec_text, event_date, title)
+            occurrence = str(rec.dt) if rec is not None and uid in recurring else ""
+            for day_index, event_date in _event_days(component, start, end):
+                ext = _external_id(uid, occurrence, day_index, event_date, title)
                 found[ext] = CalendarEvent(ext, title, event_date, classify(title))
                 if len(found) > MAX_EVENTS:
                     raise FeedInvalid("too many events")

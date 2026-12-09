@@ -630,13 +630,23 @@ class BoardsService:
             )
             pending = self._pending_count(session)
             approved_today = self._approved_today(session)
-        countdowns = {
-            name: Countdown(date=day, days=(day - today).days)
-            for name, day in (
-                ("comsa1", date.fromisoformat(config["comsa1_date"])),
-                ("target_exam", date.fromisoformat(config["target_exam_date"])),
-            )
-        }
+            # The COMSAE that can still clear the owner, read from Assessments so
+            # the countdown and the dedicated plan's exam days use one date.
+            comsae = session.execute(
+                select(AssessmentModel.name, AssessmentModel.exam_date)
+                .where(
+                    AssessmentModel.exam_type == "comsae",
+                    AssessmentModel.clearance_status == "pending",
+                    AssessmentModel.exam_date != "",
+                )
+                .order_by(AssessmentModel.exam_date, AssessmentModel.name)
+                .limit(1)
+            ).first()
+        target = date.fromisoformat(config["target_exam_date"])
+        countdowns = {"target_exam": Countdown(date=target, days=(target - today).days)}
+        if comsae is not None:
+            day = date.fromisoformat(comsae.exam_date)
+            countdowns["comsa1"] = Countdown(date=day, days=(day - today).days, name=comsae.name)
         return TodayOut(
             today=today,
             countdowns=countdowns,
@@ -688,13 +698,20 @@ class BoardsService:
 
     def update_settings(self, patch: SettingsPatch) -> BoardsSettings:
         changes = patch.model_dump(exclude_unset=True)
-        if any(value is None for value in changes.values()):
+        # Only the booked date may be cleared: an owner who cancels the booking
+        # goes back to "Not booked yet".
+        if any(value is None for key, value in changes.items() if key != "booked_exam_date"):
             raise BoardsInvalid("Settings cannot be empty.")
         with self._database.session() as session:
             _check_exam_date(session, changes.get("target_exam_date"))
             stamp = self._stamp()
             for key, value in changes.items():
-                text_value = value.isoformat() if isinstance(value, date) else str(value)
+                if value is None:
+                    text_value = ""
+                elif isinstance(value, date):
+                    text_value = value.isoformat()
+                else:
+                    text_value = str(value)
                 _set_config(session, key, text_value, stamp)
             return _settings_out(_config(session))
 
@@ -1132,7 +1149,6 @@ def _overdue_paused(config: dict[str, str]) -> bool:
 def _settings_out(config: dict[str, str]) -> BoardsSettings:
     return BoardsSettings(
         target_exam_date=date.fromisoformat(config["target_exam_date"]),
-        comsa1_date=date.fromisoformat(config["comsa1_date"]),
         daily_card_cap=int(config["daily_card_cap"]),
         overdue_pause_threshold=int(config["overdue_pause_threshold"]),
         last_mac_pull_at=config["last_mac_pull_at"],

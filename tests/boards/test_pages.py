@@ -720,3 +720,20 @@ def test_today_dedicated_card_shows_stamina_and_conflict(boards, clock):
     assert "80 Qs" in card.text()
     assert "Stamina" in card.text()
     assert "Short by" in card.css_first(".l1-note").text()
+
+
+def test_comsae_date_is_edited_on_assessments_not_settings(boards):
+    plan = _page(boards, "/boards/plan")
+    settings = plan.css_first("#l1-settings-form")
+    assert settings.css_first('[name="comsa1_date"]') is None
+    link = settings.css_first('a[href="/boards/assessments"]')
+    assert link is not None and "Assessments" in link.text()
+    today = _page(boards, "/boards")
+    assert "Benchmark COMSAE #1" in today.text()
+
+
+def test_booked_date_can_be_left_empty_to_clear_it(boards):
+    page = _page(boards, "/boards/assessments")
+    booked = page.css_first("form[data-l1-booked]")
+    assert "required" not in booked.css_first('input[name="booked_exam_date"]').attributes
+    assert "Leave it empty to clear a cancelled booking." in booked.text()

@@ -5,7 +5,7 @@ from datetime import date
 from selectolax.parser import HTMLParser
 from sqlalchemy import select
 
-from oms_hub.boards.ics import CalendarEvent
+from oms_hub.boards.ics import CalendarEvent, parse_feed
 from oms_hub.boards.models import SchoolEventModel
 from oms_hub.boards.service import SyncResult
 
@@ -409,3 +409,27 @@ def test_kept_calendar_event_offers_dismiss_not_delete(boards):
     button = kept.css_first("[data-l1-delete-event]")
     assert button.text(strip=True) == "Dismiss"
     assert button.attributes["aria-label"] == "Dismiss Renal exam"
+
+
+def _feed(day: str) -> bytes:
+    return (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\nUID:exam-1\r\n"
+        f"DTSTART:{day}T140000Z\r\nSUMMARY:Renal exam\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    ).encode()
+
+
+def test_rescheduled_feed_event_moves_in_place(boards):
+    boards.service.sync_calendar(parse_feed(_feed("20270112"), WINDOW), WINDOW)
+    result = boards.service.sync_calendar(parse_feed(_feed("20270114"), WINDOW), WINDOW)
+    assert result == SyncResult(added=0, updated=1, removed=0, kept=0)
+    events = boards.get("/api/boards/events").json()["events"]
+    assert [event["event_date"] for event in events] == ["2027-01-14"]
+
+
+def test_rescheduled_dismissed_event_stays_dismissed(boards):
+    (event,) = parse_feed(_feed("20270112"), WINDOW)
+    boards.service.sync_calendar([event], WINDOW)
+    assert boards.post(f"/api/boards/events/{event.external_id}/dismiss").status_code == 200
+    result = boards.service.sync_calendar(parse_feed(_feed("20270114"), WINDOW), WINDOW)
+    assert result == SyncResult(added=0, updated=0, removed=0, kept=1)
+    assert _listed(boards) == []

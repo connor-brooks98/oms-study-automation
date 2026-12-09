@@ -133,7 +133,6 @@ def test_fresh_database_seeds_default_config(hub_db):
         rows = dict(connection.execute("SELECT key, value FROM boards_schedule_config"))
     assert rows == {
         "target_exam_date": "2027-06-05",
-        "comsa1_date": "2027-05-24",
         "daily_card_cap": "10",
         "overdue_pause_threshold": "50",
         "last_mac_pull_at": "",
@@ -167,7 +166,7 @@ def test_v43_database_upgrades_to_v46_and_seeds(hub_db):
             15,
         )
         assert connection.execute("SELECT COUNT(*) FROM boards_schedule_config").fetchone() == (
-            11,
+            10,
         )
         assert connection.execute("SELECT COUNT(*) FROM boards_assessment").fetchone() == (3,)
 

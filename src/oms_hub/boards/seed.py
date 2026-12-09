@@ -66,7 +66,6 @@ PROVISIONAL_WEEKS = _provisional_weeks()
 DEFAULT_CONFIG: Mapping[str, str] = MappingProxyType(
     {
         "target_exam_date": "2027-06-05",
-        "comsa1_date": "2027-05-24",
         "daily_card_cap": "10",
         "overdue_pause_threshold": "50",
         "last_mac_pull_at": "",

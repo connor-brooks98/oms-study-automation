@@ -240,6 +240,11 @@ version 45 database.
 - Clearance is set by hand. A saved score never changes it. Setting `cleared`
   needs the school-authorization confirmation in the same request.
 - The booked exam date is a board setting. It is empty until you set it.
+  Saving the field empty clears a cancelled booking.
+- The COMSAE countdown on Today and the plan's fixed exam days both read the
+  assessment dates. Change a COMSAE date on Assessments; Schedule & Settings
+  no longer has its own COMSAE #1 date. The countdown shows the earliest
+  COMSAE still `Pending` and disappears once none is.
 
 ### Related-card suggestions arrive with the 15-minute pull
 
@@ -467,6 +472,10 @@ Today's capacity and the plan. You do not have to review it.
 | Dismiss | The event is hidden for good and no longer counts. Sync never brings it back. |
 | Edit | Editing a synced event keeps it. |
 | Dismiss (on a kept event) | A kept synced event shows Dismiss where events you add show Delete. It hides the event for good, so the next sync cannot add it again. |
+
+When the school moves an event to another day, the Hub knows it is the same
+event. A Suggested event moves with it, a dismissed one stays hidden, and a kept
+one stays on the day you kept, because sync never changes a kept event.
 
 Keep and Dismiss work on synced events only; the Hub refuses them for events
 you add. There is no un-dismiss button. Events you add by hand are not Suggested and

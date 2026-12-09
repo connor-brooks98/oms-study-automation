@@ -227,3 +227,9 @@ test("targetDateChanged compares the date field with the value the page loaded",
   assert.equal(boards.targetDateChanged({ value: "2027-06-18", defaultValue: "2027-06-05" }), true);
   assert.equal(boards.targetDateChanged(null), false);
 });
+
+test("bookedDatePayload sends null for an empty date so a cancelled booking clears", () => {
+  assert.deepEqual(boards.bookedDatePayload("2027-06-10"), { booked_exam_date: "2027-06-10" });
+  assert.deepEqual(boards.bookedDatePayload(""), { booked_exam_date: null });
+  assert.deepEqual(boards.bookedDatePayload("  "), { booked_exam_date: null });
+});
