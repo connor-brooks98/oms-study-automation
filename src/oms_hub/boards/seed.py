@@ -106,8 +106,8 @@ DEFAULT_ASSESSMENTS = (
 def seed_boards(database: Database) -> None:
     """Insert missing weeks, settings and assessments; owner edits are never overwritten.
 
-    Assessments have no natural key, so a seeded one counts as present when a row
-    with its name exists.
+    Assessments have no natural key, so they are seeded only into an empty table:
+    a milestone the owner deleted or renamed does not come back on the next start.
     """
     stamp = to_utc_iso(utc_now())
     with database.session() as session:
@@ -145,7 +145,8 @@ def seed_boards(database: Database) -> None:
             )
             .on_conflict_do_nothing()
         )
-        present = set(session.scalars(select(AssessmentModel.name)))
+        if session.scalar(select(AssessmentModel.id).limit(1)) is not None:
+            return
         session.add_all(
             AssessmentModel(
                 id=str(uuid4()),
@@ -160,5 +161,4 @@ def seed_boards(database: Database) -> None:
                 updated_at=stamp,
             )
             for seed in DEFAULT_ASSESSMENTS
-            if seed.name not in present
         )

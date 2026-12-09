@@ -14,7 +14,8 @@ MVP 3 (dedicated-phase pacing and read-only calendar sync) is described in
 
 Nothing here runs without the owner. Step 1 replaces the running Hub, step 4
 installs software, and step 6 starts two jobs, one of which unsuspends cards in
-the real Anki collection.
+the real Anki collection. MVP 3 adds a third job that reads the school calendar
+([Install the calendar job](#install-the-calendar-job)).
 
 This guide assumes the Hub already runs on the mini
 ([mac-mini-hub-migration.md](mac-mini-hub-migration.md)).
@@ -188,8 +189,10 @@ database, a version 43 database or a version 44 database.
   columns on missed questions: the blueprint override columns and
   `related_searched_at`, which is empty until a miss has been searched.
 - It seeds three assessments once: Midterm and Baseline as `not_applicable`,
-  and the Benchmark as `pending`. An assessment you have edited is never
-  overwritten.
+  and the Benchmark as `pending`. Seeding happens only while the assessment
+  list is empty, so an assessment you edit, rename or delete is never
+  overwritten or brought back. If you delete all three, the next start seeds
+  them again.
 - A new database starts at 45. Any other version stops the Hub with a message
   and changes nothing.
 
@@ -315,8 +318,9 @@ version 43, 44 or 45 database.
   and changes nothing.
 
 The new code needs two Python packages, `icalendar` and
-`recurring-ical-events`. Step 2's `uv pip install -e .` installs them. Without
-it the Hub does not start the calendar command.
+`recurring-ical-events`. Step 2's `uv pip install -e .` installs them. If they
+are missing, the Hub and every `oms-hub` command stop at startup with an import
+error, so run that step before restarting the Hub.
 
 After an approved deploy, check:
 
@@ -462,9 +466,10 @@ Today's capacity and the plan. You do not have to review it.
 | Keep | The event becomes yours. Sync never changes it again, even if the feed changes or drops it. |
 | Dismiss | The event is hidden for good and no longer counts. Sync never brings it back. |
 | Edit | Editing a synced event keeps it. |
-| Delete | On a synced event, Delete dismisses it, so the next sync cannot add it again. |
+| Dismiss (on a kept event) | A kept synced event shows Dismiss where events you add show Delete. It hides the event for good, so the next sync cannot add it again. |
 
-There is no un-dismiss button. Events you add by hand are not Suggested and
+Keep and Dismiss work on synced events only; the Hub refuses them for events
+you add. There is no un-dismiss button. Events you add by hand are not Suggested and
 sync never touches them.
 
 On Schedule & Settings, the events list hides calendar events dated before
@@ -482,9 +487,11 @@ the feed lists it again, it returns.
 The Calendar card on Schedule & Settings shows when the last sync worked:
 
 - `Not set up yet` if it has never synced.
-- `Last synced: N hours ago` otherwise.
+- `Last synced: less than an hour ago` in the first hour, then
+  `Last synced: N hours ago`.
 - A yellow banner, "Stale calendar — the Mac mini hasn't synced in over 48
-  hours. Planning still works.", after 48 hours.
+  hours. Planning still works.", 48 hours after the last good sync. Before the
+  first sync there is no banner, only `Not set up yet`.
 
 A stale or missing calendar never blocks planning. If the banner shows, read
 `boards-calendar.err.log` and run the sync by hand.

@@ -2,7 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Level 1 Hub: oms-hub boards calendar-sync. Every 6 hours: read the OMS-2 school calendar feed (URL kept in the keychain; set it with oms-hub boards calendar-url).
-  Install with: deploy/macos/install-launch-agent.sh <checkout> com.omsstudy.boards-calendar
+  Store the feed URL first (oms-hub boards calendar-url), then install with:
+  deploy/macos/install-launch-agent.sh <checkout> com.omsstudy.boards-calendar
   Read-only: fetches the feed over HTTPS and writes only the Hub database; exits quietly when no feed URL is set.
 -->
 <plist version="1.0">

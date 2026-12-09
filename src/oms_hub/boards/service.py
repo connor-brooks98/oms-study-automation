@@ -726,6 +726,9 @@ class BoardsService:
             row = session.get(SchoolEventModel, external_id)
             if row is None:
                 raise BoardsNotFound(external_id)
+            if not changes:
+                # Nothing to change, so a suggested event stays suggested.
+                return _event_out(row, self._today())
             for name, value in changes.items():
                 setattr(row, name, value.isoformat() if isinstance(value, date) else value)
             if row.source == "ics":
@@ -750,19 +753,16 @@ class BoardsService:
     def keep_event(self, external_id: str) -> EventOut:
         """Accept a suggested calendar event as-is; later syncs never change it."""
         with self._database.session() as session:
-            row = session.get(SchoolEventModel, external_id)
-            if row is None:
-                raise BoardsNotFound(external_id)
+            row = _calendar_row(session, external_id)
             row.manual_override = True
+            row.removed_at = None
             session.flush()
             return _event_out(row, self._today())
 
     def dismiss_event(self, external_id: str) -> EventOut:
         """Hide a calendar event for good; later syncs only note that it is still in the feed."""
         with self._database.session() as session:
-            row = session.get(SchoolEventModel, external_id)
-            if row is None:
-                raise BoardsNotFound(external_id)
+            row = _calendar_row(session, external_id)
             if row.dismissed_at is None:
                 row.dismissed_at = self._stamp()
             session.flush()
@@ -785,6 +785,9 @@ class BoardsService:
         seen: set[str] = set()
         with self._database.session() as session:
             for event in events:
+                if event.external_id in seen:
+                    # The first copy in this read wins; a repeat is not an update.
+                    continue
                 seen.add(event.external_id)
                 values = {
                     "title": event.title,
@@ -1084,6 +1087,16 @@ def _active_events(session: Session) -> Sequence[SchoolEventModel]:
         .where(*_ACTIVE)
         .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
     ).all()
+
+
+def _calendar_row(session: Session, external_id: str) -> SchoolEventModel:
+    """A feed event, for Keep and Dismiss; manual events are the owner's already."""
+    row = session.get(SchoolEventModel, external_id)
+    if row is None:
+        raise BoardsNotFound(external_id)
+    if row.source != "ics":
+        raise BoardsInvalid("Only calendar events can be kept or dismissed.")
+    return row
 
 
 def _check_exam_date(session: Session, target: date | None) -> None:

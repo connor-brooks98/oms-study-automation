@@ -322,3 +322,90 @@ def test_plan_page_collapses_normal_calendar_events(boards):
             == external_id
         )
     assert html.index("Lab practical") < html.index("Other calendar events")
+
+
+def test_kept_or_dismissed_event_missing_from_feed_is_left_alone(boards, clock):
+    boards.service.sync_calendar(
+        [
+            _event("a", "Renal exam", "2027-01-12", "exam"),
+            _event("b", "Lab", "2027-01-13", "heavy"),
+        ],
+        WINDOW,
+    )
+    assert boards.post("/api/boards/events/a/keep").status_code == 200
+    assert boards.post("/api/boards/events/b/dismiss").status_code == 200
+    clock.set("2027-01-08T12:00:00-05:00")
+    assert boards.service.sync_calendar([], WINDOW) == SyncResult(
+        added=0, updated=0, removed=0, kept=0
+    )
+    kept, dismissed = _row(boards, "a"), _row(boards, "b")
+    assert (kept.removed_at, kept.title, kept.manual_override) == (None, "Renal exam", True)
+    assert (dismissed.removed_at, dismissed.dismissed_at is not None) == (None, True)
+    assert _listed(boards) == ["a"]
+
+
+def test_duplicate_feed_ids_in_one_read_count_once(boards):
+    feed = [
+        _event("a", "Renal exam", "2027-01-12", "exam"),
+        _event("a", "Renal exam (copy)", "2027-01-13", "heavy"),
+    ]
+    assert boards.service.sync_calendar(feed, WINDOW) == SyncResult(
+        added=1, updated=0, removed=0, kept=0
+    )
+    assert boards.service.sync_calendar(feed, WINDOW) == SyncResult(
+        added=0, updated=0, removed=0, kept=0
+    )
+    row = _row(boards, "a")
+    assert (row.title, row.event_date) == ("Renal exam", "2027-01-12")
+
+
+def test_keep_and_dismiss_refuse_manual_events(boards):
+    manual = boards.post(
+        "/api/boards/events",
+        json={"title": "OMM practical", "event_date": "2027-01-10", "capacity_flag": "exam"},
+    ).json()["external_id"]
+    for action in ("keep", "dismiss"):
+        response = boards.post(f"/api/boards/events/{manual}/{action}")
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Only calendar events can be kept or dismissed."
+    assert manual in _listed(boards)
+
+
+def test_empty_edit_leaves_a_suggested_event_suggested(boards):
+    boards.service.sync_calendar([_event("a", "Renal exam", "2027-01-12", "exam")], WINDOW)
+    response = boards.patch("/api/boards/events/a", json={})
+    assert response.status_code == 200
+    assert response.json()["suggested"] is True
+    assert _row(boards, "a").manual_override is False
+
+
+def test_last_synced_reads_naturally_in_the_first_hour(boards, clock):
+    boards.service.sync_calendar([_event("a", "Lecture", "2027-01-08")], WINDOW)
+    page = boards.get("/boards/plan").text
+    assert "Last synced: less than an hour ago" in page
+    assert "0 hours ago" not in page
+    clock.set("2027-01-07T13:30:00-05:00")
+    assert "Last synced: 1 hour ago" in boards.get("/boards/plan").text
+
+
+def test_events_card_empty_message_with_only_other_events(boards):
+    boards.service.sync_calendar([_event("c", "Lecture", "2027-01-12")], WINDOW)
+    text = HTMLParser(boards.get("/boards/plan").text).css_first("#events").text()
+    assert "No exams entered yet." not in text
+    assert "No exams or busy days yet." in text
+    assert "Other calendar events (1)" in text
+
+
+def test_kept_calendar_event_offers_dismiss_not_delete(boards):
+    boards.service.sync_calendar([_event("a", "Renal exam", "2027-01-12", "exam")], WINDOW)
+    boards.post("/api/boards/events/a/keep")
+    boards.post(
+        "/api/boards/events",
+        json={"title": "OMM practical", "event_date": "2027-01-10", "capacity_flag": "exam"},
+    )
+    rows = HTMLParser(boards.get("/boards/plan").text).css("#events .l1-kv")
+    manual, kept = rows
+    assert manual.css_first("[data-l1-delete-event]").text(strip=True) == "Delete"
+    button = kept.css_first("[data-l1-delete-event]")
+    assert button.text(strip=True) == "Dismiss"
+    assert button.attributes["aria-label"] == "Dismiss Renal exam"

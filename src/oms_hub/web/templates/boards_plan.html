@@ -78,7 +78,7 @@
 
   <section class="card-white" id="calendar" aria-label="Calendar">
     {{ l1.heading("Calendar", "The Mac mini reads the OMS-2 school calendar. New events show below as Suggested until you keep or dismiss them.") }}
-    <p class="l1-calendar-sync">{% if calendar.never_synced %}Not set up yet{% else %}Last synced: {{ calendar_hours }} hour{{ "" if calendar_hours == 1 else "s" }} ago{% endif %}</p>
+    <p class="l1-calendar-sync">{% if calendar.never_synced %}Not set up yet{% else %}Last synced: {% if calendar_hours == 0 %}less than an hour{% else %}{{ calendar_hours }} hour{{ "" if calendar_hours == 1 else "s" }}{% endif %} ago{% endif %}</p>
     {% if calendar.is_stale and not calendar.never_synced %}<p class="l1-note l1-stale l1-after" role="status">Stale calendar — the Mac mini hasn't synced in over 48 hours. Planning still works.</p>{% endif %}
   </section>
 
@@ -92,11 +92,11 @@
         <div class="l1-actions"><button type="submit" class="btn-primary">Add</button><span class="l1-status" role="status" aria-live="polite"></span></div>
       </form>
       <p class="l1-status" id="l1-events-status" role="status" aria-live="polite"></p>
-      {% macro event_row(event) %}<div class="l1-kv"><span>{{ event.title }} · {{ event.event_date.strftime("%a, %b %-d") }}{% if event.days < 0 %} <span class="l1-hint">(past)</span>{% endif %}{% if event.suggested %} <span class="l1-badge suggested">Suggested</span>{% endif %}</span><span class="l1-actions">{{ l1.pill(event.capacity_flag | capitalize, "red" if event.capacity_flag == "exam" else "") }}{% if event.suggested %}<button type="button" class="text-link" data-l1-keep-event="{{ event.external_id }}" aria-label="Keep {{ event.title }}">Keep</button><button type="button" class="text-link" data-l1-dismiss-event="{{ event.external_id }}" aria-label="Dismiss {{ event.title }}">Dismiss</button>{% else %}<button type="button" class="text-link" data-l1-delete-event="{{ event.external_id }}" aria-label="Delete {{ event.title }}">Delete</button>{% endif %}</span></div>{% endmacro %}
+      {% macro event_row(event) %}<div class="l1-kv"><span>{{ event.title }} · {{ event.event_date.strftime("%a, %b %-d") }}{% if event.days < 0 %} <span class="l1-hint">(past)</span>{% endif %}{% if event.suggested %} <span class="l1-badge suggested">Suggested</span>{% endif %}</span><span class="l1-actions">{{ l1.pill(event.capacity_flag | capitalize, "red" if event.capacity_flag == "exam" else "") }}{% if event.suggested %}<button type="button" class="text-link" data-l1-keep-event="{{ event.external_id }}" aria-label="Keep {{ event.title }}">Keep</button><button type="button" class="text-link" data-l1-dismiss-event="{{ event.external_id }}" aria-label="Dismiss {{ event.title }}">Dismiss</button>{% else %}{% set verb = "Dismiss" if event.source == "ics" else "Delete" %}<button type="button" class="text-link" data-l1-delete-event="{{ event.external_id }}" aria-label="{{ verb }} {{ event.title }}">{{ verb }}</button>{% endif %}</span></div>{% endmacro %}
       {% for event in events %}
       {{ event_row(event) }}
       {% else %}
-      <p class="l1-hint" style="margin-top:12px">No exams entered yet.</p>
+      <p class="l1-hint" style="margin-top:12px">{{ "No exams or busy days yet." if other_events else "No exams entered yet." }}</p>
       {% endfor %}
       {% if other_events %}
       <details class="l1-other-events l1-after">

@@ -126,7 +126,7 @@
 /* ---- MVP 2: Strengths & Blueprint, Assessments & Clearance ---------------- */
 .l1-badge{display:inline-block;padding:2px 6px;border-radius:5px;font-size:10px;font-weight:650;white-space:nowrap;vertical-align:middle}
 .l1-badge.low{background:#eef0f3;color:#5b6475}
-.l1-badge.provisional{background:#fff2da;color:#925a12}
+.l1-badge.provisional,.l1-badge.suggested{background:#fff2da;color:#925a12}
 .l1-empty{border:1px dashed var(--line-strong);border-radius:11px;padding:16px;text-align:center;background:#fafbfc}
 .l1-empty strong{display:block;font-size:13px;margin-bottom:3px}
 .l1-after{margin-top:12px}
@@ -253,6 +253,7 @@ details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;wi
 .l1-day--exam{background:#fff6f5}
 .l1-day--rest{background:#f1f2f4}
 .l1-day--light,.l1-day--heavy{background:#fffaf0}
+.l1-day--manual{border-color:#b9cbf8}
 .l1-day--conflict{border-color:#e9a8a5}
 .l1-day[open]{background:#fff;border-color:#99b5fb}
 .l1-badge.stamina{background:#eee9ff;color:#6944ab}
@@ -278,4 +279,3 @@ details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;wi
 /* ---- MVP 3: calendar card and suggested events ----------------------------- */
 .l1-calendar-sync{font-size:13px;font-weight:650;color:var(--ink-strong)}
 .l1-stale{font-weight:600}
-.l1-badge.suggested{background:#fff2da;color:#925a12}

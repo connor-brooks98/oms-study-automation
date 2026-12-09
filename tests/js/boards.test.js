@@ -208,3 +208,22 @@ test("overridePayload sends the four typed fields", () => {
   });
   assert.equal(boards.overridePayload(form(false)).is_stamina_day, false);
 });
+
+test("failureText keeps the Hub's answer and explains a network failure", () => {
+  const answered = Object.assign(new Error("Only calendar events can be kept or dismissed."), { status: 422 });
+  assert.equal(boards.failureText(answered, "Not saved"), "Only calendar events can be kept or dismissed.");
+  assert.equal(
+    boards.failureText(new TypeError("Failed to fetch"), "Not saved"),
+    "Not saved: the Hub could not be reached. Try again.",
+  );
+  assert.equal(
+    boards.failureText(new TypeError("Failed to fetch"), "Not removed"),
+    "Not removed: the Hub could not be reached. Try again.",
+  );
+});
+
+test("targetDateChanged compares the date field with the value the page loaded", () => {
+  assert.equal(boards.targetDateChanged({ value: "2027-06-05", defaultValue: "2027-06-05" }), false);
+  assert.equal(boards.targetDateChanged({ value: "2027-06-18", defaultValue: "2027-06-05" }), true);
+  assert.equal(boards.targetDateChanged(null), false);
+});

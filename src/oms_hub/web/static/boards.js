@@ -106,6 +106,14 @@
     return data;
   };
 
+  // The Hub's own message when it answered; otherwise the request never arrived.
+  const failureText = (error, notDone) => (error && error.status
+    ? error.message
+    : `${notDone}: the Hub could not be reached. Try again.`);
+
+  // The Targets form also edits the exam date, which reshapes the plan grid.
+  const targetDateChanged = (input) => Boolean(input) && input.value !== input.defaultValue;
+
   const showStatus = (element, text, tone) => {
     if (!element) return;
     element.textContent = text;
@@ -535,12 +543,11 @@
       if (!remove) return;
       remove.disabled = true;
       try {
-        await fetchImpl(`/api/boards/events/${encodeURIComponent(remove.dataset.l1DeleteEvent)}`, {
-          method: "DELETE", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
-        });
-        reload();
-      } catch {
+        await send(documentRef, fetchImpl, "DELETE", `/api/boards/events/${encodeURIComponent(remove.dataset.l1DeleteEvent)}`);
+        reload("/boards/plan#events");
+      } catch (error) {
         remove.disabled = false;
+        showStatus(documentRef.querySelector("#l1-events-status"), failureText(error, "Not removed"), "error");
       }
     });
     // A suggested calendar event: Keep accepts it as-is, Dismiss hides it for good.
@@ -557,7 +564,7 @@
         reload("/boards/plan#events");
       } catch (error) {
         for (const peer of peers) peer.disabled = false;
-        showStatus(documentRef.querySelector("#l1-events-status"), error.message, "error");
+        showStatus(documentRef.querySelector("#l1-events-status"), failureText(error, "Not saved"), "error");
       }
     });
 
@@ -573,9 +580,13 @@
           daily_card_cap: Number(data.get("daily_card_cap")),
           overdue_pause_threshold: Number(data.get("overdue_pause_threshold")),
         });
+        if (targetDateChanged(settingsForm.elements.namedItem("target_exam_date"))) {
+          reload("/boards/plan#dedicated");
+          return;
+        }
         showStatus(status, "Saved", "ok");
       } catch (error) {
-        showStatus(status, error.message, "error");
+        showStatus(status, failureText(error, "Not saved"), "error");
       }
     });
 
@@ -645,7 +656,7 @@
   };
 
   const api = {
-    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, unitForType,
+    assessmentPayload, blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, failureText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, targetDateChanged, unitForType,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

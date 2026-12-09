@@ -514,6 +514,24 @@ def test_seed_does_not_overwrite_an_edited_assessment(hub_db):
     assert after[-1][8:] == ("remediation", "Moved a week.")
 
 
+def test_seed_does_not_bring_back_a_deleted_or_renamed_assessment(hub_db):
+    with _connect(hub_db) as connection:
+        connection.execute("DELETE FROM boards_assessment WHERE name='TrueLearn Midterm'")
+        connection.execute(
+            "UPDATE boards_assessment SET name='COMSAE Phase 1' WHERE name='Baseline COMSAE'"
+        )
+    before = _assessments(hub_db)
+
+    database = Database(f"sqlite:///{hub_db}")
+    try:
+        seed_boards(database)
+    finally:
+        database.close()
+
+    assert _assessments(hub_db) == before
+    assert [row[0] for row in before] == ["COMSAE Phase 1", "Benchmark COMSAE #1"]
+
+
 def _insert_assessment(connection: sqlite3.Connection, **overrides: object) -> None:
     values: dict[str, object] = {
         "id": str(uuid.uuid4()),
