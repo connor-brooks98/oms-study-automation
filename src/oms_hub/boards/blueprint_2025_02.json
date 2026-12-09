@@ -1,0 +1,40 @@
+{
+  "version": "2025-02",
+  "dim1": [
+    {"code": "opp_omt", "label": "Osteopathic Principles, Practice & OMT", "min_pct": 12},
+    {"code": "patient_care", "label": "Patient Care", "min_pct": 6},
+    {"code": "knowledge_app", "label": "Application of Knowledge for Osteopathic Medical Practice", "min_pct": 60},
+    {"code": "pbl", "label": "Practice-Based Learning & Improvement", "min_pct": 4},
+    {"code": "communication", "label": "Interpersonal & Communication Skills", "min_pct": 3},
+    {"code": "professionalism", "label": "Professionalism", "min_pct": 3},
+    {"code": "systems_practice", "label": "Systems-Based Practice", "min_pct": 2}
+  ],
+  "dim2": [
+    {"code": "msk", "label": "Musculoskeletal", "min_pct": 13},
+    {"code": "community_health", "label": "Community Health", "min_pct": 12},
+    {"code": "neuro_psych", "label": "Nervous System & Mental Health", "min_pct": 10},
+    {"code": "gi_nutrition", "label": "Gastrointestinal & Nutrition", "min_pct": 10},
+    {"code": "cardio_heme", "label": "Cardiovascular & Hematologic/Lymphatic", "min_pct": 10},
+    {"code": "respiratory", "label": "Respiratory", "min_pct": 10},
+    {"code": "human_dev_repro", "label": "Human Development & Reproductive", "min_pct": 5},
+    {"code": "endocrine", "label": "Endocrine & Metabolic", "min_pct": 5},
+    {"code": "gu_renal_breast", "label": "Genitourinary/Renal & Breast", "min_pct": 5},
+    {"code": "integumentary", "label": "Integumentary", "min_pct": 5}
+  ],
+  "system_to_dim2": {
+    "Cardio": "cardio_heme",
+    "Heme/Onc": "cardio_heme",
+    "Resp": "respiratory",
+    "Renal": "gu_renal_breast",
+    "GI": "gi_nutrition",
+    "Endo": "endocrine",
+    "Repro": "human_dev_repro",
+    "MSK": "msk",
+    "Neuro": "neuro_psych",
+    "Psych": "neuro_psych",
+    "Derm": "integumentary",
+    "Immuno": "unknown",
+    "Multisystem": "unknown",
+    "Unknown": "unknown"
+  }
+}

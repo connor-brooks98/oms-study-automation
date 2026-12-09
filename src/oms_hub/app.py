@@ -10,6 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from oms_hub import __version__
+from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.clock import utc_now as boards_clock
 from oms_hub.boards.routes import router as boards_router
 from oms_hub.boards.service import BoardsService
@@ -284,6 +285,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.catalog_repository = CatalogRepository(database)
     app.state.boards_service = BoardsService(database, clock=boards_clock)
+    app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(
         resolved.data_dir / "staging",

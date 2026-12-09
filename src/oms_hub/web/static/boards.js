@@ -106,6 +106,17 @@
     return data;
   };
 
+  // The Hub's own message when it answered; otherwise the request never arrived.
+  const failureText = (error, notDone) => (error && error.status
+    ? error.message
+    : `${notDone}: the Hub could not be reached. Try again.`);
+
+  // The Targets form also edits the exam date, which reshapes the plan grid.
+  const targetDateChanged = (input) => Boolean(input) && input.value !== input.defaultValue;
+
+  // An empty booked date clears a cancelled booking.
+  const bookedDatePayload = (value) => ({ booked_exam_date: String(value || "").trim() || null });
+
   const showStatus = (element, text, tone) => {
     if (!element) return;
     element.textContent = text;
@@ -136,6 +147,74 @@
   };
 
   const checklistKey = (day) => `study-hub:l1-checklist:${day}`;
+
+  const fieldOf = (form, name) => form.querySelector(`[name='${name}']`);
+  const textOf = (form, name) => String(fieldOf(form, name)?.value ?? "").trim();
+  const numberOrNull = (value) => (value === "" ? null : Number(value));
+
+  // An assessment card (or the add form) as a JSON body. Ratings come from one
+  // select per blueprint category; an empty select is left out. The school's
+  // authorization is only confirmed when the box is ticked and Cleared is chosen.
+  const assessmentPayload = (form) => {
+    const breakdown = { dim1: {}, dim2: {} };
+    for (const select of form.querySelectorAll("select[data-l1-rating]")) {
+      const [dimension, code] = String(select.dataset.l1Rating || "").split(":");
+      if (select.value && breakdown[dimension] && code) breakdown[dimension][code] = select.value;
+    }
+    const rated = Object.keys(breakdown.dim1).length + Object.keys(breakdown.dim2).length > 0;
+    const body = {
+      name: textOf(form, "name"),
+      exam_type: textOf(form, "exam_type"),
+      exam_date: textOf(form, "exam_date"),
+      score_value: numberOrNull(textOf(form, "score_value")),
+      score_unit: textOf(form, "score_unit"),
+      target_threshold: numberOrNull(textOf(form, "target_threshold")),
+      notes: textOf(form, "notes") || null,
+      clearance_status: textOf(form, "clearance_status"),
+      breakdown: rated ? breakdown : null,
+    };
+    if (body.clearance_status === "cleared" && fieldOf(form, "confirm_school_authorization")?.checked) {
+      body.confirm_school_authorization = true;
+    }
+    return body;
+  };
+
+  // The score unit an assessment type implies; "other" (or unknown) keeps the
+  // owner's choice, so it returns null. A percent never lands on the COMSAE axis.
+  const UNIT_FOR_TYPE = { truelearn_midterm: "percent", uworld_sa: "percent", comsae: "comsae_3digit" };
+  const unitForType = (type) => UNIT_FOR_TYPE[type] || null;
+
+  // The optional Blueprint selects on a missed row; "Auto" (empty) sends null,
+  // which clears a saved override so the system/OMM rollup applies again.
+  const missedBlueprint = (form) => {
+    const body = {};
+    for (const name of ["dim1_competency", "dim2_presentation"]) {
+      const select = fieldOf(form, name);
+      if (select) body[name] = select.value || null;
+    }
+    return body;
+  };
+
+  // The pacing form as a JSON body: an empty field is left out (the server
+  // keeps its stored value), and the two numbers are sent as numbers.
+  const pacingPayload = (form) => {
+    const body = {};
+    const target = textOf(form, "target_exam_date");
+    if (target) body.target_exam_date = target;
+    for (const name of ["dedicated_q_target", "review_min_per_q"]) {
+      const value = textOf(form, name);
+      if (value !== "") body[name] = Number(value);
+    }
+    return body;
+  };
+
+  // One plan day's override form: the day is used exactly as entered.
+  const overridePayload = (form) => ({
+    capacity_flag: textOf(form, "capacity_flag"),
+    available_minutes: Number(textOf(form, "available_minutes")),
+    planned_questions: Number(textOf(form, "planned_questions")),
+    is_stamina_day: Boolean(fieldOf(form, "is_stamina_day")?.checked),
+  });
 
   const initialize = (documentRef, { fetchImpl = root.fetch?.bind(root), storage = root.localStorage, location = root.location } = {}) => {
     const reload = (url) => navigate(location, url);
@@ -296,6 +375,7 @@
             is_omm: value("is_omm").checked,
             error_type: errorType || null,
             takeaway: value("takeaway").value,
+            ...missedBlueprint(row),
           });
           showStatus(status, "Saved", "ok");
         } catch (error) {
@@ -303,6 +383,89 @@
         }
       });
     }
+
+    for (const button of documentRef.querySelectorAll("[data-l1-related-queue], [data-l1-related-dismiss]")) {
+      button.addEventListener("click", async () => {
+        const queueId = button.dataset.l1RelatedQueue;
+        const id = queueId || button.dataset.l1RelatedDismiss;
+        const card = button.closest("[data-l1-related]");
+        for (const peer of card.querySelectorAll("button")) peer.disabled = true;
+        try {
+          await send(documentRef, fetchImpl, "POST", `/api/boards/related/${encodeURIComponent(id)}/${queueId ? "queue" : "dismiss"}`);
+          reload();
+        } catch (error) {
+          for (const peer of card.querySelectorAll("button")) peer.disabled = false;
+          showStatus(card.closest("form")?.querySelector(".l1-status"), error.message, "error");
+        }
+      });
+    }
+
+    // ---- Assessments -------------------------------------------------------
+    for (const card of documentRef.querySelectorAll("form[data-l1-assessment], form[data-l1-assessment-new]")) {
+      const status = card.querySelector(".l1-status");
+      const clearance = fieldOf(card, "clearance_status");
+      const authorized = fieldOf(card, "confirm_school_authorization");
+      // Ticking the box chooses Cleared; choosing anything else unticks it.
+      authorized?.addEventListener("change", () => { if (authorized.checked && clearance) clearance.value = "cleared"; });
+      clearance?.addEventListener("change", () => { if (authorized && clearance.value !== "cleared") authorized.checked = false; });
+      const type = fieldOf(card, "exam_type");
+      const unit = fieldOf(card, "score_unit");
+      type?.addEventListener("change", () => { const next = unitForType(type.value); if (next && unit) unit.value = next; });
+      card.querySelector("[data-l1-delete-assessment]")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        if (!root.confirm?.(`Delete ${button.dataset.l1Name}? This can't be undone.`)) return;
+        button.disabled = true;
+        showStatus(status, "Deleting…");
+        try {
+          const response = await fetchImpl(`/api/boards/assessments/${encodeURIComponent(button.dataset.l1DeleteAssessment)}`, {
+            method: "DELETE", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
+          });
+          if (response.status !== 204) {
+            let data = null;
+            try { data = await response.json(); } catch { data = null; }
+            throw new Error(errorText(data, `The Hub answered ${response.status}.`));
+          }
+          reload();
+        } catch (error) {
+          button.disabled = false;
+          showStatus(status, error.message || "Not deleted: the Hub could not be reached.", "error");
+        }
+      });
+      card.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const body = assessmentPayload(card);
+        if (body.clearance_status === "cleared" && !body.confirm_school_authorization) {
+          showStatus(status, "To mark cleared, tick “My school has authorized me to sit for Level 1”.", "error");
+          return;
+        }
+        const button = card.querySelector("button[type='submit']");
+        if (button) button.disabled = true;
+        showStatus(status, "Saving…");
+        try {
+          const id = card.dataset.l1Assessment;
+          if (id) await send(documentRef, fetchImpl, "PATCH", `/api/boards/assessments/${encodeURIComponent(id)}`, body);
+          else await send(documentRef, fetchImpl, "POST", "/api/boards/assessments", body);
+          reload();
+        } catch (error) {
+          if (button) button.disabled = false;
+          showStatus(status, error.message, "error");
+        }
+      });
+    }
+
+    const booked = documentRef.querySelector("form[data-l1-booked]");
+    booked?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = booked.querySelector(".l1-status");
+      showStatus(status, "Saving…");
+      try {
+        await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings",
+          bookedDatePayload(textOf(booked, "booked_exam_date")));
+        reload();
+      } catch (error) {
+        showStatus(status, failureText(error, "Not saved"), "error");
+      }
+    });
 
     // ---- Queue -------------------------------------------------------------
     const queue = documentRef.querySelector("#l1-queue");
@@ -382,12 +545,28 @@
       if (!remove) return;
       remove.disabled = true;
       try {
-        await fetchImpl(`/api/boards/events/${encodeURIComponent(remove.dataset.l1DeleteEvent)}`, {
-          method: "DELETE", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
-        });
-        reload();
-      } catch {
+        await send(documentRef, fetchImpl, "DELETE", `/api/boards/events/${encodeURIComponent(remove.dataset.l1DeleteEvent)}`);
+        reload("/boards/plan#events");
+      } catch (error) {
         remove.disabled = false;
+        showStatus(documentRef.querySelector("#l1-events-status"), failureText(error, "Not removed"), "error");
+      }
+    });
+    // A suggested calendar event: Keep accepts it as-is, Dismiss hides it for good.
+    documentRef.addEventListener("click", async (event) => {
+      const keep = event.target.closest("[data-l1-keep-event]");
+      const dismiss = event.target.closest("[data-l1-dismiss-event]");
+      const target = keep || dismiss;
+      if (!target) return;
+      const id = keep ? keep.dataset.l1KeepEvent : dismiss.dataset.l1DismissEvent;
+      const peers = target.closest(".l1-actions")?.querySelectorAll("button") || [target];
+      for (const peer of peers) peer.disabled = true;
+      try {
+        await send(documentRef, fetchImpl, "POST", `/api/boards/events/${encodeURIComponent(id)}/${keep ? "keep" : "dismiss"}`);
+        reload("/boards/plan#events");
+      } catch (error) {
+        for (const peer of peers) peer.disabled = false;
+        showStatus(documentRef.querySelector("#l1-events-status"), failureText(error, "Not saved"), "error");
       }
     });
 
@@ -399,15 +578,59 @@
       try {
         await send(documentRef, fetchImpl, "PATCH", "/api/boards/settings", {
           target_exam_date: data.get("target_exam_date"),
-          comsa1_date: data.get("comsa1_date"),
           daily_card_cap: Number(data.get("daily_card_cap")),
           overdue_pause_threshold: Number(data.get("overdue_pause_threshold")),
         });
+        if (targetDateChanged(settingsForm.elements.namedItem("target_exam_date"))) {
+          reload("/boards/plan#dedicated");
+          return;
+        }
         showStatus(status, "Saved", "ok");
       } catch (error) {
+        showStatus(status, failureText(error, "Not saved"), "error");
+      }
+    });
+
+    // ---- Dedicated plan (Plan page) -----------------------------------------
+    const pacingForm = documentRef.querySelector("#l1-pacing-form");
+    pacingForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = pacingForm.querySelector(".l1-status");
+      const body = pacingPayload(pacingForm);
+      if (!Object.keys(body).length) { showStatus(status, "Fill in at least one value.", "error"); return; }
+      const button = pacingForm.querySelector("button[type='submit']");
+      if (button) button.disabled = true;
+      showStatus(status, "Recalculating…");
+      try {
+        await send(documentRef, fetchImpl, "POST", "/api/boards/plan/recalculate", body);
+        reload("/boards/plan#dedicated");
+      } catch (error) {
+        if (button) button.disabled = false;
         showStatus(status, error.message, "error");
       }
     });
+
+    for (const dayForm of documentRef.querySelectorAll("form[data-l1-plan-day]")) {
+      const status = dayForm.querySelector(".l1-status");
+      const url = `/api/boards/plan/day/${encodeURIComponent(dayForm.dataset.l1PlanDay)}`;
+      const buttons = () => dayForm.querySelectorAll("button");
+      const run = async (method, body, label) => {
+        for (const button of buttons()) button.disabled = true;
+        showStatus(status, label);
+        try {
+          await send(documentRef, fetchImpl, method, url, body);
+          reload(`/boards/plan#day-${dayForm.dataset.l1PlanDay}`);
+        } catch (error) {
+          for (const button of buttons()) button.disabled = false;
+          showStatus(status, error.message, "error");
+        }
+      };
+      dayForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        run("PATCH", overridePayload(dayForm), "Saving…");
+      });
+      dayForm.querySelector("[data-l1-plan-reset]")?.addEventListener("click", () => run("DELETE", undefined, "Resetting…"));
+    }
 
     // ---- Today's checklist (this browser only; never counts toward DOSYS) ---
     const checklist = documentRef.querySelector("[data-l1-checklist]");
@@ -434,7 +657,7 @@
   };
 
   const api = {
-    blockIdFor, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, formatPct, initialize, newBlockId, parseQids,
+    assessmentPayload, blockIdFor, bookedDatePayload, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, failureText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, targetDateChanged, unitForType,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

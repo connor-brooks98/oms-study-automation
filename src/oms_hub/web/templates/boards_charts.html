@@ -1,0 +1,33 @@
+{# Draws chart geometry computed in oms_hub.boards.charts. No arithmetic here (CSP: no style, no script). #}
+{% macro table(chart) -%}
+<details class="chart-table"><summary>Show as a table</summary>
+<table><thead><tr>{% for h in chart.table_header %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in chart.table %}<tr>{% for cell in row %}{% if loop.first %}<th scope="row">{{ cell }}</th>{% else %}<td>{{ cell }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody></table></details>
+{%- endmacro %}
+
+{% macro bar_chart(chart) -%}
+<figure class="chart chart--bars">
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}" class="chart-svg">
+{% for t in chart.y_ticks %}<line class="chart-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="chart-tick" x="{{ chart.left }}" y="{{ t.y }}" text-anchor="end">{{ t.label }}</text>
+{% endfor %}
+{% for bar in chart.bars %}<g class="chart-bar">{% for s in bar.segments %}<rect class="chart-bar--{{ s.series }}" x="{{ bar.x }}" y="{{ s.y }}" width="{{ bar.w }}" height="{{ s.h }}"><title>{{ s.series | replace("_", "-") }}: {{ s.count }}</title></rect>{% endfor %}<text class="chart-tick" x="{{ bar.x }}" y="{{ chart.baseline }}" dy="1.4em">{{ bar.label }}</text></g>
+{% endfor %}
+</svg>
+{{ table(chart) }}
+</figure>
+{%- endmacro %}
+
+{% macro line_chart(chart) -%}
+<figure class="chart chart--line">
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ chart.aria_label }}" class="chart-svg">
+{% for t in chart.y_ticks %}<line class="chart-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="chart-tick" x="{{ chart.left }}" y="{{ t.y }}" text-anchor="end">{{ t.label }}</text>
+{% endfor %}
+{% for th in chart.thresholds %}<line class="chart-threshold" x1="{{ th.x1 }}" x2="{{ th.x2 }}" y1="{{ th.y }}" y2="{{ th.y }}"/><text class="chart-threshold-label" x="{{ th.x2 }}" y="{{ th.y }}" text-anchor="end">{{ th.label }}</text>
+{% endfor %}
+{% if chart.polyline %}<polyline class="chart-line" fill="none" points="{{ chart.polyline }}"/>{% endif %}
+{% for p in chart.points %}<circle class="chart-point" cx="{{ p.x }}" cy="{{ p.y }}" r="3"><title>{{ p.label }}: {{ p.value }}</title></circle><text class="chart-tick" x="{{ p.x }}" y="{{ chart.baseline }}" dy="1.4em" text-anchor="middle">{{ p.label }}</text>
+{% endfor %}
+</svg>
+{{ table(chart) }}
+</figure>
+{%- endmacro %}

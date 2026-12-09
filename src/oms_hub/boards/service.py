@@ -5,16 +5,17 @@ is recomputed from rows on every read; nothing is cached.
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, cast
 from uuid import uuid4
 
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import delete, func, literal_column, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from oms_hub.boards.clock import EASTERN, eastern_date, to_utc_iso
+from oms_hub.boards.clock import EASTERN, eastern_date, parse_utc_iso, to_utc_iso
 from oms_hub.boards.compliance import (
     BlockFacts,
     TimingMode,
@@ -22,18 +23,23 @@ from oms_hub.boards.compliance import (
     compute_week_compliance,
     week_for_date,
 )
+from oms_hub.boards.ics import CalendarEvent
 from oms_hub.boards.models import (
     BOARDS_MODELS,
     CAPACITY_FLAGS,
     PROVIDER_NAMES,
     AnkingQidIndexModel,
     AnkiQueueItemModel,
+    AssessmentModel,
     BoardsConfigModel,
+    DedicatedDayOverrideModel,
     MissedQuestionModel,
     QuestionBlockModel,
+    RelatedSuggestionModel,
     RequirementWeekModel,
     SchoolEventModel,
 )
+from oms_hub.boards.pacing import DayOverride, DedicatedPlan, PacingInputs, plan
 from oms_hub.boards.schemas import (
     AnkingIndexRow,
     AnkingMatch,
@@ -42,7 +48,9 @@ from oms_hub.boards.schemas import (
     BlockPage,
     BlockPatch,
     BoardsSettings,
+    CalendarStatus,
     Countdown,
+    DayOverrideIn,
     EventIn,
     EventOut,
     EventPatch,
@@ -50,6 +58,8 @@ from oms_hub.boards.schemas import (
     MissedOut,
     MissedPatch,
     NextBlockHint,
+    PacingPatch,
+    PacingSettings,
     QueueCard,
     QueueDecision,
     QueueGroup,
@@ -66,6 +76,8 @@ from oms_hub.db import Database
 from oms_hub.models import Base
 
 DUPLICATE_EXTERNAL_TEST_ID = "duplicate_external_test_id"
+UNDONE_BLOCK = "This block was undone. Restore it before editing."
+STALE_AFTER = timedelta(hours=48)
 
 # The fields a replayed save must match exactly (id aside) to count as the same block.
 _BLOCK_FIELDS = (
@@ -97,6 +109,16 @@ class BoardsInvalid(ValueError):
     """The request is well-formed but not acceptable."""
 
 
+@dataclass(frozen=True)
+class SyncResult:
+    """What one calendar sync changed."""
+
+    added: int
+    updated: int
+    removed: int
+    kept: int
+
+
 class CapExceeded(RuntimeError):
     """Approving these cards would pass today's card cap; nothing was changed."""
 
@@ -112,6 +134,10 @@ class BoardsService:
     def __init__(self, database: Database, clock: Callable[[], datetime]) -> None:
         self._database = database
         self._clock = clock
+
+    @property
+    def database(self) -> Database:
+        return self._database
 
     # -- blocks -----------------------------------------------------------
 
@@ -316,8 +342,21 @@ class BoardsService:
             if row is None:
                 raise BoardsNotFound(missed_id)
             self._live_block(session, row.block_id)
+            old_takeaway = (row.takeaway or "").strip()
+            takeaway_changed = "takeaway" in changes and (
+                (changes["takeaway"] or "").strip() != old_takeaway
+            )
             for name, value in changes.items():
                 setattr(row, name, value)
+            if takeaway_changed:
+                # Search again with the new words; decided suggestions stay as they are.
+                session.execute(
+                    delete(RelatedSuggestionModel).where(
+                        RelatedSuggestionModel.missed_q_id == row.id,
+                        RelatedSuggestionModel.status == "suggested",
+                    )
+                )
+                row.related_searched_at = None
             session.flush()
             return _missed_out(session, row)
 
@@ -472,17 +511,28 @@ class BoardsService:
                         discipline_tag=missed.discipline_tag if missed else None,
                         items=[],
                     )
-                preview = session.execute(
-                    select(AnkingQidIndexModel.card_preview, AnkingQidIndexModel.source_tag)
-                    .where(AnkingQidIndexModel.note_id == item.note_id)
-                    .limit(1)
+                # A related (keyword) card shows its own preview, never another QID's tag.
+                related = session.execute(
+                    select(RelatedSuggestionModel.card_preview).where(
+                        RelatedSuggestionModel.missed_q_id == item.missed_q_id,
+                        RelatedSuggestionModel.note_id == item.note_id,
+                        RelatedSuggestionModel.status == "queued",
+                    )
                 ).first()
+                preview = None
+                if related is None:
+                    preview = session.execute(
+                        select(AnkingQidIndexModel.card_preview, AnkingQidIndexModel.source_tag)
+                        .where(AnkingQidIndexModel.note_id == item.note_id)
+                        .limit(1)
+                    ).first()
                 groups[key].items.append(
                     QueueCard(
                         id=item.id,
                         note_id=item.note_id,
-                        card_preview=preview[0] if preview else None,
+                        card_preview=related[0] if related else preview[0] if preview else None,
                         source_tag=preview[1] if preview else None,
+                        related=related is not None,
                         created_at=item.created_at,
                     )
                 )
@@ -564,7 +614,7 @@ class BoardsService:
             week = self._week_out(session, week_rule.week_id) if week_rule else None
             todays = session.scalars(
                 select(SchoolEventModel.capacity_flag).where(
-                    SchoolEventModel.event_date == today.isoformat()
+                    SchoolEventModel.event_date == today.isoformat(), *_ACTIVE
                 )
             ).all()
             capacity = max(todays, key=CAPACITY_FLAGS.index, default="normal")
@@ -573,19 +623,30 @@ class BoardsService:
                 .where(
                     SchoolEventModel.capacity_flag == "exam",
                     SchoolEventModel.event_date >= today.isoformat(),
+                    *_ACTIVE,
                 )
                 .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
                 .limit(1)
             )
             pending = self._pending_count(session)
             approved_today = self._approved_today(session)
-        countdowns = {
-            name: Countdown(date=day, days=(day - today).days)
-            for name, day in (
-                ("comsa1", date.fromisoformat(config["comsa1_date"])),
-                ("target_exam", date.fromisoformat(config["target_exam_date"])),
-            )
-        }
+            # The COMSAE that can still clear the owner, read from Assessments so
+            # the countdown and the dedicated plan's exam days use one date.
+            comsae = session.execute(
+                select(AssessmentModel.name, AssessmentModel.exam_date)
+                .where(
+                    AssessmentModel.exam_type == "comsae",
+                    AssessmentModel.clearance_status == "pending",
+                    AssessmentModel.exam_date != "",
+                )
+                .order_by(AssessmentModel.exam_date, AssessmentModel.name)
+                .limit(1)
+            ).first()
+        target = date.fromisoformat(config["target_exam_date"])
+        countdowns = {"target_exam": Countdown(date=target, days=(target - today).days)}
+        if comsae is not None:
+            day = date.fromisoformat(comsae.exam_date)
+            countdowns["comsa1"] = Countdown(date=day, days=(day - today).days, name=comsae.name)
         return TodayOut(
             today=today,
             countdowns=countdowns,
@@ -637,24 +698,27 @@ class BoardsService:
 
     def update_settings(self, patch: SettingsPatch) -> BoardsSettings:
         changes = patch.model_dump(exclude_unset=True)
-        if any(value is None for value in changes.values()):
+        # Only the booked date may be cleared: an owner who cancels the booking
+        # goes back to "Not booked yet".
+        if any(value is None for key, value in changes.items() if key != "booked_exam_date"):
             raise BoardsInvalid("Settings cannot be empty.")
         with self._database.session() as session:
+            _check_exam_date(session, changes.get("target_exam_date"))
             stamp = self._stamp()
             for key, value in changes.items():
-                text_value = value.isoformat() if isinstance(value, date) else str(value)
+                if value is None:
+                    text_value = ""
+                elif isinstance(value, date):
+                    text_value = value.isoformat()
+                else:
+                    text_value = str(value)
                 _set_config(session, key, text_value, stamp)
             return _settings_out(_config(session))
 
     def events(self) -> list[EventOut]:
         today = self._today()
         with self._database.session() as session:
-            rows = session.scalars(
-                select(SchoolEventModel).order_by(
-                    SchoolEventModel.event_date, SchoolEventModel.title
-                )
-            ).all()
-            return [_event_out(row, today) for row in rows]
+            return [_event_out(row, today) for row in _active_events(session)]
 
     def add_event(self, event: EventIn) -> EventOut:
         with self._database.session() as session:
@@ -679,8 +743,14 @@ class BoardsService:
             row = session.get(SchoolEventModel, external_id)
             if row is None:
                 raise BoardsNotFound(external_id)
+            if not changes:
+                # Nothing to change, so a suggested event stays suggested.
+                return _event_out(row, self._today())
             for name, value in changes.items():
                 setattr(row, name, value.isoformat() if isinstance(value, date) else value)
+            if row.source == "ics":
+                # An edited calendar event is the owner's now; later syncs leave it alone.
+                row.manual_override = True
             row.last_seen_at = self._stamp()
             session.flush()
             return _event_out(row, self._today())
@@ -690,7 +760,212 @@ class BoardsService:
             row = session.get(SchoolEventModel, external_id)
             if row is None:
                 raise BoardsNotFound(external_id)
+            if row.source == "ics":
+                # A hard delete would let the next sync add it back as Suggested.
+                if row.dismissed_at is None:
+                    row.dismissed_at = self._stamp()
+            else:
+                session.delete(row)
+
+    def keep_event(self, external_id: str) -> EventOut:
+        """Accept a suggested calendar event as-is; later syncs never change it."""
+        with self._database.session() as session:
+            row = _calendar_row(session, external_id)
+            row.manual_override = True
+            row.removed_at = None
+            session.flush()
+            return _event_out(row, self._today())
+
+    def dismiss_event(self, external_id: str) -> EventOut:
+        """Hide a calendar event for good; later syncs only note that it is still in the feed."""
+        with self._database.session() as session:
+            row = _calendar_row(session, external_id)
+            if row.dismissed_at is None:
+                row.dismissed_at = self._stamp()
+            session.flush()
+            return _event_out(row, self._today())
+
+    # -- calendar sync -----------------------------------------------------
+
+    def sync_calendar(
+        self, events: Sequence[CalendarEvent], window_start: date, days: int = 21
+    ) -> SyncResult:
+        """Apply one read of the school feed, in one transaction.
+
+        Manual events (``source != "ics"``) are never touched. An event the owner
+        kept or dismissed only has ``last_seen_at`` refreshed. A feed event missing
+        from this batch is marked removed only when it falls in the half-open
+        window ``[window_start, window_start + days)``.
+        """
+        stamp = self._stamp()
+        added = updated = removed = kept = 0
+        seen: set[str] = set()
+        with self._database.session() as session:
+            for event in events:
+                if event.external_id in seen:
+                    # The first copy in this read wins; a repeat is not an update.
+                    continue
+                seen.add(event.external_id)
+                values = {
+                    "title": event.title,
+                    "event_date": event.event_date.isoformat(),
+                    "capacity_flag": event.capacity_flag,
+                }
+                row = session.get(SchoolEventModel, event.external_id)
+                if row is None:
+                    session.add(
+                        SchoolEventModel(
+                            external_id=event.external_id,
+                            source="ics",
+                            manual_override=False,
+                            last_seen_at=stamp,
+                            **values,
+                        )
+                    )
+                    session.flush()
+                    added += 1
+                    continue
+                if row.source != "ics":
+                    continue
+                if row.manual_override or row.dismissed_at is not None:
+                    row.last_seen_at = stamp
+                    kept += 1
+                    continue
+                changed = row.removed_at is not None or any(
+                    getattr(row, name) != value for name, value in values.items()
+                )
+                for name, value in values.items():
+                    setattr(row, name, value)
+                row.removed_at = None
+                row.last_seen_at = stamp
+                if changed:
+                    updated += 1
+            window_end = window_start + timedelta(days=days)
+            for row in session.scalars(
+                select(SchoolEventModel).where(
+                    SchoolEventModel.source == "ics",
+                    SchoolEventModel.manual_override.is_(False),
+                    SchoolEventModel.dismissed_at.is_(None),
+                    SchoolEventModel.removed_at.is_(None),
+                    SchoolEventModel.event_date >= window_start.isoformat(),
+                    SchoolEventModel.event_date < window_end.isoformat(),
+                )
+            ):
+                if row.external_id not in seen:
+                    row.removed_at = stamp
+                    removed += 1
+            _set_config(session, "last_calendar_sync_at", stamp, stamp)
+        return SyncResult(added=added, updated=updated, removed=removed, kept=kept)
+
+    def calendar_status(self) -> CalendarStatus:
+        with self._database.session() as session:
+            value = _config(session)["last_calendar_sync_at"]
+        if not value:
+            return CalendarStatus(last_calendar_sync_at=None, is_stale=True, never_synced=True)
+        synced = parse_utc_iso(value)
+        return CalendarStatus(
+            last_calendar_sync_at=synced,
+            is_stale=self._clock() - synced > STALE_AFTER,
+            never_synced=False,
+        )
+
+    # -- dedicated plan ----------------------------------------------------
+
+    def dedicated_plan(self) -> DedicatedPlan:
+        today = self._today()
+        with self._database.session() as session:
+            config = _config(session)
+            start = date.fromisoformat(config["dedicated_start_date"])
+            window_start = to_utc_iso(datetime.combine(start, time(0), tzinfo=EASTERN))
+            window_end = to_utc_iso(datetime.combine(today, time(0), tzinfo=EASTERN))
+            done = (
+                session.scalar(
+                    select(func.coalesce(func.sum(QuestionBlockModel.attempted), 0)).where(
+                        QuestionBlockModel.deleted_at.is_(None),
+                        QuestionBlockModel.completed_at >= window_start,
+                        QuestionBlockModel.completed_at < window_end,
+                    )
+                )
+                or 0
+            )
+            fixed = frozenset(
+                date.fromisoformat(value)
+                for value in session.scalars(
+                    select(AssessmentModel.exam_date).where(
+                        AssessmentModel.exam_type == "comsae", AssessmentModel.exam_date != ""
+                    )
+                )
+            )
+            flags: dict[date, str] = {}
+            for event in _active_events(session):
+                day = date.fromisoformat(event.event_date)
+                if day not in flags or CAPACITY_FLAGS.index(event.capacity_flag) > (
+                    CAPACITY_FLAGS.index(flags[day])
+                ):
+                    flags[day] = event.capacity_flag
+            overrides = {
+                date.fromisoformat(row.plan_date): DayOverride(
+                    capacity_flag=row.capacity_flag,
+                    available_minutes=row.available_minutes,
+                    planned_questions=row.planned_questions,
+                    is_stamina_day=bool(row.is_stamina_day),
+                )
+                for row in session.scalars(select(DedicatedDayOverrideModel))
+            }
+            return plan(
+                PacingInputs(
+                    today=today,
+                    dedicated_start=start,
+                    target_exam_date=date.fromisoformat(config["target_exam_date"]),
+                    q_target_remaining=max(0, int(config["dedicated_q_target"]) - int(done)),
+                    review_min_per_q=float(config["review_min_per_q"]),
+                    fixed_exam_dates=fixed,
+                    event_flags=flags,
+                    overrides=overrides,
+                )
+            )
+
+    def pacing_settings(self) -> PacingSettings:
+        with self._database.session() as session:
+            config = _config(session)
+        return PacingSettings(
+            dedicated_start_date=date.fromisoformat(config["dedicated_start_date"]),
+            target_exam_date=date.fromisoformat(config["target_exam_date"]),
+            dedicated_q_target=int(config["dedicated_q_target"]),
+            review_min_per_q=float(config["review_min_per_q"]),
+        )
+
+    def update_pacing(self, patch: PacingPatch) -> DedicatedPlan:
+        changes = patch.model_dump(exclude_none=True)
+        with self._database.session() as session:
+            _check_exam_date(session, changes.get("target_exam_date"))
+            stamp = self._stamp()
+            for key, value in changes.items():
+                text_value = value.isoformat() if isinstance(value, date) else str(value)
+                _set_config(session, key, text_value, stamp)
+        return self.dedicated_plan()
+
+    def set_day_override(self, day: date, body: DayOverrideIn) -> DedicatedPlan:
+        with self._database.session() as session:
+            _check_plan_day(session, day)
+            row = session.get(DedicatedDayOverrideModel, day.isoformat())
+            if row is None:
+                row = DedicatedDayOverrideModel(plan_date=day.isoformat())
+                session.add(row)
+            row.capacity_flag = body.capacity_flag
+            row.available_minutes = body.available_minutes
+            row.planned_questions = body.planned_questions
+            row.is_stamina_day = body.is_stamina_day
+            row.updated_at = self._stamp()
+        return self.dedicated_plan()
+
+    def clear_day_override(self, day: date) -> DedicatedPlan:
+        with self._database.session() as session:
+            row = session.get(DedicatedDayOverrideModel, day.isoformat())
+            if row is None:
+                raise BoardsNotFound(day.isoformat())
             session.delete(row)
+        return self.dedicated_plan()
 
     # -- export -----------------------------------------------------------
 
@@ -751,13 +1026,16 @@ class BoardsService:
 
     # -- helpers ----------------------------------------------------------
 
+    def now(self) -> datetime:
+        return self._clock()
+
     def _stamp(self) -> str:
         return to_utc_iso(self._clock())
 
     def _live_block(self, session: Session, block_id: str) -> QuestionBlockModel:
         row = _block(session, block_id)
         if row.deleted_at is not None:
-            raise BoardsConflict("This block was undone. Restore it before editing.")
+            raise BoardsConflict(UNDONE_BLOCK)
         return row
 
     def _saved(
@@ -815,6 +1093,45 @@ def _config(session: Session) -> dict[str, str]:
     return {**DEFAULT_CONFIG, **stored}
 
 
+# Calendar events still in force: not removed by a sync and not dismissed by the owner.
+_ACTIVE = (SchoolEventModel.removed_at.is_(None), SchoolEventModel.dismissed_at.is_(None))
+
+
+def _active_events(session: Session) -> Sequence[SchoolEventModel]:
+    """Events still in force, by date then title."""
+    return session.scalars(
+        select(SchoolEventModel)
+        .where(*_ACTIVE)
+        .order_by(SchoolEventModel.event_date, SchoolEventModel.title)
+    ).all()
+
+
+def _calendar_row(session: Session, external_id: str) -> SchoolEventModel:
+    """A feed event, for Keep and Dismiss; manual events are the owner's already."""
+    row = session.get(SchoolEventModel, external_id)
+    if row is None:
+        raise BoardsNotFound(external_id)
+    if row.source != "ics":
+        raise BoardsInvalid("Only calendar events can be kept or dismissed.")
+    return row
+
+
+def _check_exam_date(session: Session, target: date | None) -> None:
+    """R5: a new target exam date may not fall before the dedicated start."""
+    if target is None:
+        return
+    start = date.fromisoformat(_config(session)["dedicated_start_date"])
+    if target < start:
+        raise BoardsInvalid("The exam date cannot be before the dedicated start.")
+
+
+def _check_plan_day(session: Session, day: date) -> None:
+    config = _config(session)
+    start = date.fromisoformat(config["dedicated_start_date"])
+    if not start <= day <= date.fromisoformat(config["target_exam_date"]):
+        raise BoardsInvalid("Pick a day between the dedicated start and the exam date.")
+
+
 def _set_config(session: Session, key: str, value: str, stamp: str) -> None:
     row = session.get(BoardsConfigModel, key)
     if row is None:
@@ -832,11 +1149,13 @@ def _overdue_paused(config: dict[str, str]) -> bool:
 def _settings_out(config: dict[str, str]) -> BoardsSettings:
     return BoardsSettings(
         target_exam_date=date.fromisoformat(config["target_exam_date"]),
-        comsa1_date=date.fromisoformat(config["comsa1_date"]),
         daily_card_cap=int(config["daily_card_cap"]),
         overdue_pause_threshold=int(config["overdue_pause_threshold"]),
         last_mac_pull_at=config["last_mac_pull_at"],
         last_mac_overdue_count=int(config["last_mac_overdue_count"]),
+        booked_exam_date=(
+            date.fromisoformat(config["booked_exam_date"]) if config["booked_exam_date"] else None
+        ),
     )
 
 
@@ -849,6 +1168,7 @@ def _event_out(row: SchoolEventModel, today: date) -> EventOut:
         event_date=day,
         capacity_flag=cast(Any, row.capacity_flag),
         manual_override=row.manual_override,
+        suggested=row.source == "ics" and not row.manual_override,
         days=(day - today).days,
     )
 
@@ -886,6 +1206,8 @@ def _missed_out(session: Session, row: MissedQuestionModel) -> MissedOut:
             "error_type": row.error_type,
             "error_subtype": row.error_subtype,
             "takeaway": row.takeaway,
+            "dim1_competency": row.dim1_competency,
+            "dim2_presentation": row.dim2_presentation,
             "created_at": row.created_at,
             "matches": [
                 AnkingMatch(

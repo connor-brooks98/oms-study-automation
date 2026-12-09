@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Install and start a Study Hub LaunchAgent for the current user.
 # Usage: deploy/macos/install-launch-agent.sh [/path/to/oms-study-automation] [label]
-# label: com.omsstudy.hub (default), com.omsstudy.boards-pull or com.omsstudy.boards-export
+# label: com.omsstudy.hub (default), com.omsstudy.boards-pull, com.omsstudy.boards-export
+#        or com.omsstudy.boards-calendar (store the feed URL first: oms-hub boards calendar-url)
 set -euo pipefail
 
 hub_root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"

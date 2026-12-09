@@ -1,10 +1,12 @@
 """Request and response bodies for ``/api/boards`` (unknown fields are refused)."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from oms_hub.boards.models import DIM1_CODES, DIM2_CODES, PLAN_FLAGS
 
 Provider = Literal["truelearn", "uworld", "amboss"]
 TimingMode = Literal["timed", "untimed"]
@@ -12,6 +14,10 @@ SelectionMode = Literal["targeted", "mixed"]
 PassType = Literal["first_pass", "repeat", "mixed"]
 ReviewStatus = Literal["not_reviewed", "in_review", "reviewed"]
 RuleStatus = Literal["provisional", "verified"]
+AssessmentType = Literal["truelearn_midterm", "comsae", "uworld_sa", "other"]
+ScoreUnit = Literal["percent", "comsae_3digit"]
+ClearanceStatus = Literal["pending", "cleared", "remediation", "not_applicable"]
+Rating = Literal["low", "borderline", "high"]
 
 
 class _Strict(BaseModel):
@@ -194,6 +200,8 @@ class MissedOut(BaseModel):
     error_type: ErrorType | None
     error_subtype: ErrorSubtype | None
     takeaway: str | None
+    dim1_competency: str | None
+    dim2_presentation: str | None
     created_at: str
     matches: list[AnkingMatch]
 
@@ -211,8 +219,27 @@ class MissedPatch(_Strict):
     error_type: ErrorType | None = None
     error_subtype: ErrorSubtype | None = None
     takeaway: str | None = Field(default=None, max_length=220)
+    # Blueprint overrides: a code from the Feb 2025 blueprint, or null for the rollup.
+    dim1_competency: str | None = None
+    dim2_presentation: str | None = None
 
-    _blank_takeaway = field_validator("takeaway", mode="before")(_blank_to_none)
+    _blank_takeaway = field_validator(
+        "takeaway", "dim1_competency", "dim2_presentation", mode="before"
+    )(_blank_to_none)
+
+    @field_validator("dim1_competency")
+    @classmethod
+    def _dim1_code(cls, value: str | None) -> str | None:
+        if value is not None and value not in DIM1_CODES:
+            raise ValueError(f"unknown Dimension 1 code: {value}")
+        return value
+
+    @field_validator("dim2_presentation")
+    @classmethod
+    def _dim2_code(cls, value: str | None) -> str | None:
+        if value is not None and value not in DIM2_CODES:
+            raise ValueError(f"unknown Dimension 2 code: {value}")
+        return value
 
 
 class AnkingIndexRow(_Strict):
@@ -233,6 +260,8 @@ class QueueCard(BaseModel):
     card_preview: str | None
     source_tag: str | None
     created_at: str
+    # True for a related (keyword) suggestion the owner queued: not a QID match.
+    related: bool = False
 
 
 class QueueGroup(BaseModel):
@@ -272,16 +301,16 @@ class QueueDecision(_Strict):
 
 class BoardsSettings(BaseModel):
     target_exam_date: date
-    comsa1_date: date
     daily_card_cap: int
     overdue_pause_threshold: int
     last_mac_pull_at: str
     last_mac_overdue_count: int
+    booked_exam_date: date | None = None
 
 
 class SettingsPatch(_Strict):
     target_exam_date: date | None = None
-    comsa1_date: date | None = None
+    booked_exam_date: date | None = None
     daily_card_cap: int | None = Field(default=None, ge=0, le=100)
     overdue_pause_threshold: int | None = Field(default=None, ge=0, le=10000)
 
@@ -315,12 +344,21 @@ class EventOut(BaseModel):
     event_date: date
     capacity_flag: CapacityFlag
     manual_override: bool
+    # A calendar event the owner has not kept yet (Keep / Dismiss on the plan page).
+    suggested: bool
     days: int
+
+
+class CalendarStatus(BaseModel):
+    last_calendar_sync_at: datetime | None
+    is_stale: bool  # more than 48 hours since the last sync, or never synced
+    never_synced: bool
 
 
 class Countdown(BaseModel):
     date: date
     days: int
+    name: str | None = None
 
 
 class QueueSummary(BaseModel):
@@ -344,3 +382,104 @@ class TodayOut(BaseModel):
     next_exam: EventOut | None
     queue_summary: QueueSummary
     next_block_hint: NextBlockHint | None
+
+
+class Breakdown(_Strict):
+    """Owner-entered ratings per blueprint category; codes are checked by the service."""
+
+    dim1: dict[str, Rating] = Field(default_factory=dict)
+    dim2: dict[str, Rating] = Field(default_factory=dict)
+
+
+class AssessmentIn(_Strict):
+    name: str = Field(min_length=1, max_length=80)
+    exam_type: AssessmentType
+    exam_date: date
+    score_value: float | None = None
+    score_unit: ScoreUnit
+    target_threshold: float
+    breakdown: Breakdown | None = None
+    clearance_status: ClearanceStatus = "pending"
+    notes: str | None = Field(default=None, max_length=1000)
+    confirm_school_authorization: bool = False
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class AssessmentPatch(_Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    exam_type: AssessmentType | None = None
+    exam_date: date | None = None
+    score_value: float | None = None
+    score_unit: ScoreUnit | None = None
+    target_threshold: float | None = None
+    breakdown: Breakdown | None = None
+    clearance_status: ClearanceStatus | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+    confirm_school_authorization: bool = False
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class AssessmentOut(BaseModel):
+    id: str
+    name: str
+    exam_type: AssessmentType
+    exam_date: date
+    score_value: float | None
+    score_unit: ScoreUnit
+    target_threshold: float
+    blueprint_version: str
+    breakdown: dict[str, dict[str, Rating]] | None
+    clearance_status: ClearanceStatus
+    notes: str | None
+    created_at: str
+    updated_at: str
+
+
+class ClearanceBanner(BaseModel):
+    status: ClearanceStatus
+    source_name: str | None
+    preferred_exam_date: date
+    booked_exam_date: date | None
+
+
+PlanFlag = Literal[PLAN_FLAGS]  # type: ignore[valid-type]
+
+
+class PacingSettings(BaseModel):
+    """The stored pacing values, for prefilling the plan form."""
+
+    dedicated_start_date: date
+    target_exam_date: date
+    dedicated_q_target: int
+    review_min_per_q: float
+
+
+class PacingPatch(_Strict):
+    target_exam_date: date | None = None
+    dedicated_q_target: int | None = Field(default=None, ge=0, le=10000)
+    review_min_per_q: float | None = Field(default=None, ge=0.5, le=10)
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if (
+            self.target_exam_date is None
+            and self.dedicated_q_target is None
+            and self.review_min_per_q is None
+        ):
+            raise ValueError("Give at least one pacing value to change.")
+        return self
+
+
+class DayOverrideIn(_Strict):
+    capacity_flag: PlanFlag
+    available_minutes: int = Field(ge=0, le=1440)
+    planned_questions: int = Field(ge=0, le=400)
+    is_stamina_day: bool = False
