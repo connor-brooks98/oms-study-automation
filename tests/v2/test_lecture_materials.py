@@ -23,9 +23,7 @@ def prepared(tmp_path, kind=UploadKind.TRANSCRIPTS):
         _env_file=None,
         data_dir=tmp_path / "data",
         study_root=tmp_path / "study",
-        icloud_staging_root=tmp_path / "icloud",
         database_url=f"sqlite:///{tmp_path / 'hub.db'}",
-        anki_enabled=False,
     )
     app = create_app(settings)
     if not any(getattr(route, "name", "") == "remove_material" for route in app.routes):
@@ -49,13 +47,8 @@ def prepared(tmp_path, kind=UploadKind.TRANSCRIPTS):
     else:
         derived.write_bytes(b"retained cleaned text")
     settings.study_root.mkdir(parents=True)
-    settings.icloud_staging_root.mkdir(parents=True)
     canonical = settings.study_root / derived.name
     canonical.write_bytes(derived.read_bytes())
-    original = settings.study_root / source.name
-    original.write_bytes(source.read_bytes())
-    icloud = settings.icloud_staging_root / derived.name
-    icloud.write_bytes(derived.read_bytes())
     repo = app.state.ingestion_repository
     batch = repo.create_batch(kind)
     repo.add_item(
@@ -77,9 +70,7 @@ def prepared(tmp_path, kind=UploadKind.TRANSCRIPTS):
             source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
             immutable_source_path=str(source),
             immutable_derived_path=str(derived),
-            canonical_source_path=str(original),
             canonical_derived_path=str(canonical),
-            icloud_path=str(icloud),
             derived_sha256=hashlib.sha256(derived.read_bytes()).hexdigest(),
             state="current",
             current=True,
@@ -100,7 +91,6 @@ def test_remove_restore_retains_files_and_unrelated_study_state(tmp_path, kind):
         for root in (
             app.state.settings.study_root,
             app.state.settings.data_dir / "artifacts",
-            app.state.settings.icloud_staging_root,
         )
         for p in root.rglob("*")
         if p.is_file()
@@ -117,7 +107,6 @@ def test_remove_restore_retains_files_and_unrelated_study_state(tmp_path, kind):
         assert (
             steps["slides_filed" if kind is UploadKind.SLIDES else "transcript_filed"] == "waiting"
         )
-        assert steps["quiz_published"] == steps["anki_synced"] == "complete"
         assert (
             steps["transcript_filed" if kind is UploadKind.SLIDES else "slides_filed"] == "complete"
         )
@@ -329,7 +318,14 @@ def test_material_panel_actions_are_independent_and_file_backed(tmp_path, kind):
             assert response.status_code == 200
             assert response.headers["content-disposition"].startswith("attachment")
     saved = app.state.ingestion_repository.get_study_revision(revision)
+    # Buttons follow the Hub's own copy; the OMS-II copy is not consulted.
     saved.canonical_derived_path.unlink()
+    unchanged = HTMLParser(client.get(f"/lectures/{lecture}").text)
+    unchanged_panel = unchanged.css_first(f'[data-material-panel][data-kind="{kind.value}"]')
+    assert {a.text(strip=True) for a in unchanged_panel.css("[data-material-actions] a")} == set(
+        links
+    )
+    saved.immutable_derived_path.unlink()
     changed = HTMLParser(client.get(f"/lectures/{lecture}").text)
     changed_panel = changed.css_first(f'[data-material-panel][data-kind="{kind.value}"]')
     labels = [a.text(strip=True) for a in changed_panel.css("[data-material-actions] a")]
@@ -343,7 +339,7 @@ def test_pdf_original_does_not_offer_pptx_and_missing_original_hides_download(tm
     saved = app.state.ingestion_repository.get_study_revision(revision)
     with app.state.database.session() as session:
         row = session.get(StudyRevisionModel, revision)
-        row.canonical_source_path = str(saved.canonical_derived_path)
+        row.immutable_source_path = str(saved.immutable_derived_path)
         row.source_sha256 = saved.derived_sha256
     client = TestClient(app)
     panel = HTMLParser(client.get(f"/lectures/{lecture}").text).css_first('[data-kind="slides"]')
@@ -351,7 +347,7 @@ def test_pdf_original_does_not_offer_pptx_and_missing_original_hides_download(tm
     assert "Download PDF" in panel.text()
     with app.state.database.session() as session:
         row = session.get(StudyRevisionModel, revision)
-        row.canonical_source_path = str(saved.canonical_source_path)
+        row.immutable_source_path = str(saved.immutable_source_path.with_name("missing.pptx"))
     panel = HTMLParser(client.get(f"/lectures/{lecture}").text).css_first('[data-kind="slides"]')
     assert "Download PPTX" not in panel.text()
 
@@ -363,44 +359,12 @@ def test_pdf_download_retains_artifact_verification(tmp_path):
     assert response.status_code == 200
     assert response.headers["content-disposition"].startswith("attachment")
     saved = app.state.ingestion_repository.get_study_revision(revision)
-    assert response.content == saved.canonical_derived_path.read_bytes()
-    saved.canonical_derived_path.write_bytes(b"changed")
+    assert response.content == saved.immutable_derived_path.read_bytes()
+    # An edited OMS-II copy does not change what the Hub serves.
+    saved.canonical_derived_path.write_bytes(b"changed in OMS-II")
+    assert client.get(f"/artifacts/{revision}/pdf/download").content == response.content
+    saved.immutable_derived_path.write_bytes(b"changed")
     assert client.get(f"/artifacts/{revision}/pdf/download").status_code == 409
-
-
-def test_active_gpt_lecture_manifest_blocks_detachment(tmp_path):
-    app, service, lecture, revision = prepared(tmp_path)
-    from oms_hub.models import StudioRunArtifactModel, StudioRunModel
-
-    with app.state.database.session() as session:
-        session.add(
-            StudioRunModel(
-                id="active-quiz",
-                subject="Cardio",
-                subject_key="cardio",
-                exam_number=1,
-                destination_subject="Cardio",
-                destination_subject_key="cardio",
-                destination_exam_number=1,
-                label="active",
-                label_key="active",
-                prompt="",
-                state="running",
-                backend="codex_subscription",
-            )
-        )
-        session.flush()
-        session.add(
-            StudioRunArtifactModel(
-                run_id="active-quiz",
-                artifact_key="gpt:manifest",
-                signature_sha256="a" * 64,
-                payload_json='{"lecture_id":' + str(lecture) + "}",
-            )
-        )
-    with pytest.raises(MaterialConflict, match="quiz generation"):
-        service.remove(lecture, revision)
-    assert service.repository.get_study_revision(revision).current
 
 
 def test_only_acknowledged_upload_hold_allows_removal(tmp_path):
@@ -422,53 +386,6 @@ def test_only_acknowledged_upload_hold_allows_removal(tmp_path):
         service.remove(lecture, revision)
     with app.state.database.session() as session:
         session.get(ProcessControlModel, ("ingestion", job_id)).acknowledged_at = "2026-09-15"
-    assert service.remove(lecture, revision).state == "removed"
-
-
-def test_interrupted_gpt_worker_must_finish_stopping_before_removal(tmp_path):
-    app, service, lecture, revision = prepared(tmp_path)
-    from oms_hub.models import StudioRunArtifactModel, StudioRunModel
-
-    with app.state.database.session() as session:
-        session.add(
-            StudioRunModel(
-                id="stopping-quiz",
-                subject="Cardio",
-                subject_key="cardio",
-                exam_number=1,
-                destination_subject="Cardio",
-                destination_subject_key="cardio",
-                destination_exam_number=1,
-                label="stopping",
-                label_key="stopping",
-                prompt="",
-                state="interrupted",
-                backend="codex_subscription",
-            )
-        )
-        session.flush()
-        for key, payload in (
-            ("gpt:manifest", '{"lecture_id":' + str(lecture) + "}"),
-            ("gpt:control", '{"worker_stopping":true}'),
-        ):
-            session.add(
-                StudioRunArtifactModel(
-                    run_id="stopping-quiz",
-                    artifact_key=key,
-                    signature_sha256="a" * 64,
-                    payload_json=payload,
-                )
-            )
-    with pytest.raises(MaterialConflict, match="quiz generation"):
-        service.remove(lecture, revision)
-    with app.state.database.session() as session:
-        control = session.scalar(
-            select(StudioRunArtifactModel).where(
-                StudioRunArtifactModel.run_id == "stopping-quiz",
-                StudioRunArtifactModel.artifact_key == "gpt:control",
-            )
-        )
-        control.payload_json = '{"worker_stopping":false}'
     assert service.remove(lecture, revision).state == "removed"
 
 
@@ -642,7 +559,7 @@ def test_slide_reupload_reuses_verified_removed_revision_and_keeps_active_dedup(
 
 
 @pytest.mark.parametrize('changed', ['immutable_source_path', 'immutable_derived_path',
-                                     'canonical_derived_path', 'icloud_path'])
+                                     'canonical_derived_path'])
 def test_slide_reupload_does_not_expose_changed_retained_files(tmp_path, changed):
     app, service, lecture, revision = prepared(tmp_path, UploadKind.SLIDES)
     saved = service.remove(lecture, revision)

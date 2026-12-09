@@ -1,46 +1,60 @@
 {% extends "base.html" %}
-{% block title %}Home · Study Hub{% endblock %}
+{% block title %}Dashboard · Study Hub{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_subtitle %}Your medical school study workspace{% endblock %}
+{% set status_tones = {"complete": "converted", "processing": "converting", "failed": "attention", "quarantined": "attention", "needs_review": "attention"} %}
 {% block content %}
-<section class="page-shell sh-container dashboard-page home-page">
-  <div class="page-heading sh-header">
-    <div>
-      <p class="eyebrow sh-eyebrow">Study workspace</p>
-      <h1 class="sh-title">Home</h1>
-      <p class="page-summary sh-subtitle">Continue your next study task or open the lecture library.</p>
-      {% if review_count %}<a class="review-count sh-pill sh-pill--warn" href="/review">{{ review_count }} needs review</a>{% endif %}
-    </div>
-    <div class="heading-actions">
-      <a class="button secondary sh-btn sh-btn--secondary" href="/lectures">Browse lectures</a>
-      <a class="button primary sh-btn sh-btn--primary" href="/uploads">+ Upload materials</a>
-    </div>
+<div class="hub dashboard-hub">
+  {% if review_count %}
+  <p class="notice">{{ review_count }} item{{ '' if review_count == 1 else 's' }} need a decision before processing can continue. <a class="text-link" href="/processes#decisions">Open Uploads &amp; processing →</a></p>
+  {% endif %}
+  <div class="workspace-grid dashboard-grid">
+      <section class="card dashboard-upload" aria-labelledby="upload-card-title">
+        <div class="card-header"><h2 class="card-title" id="upload-card-title">Upload lecture materials</h2><span class="badge-auto">PPTX → PDF auto-convert</span></div>
+        <a class="dropzone" href="/uploads">
+          <span class="dropzone-icon" aria-hidden="true"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#i-upload"/></svg></span>
+          <span class="dropzone-title">Add slides or Panopto transcripts</span>
+          <span class="dropzone-sub">PPTX, PPT, DOCX, PDF or transcript TXT · matched to your lecture</span>
+          <span class="btn-outline">Choose files</span>
+        </a>
+        <div class="card-bottom"><span class="hint">Files are matched by course, exam and lecture.</span><a class="text-link" href="/lectures">Browse lectures →</a></div>
+      </section>
+      <section class="card-white dashboard-recent" aria-labelledby="recent-title">
+        <div class="card-header"><h2 class="card-title" id="recent-title">Recent lectures</h2><a class="text-link" href="/lectures">View library →</a></div>
+        {% if recent_rows %}
+        <div class="file-list">
+          {% for row in recent_rows %}
+          <a class="file-row" href="/lectures/{{ row.lecture.id }}">
+            <span class="file-badge" aria-hidden="true">{{ row.lecture.subject[:3]|upper }}</span>
+            <span class="file-info">
+              <span class="file-name">{{ row.title }}</span>
+              <span class="file-meta">{{ row.lecture.subject }} · Exam {{ row.lecture.exam_number }} · Slides {{ '✓' if row.has_slides else '—' }} · Transcript {{ '✓' if row.has_transcript else '—' }}</span>
+            </span>
+            <span class="status-tag {{ status_tones.get(row.status, '') }}">{{ row.status_label }}</span>
+          </a>
+          {% endfor %}
+        </div>
+        {% elif courses %}
+        <p class="empty-state">No materials yet. Upload slides or a transcript and the lecture appears here.</p>
+        {% else %}
+        <p class="empty-state">Import the exam tracker in <a class="text-link" href="/settings">Settings</a> to create your courses, exams and lectures.</p>
+        {% endif %}
+        {% if courses %}
+        <div class="card-bottom" data-recent-lecture data-lectures='{{ recent_lectures|tojson }}'>
+          <span class="hint"><strong data-recent-title>Choose a lecture</strong> · <span data-recent-copy>Browse the library by course, exam, topic, or lecture number.</span></span>
+          <a class="text-link" data-recent-link href="/lectures">Open lecture library</a>
+        </div>
+        {% endif %}
+      </section>
+      <section class="card-ai plan-card dashboard-level1" aria-labelledby="level1-card-title">
+        {% set l1_week = level1.current_week %}
+        {% set l1_exam = level1.countdowns["target_exam"] %}
+        <span class="plan-tag">{% if l1_week %}DOSYS week {{ l1_week.week_number }}{% else %}COMLEX-USA Level 1{% endif %}</span>
+        <h2 class="card-title" id="level1-card-title">Level 1 Hub</h2>
+        <p class="ai-bubble">{% if l1_week %}<strong>{{ l1_week.completed_questions }} / {{ l1_week.required_questions }} questions this week</strong>{% if l1_week.status == "met" %} · requirement met{% elif l1_week.remaining_questions %} · {{ l1_week.remaining_questions }} to go{% endif %}<br>{% endif %}{% if l1_exam.days >= 0 %}{{ l1_exam.days }} days to your Level 1 target ({{ l1_exam.date.strftime("%b %-d") }}).{% endif %}{% if level1.queue_summary.pending %} {{ level1.queue_summary.pending }} AnKing card{{ "" if level1.queue_summary.pending == 1 else "s" }} waiting.{% endif %}</p>
+        <a class="btn-primary" href="/boards">Open Level 1 Hub <span aria-hidden="true">→</span></a>
+      </section>
   </div>
-  <section class="dashboard-workbench" aria-label="Study shortcuts">
-    <article class="dashboard-next sh-card">
-      <p class="sh-section-label">Next action</p>
-      {% if review_count %}
-      <h2>Resolve stopped study work</h2>
-      <p>{{ review_count }} item{{ '' if review_count == 1 else 's' }} need a decision before processing can continue.</p>
-      <a class="sh-btn sh-btn--primary" href="/review">Open review</a>
-      {% elif courses %}
-      <div data-recent-lecture data-lectures='{{ recent_lectures|tojson }}'>
-        <h2 data-recent-title>Choose a lecture</h2>
-        <p data-recent-copy>Browse the library by course, exam, topic, or lecture number.</p>
-        <a class="sh-btn sh-btn--primary" data-recent-link href="/lectures">Open lecture library</a>
-      </div>
-      {% else %}
-      <h2>Set up the study library</h2>
-      <p>Import the lecture tracker to create courses, exams, and lecture workflows.</p>
-      <a class="sh-btn sh-btn--primary" href="/settings">Open settings</a>
-      {% endif %}
-    </article>
-    <aside class="dashboard-quick sh-panel" aria-labelledby="dashboard-quick-title">
-      <p class="sh-section-label" id="dashboard-quick-title">Learning access</p>
-      <a href="/lectures"><span>Lecture library</span><span aria-hidden="true">→</span></a>
-      <a href="/public/quizzes"><span>Lecture quizzes</span><span aria-hidden="true">→</span></a>
-      <a href="/public/practice-questions"><span>Practice questions</span><span aria-hidden="true">→</span></a>
-      <p class="dashboard-quick__note">Released study sets open in the classmate-safe public view.</p>
-    </aside>
-  </section>
-</section>
+</div>
 {% endblock %}
 {% block scripts %}<script src="/static/dashboard.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

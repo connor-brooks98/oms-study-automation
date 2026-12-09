@@ -1,5 +1,32 @@
 (function (root) {
   "use strict";
+  const errorMessage = (payload, fallback = "Request failed. Please try again.") => {
+    if (typeof payload?.detail === "string") return payload.detail;
+    if (Array.isArray(payload?.detail)) return payload.detail.map((item) => item.msg).filter(Boolean).join("; ") || fallback;
+    return typeof payload?.message === "string" ? payload.message : fallback;
+  };
+  const csrfToken = (documentRef) => {
+    const token = documentRef.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith("study_hub_csrf="));
+    return token ? decodeURIComponent(token.slice("study_hub_csrf=".length)) : "";
+  };
+  const post = async (documentRef, fetchImpl, path, body = {}) => {
+    const response = await fetchImpl(path, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken(documentRef) },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(errorMessage(payload, `Request failed (${response.status}).`));
+    return payload;
+  };
+  const safeLink = (value, base) => {
+    const url = new URL(value, base);
+    if (url.username || url.password || url.origin !== new URL(base).origin || !["https:", "http:"].includes(url.protocol)) {
+      throw new Error("The server returned an invalid link.");
+    }
+    return url.href;
+  };
+  const defaultHelpers = { errorMessage, post, safeLink };
   const complete = new Set(["complete", "completed", "ready", "attached", "discarded", "deleted", "canceled", "cancelled", "removed", "skipped"]);
   function selectItems(items, query, filter, lectureId = null) {
     const needle = query.trim().toLowerCase();
@@ -7,7 +34,7 @@
       && (filter === "all" || complete.has(item.state) === (filter === "complete"))
       && [item.title, item.family, item.stage, item.backend, item.error].join(" ").toLowerCase().includes(needle));
   }
-  function card(documentRef, item, onAction, helpers) {
+  function card(documentRef, item, onAction, helpers = defaultHelpers) {
     const node = (tag, text, className) => {
       const el = documentRef.createElement(tag);
       if (text) el.textContent = text;
@@ -46,7 +73,7 @@
     if (reasons.length) article.append(node("p", [...new Set(reasons)].join(" "), "process-card-reasons"));
     return article;
   }
-  function initialize(documentRef, fetchImpl = root.fetch.bind(root), runtime = root, helpers = root.StudyGeneration) {
+  function initialize(documentRef, fetchImpl = root.fetch.bind(root), runtime = root, helpers = defaultHelpers) {
     const page = documentRef.querySelector("[data-processes]");
     if (!page) return;
     const find = name => page.querySelector(`[data-process-${name}]`);
@@ -111,7 +138,7 @@
     refresh();
     return {refresh, stop};
   }
-  const api = {selectItems, card, initialize};
+  const api = {selectItems, card, initialize, safeLink, errorMessage};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", () => initialize(root.document), {once: true});

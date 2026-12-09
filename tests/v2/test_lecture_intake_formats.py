@@ -10,7 +10,6 @@ from pypdf import PdfReader
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
-from oms_hub.anki.sources import LectureSourceExtractor
 from oms_hub.artifacts import ArtifactConflict, ArtifactRole, ArtifactService
 from oms_hub.config import Settings
 from oms_hub.db import Database
@@ -20,10 +19,9 @@ from oms_hub.ingestion.matcher import UploadMatcher
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.service import IngestionService
 from oms_hub.ingestion.staging import StagingService
-from oms_hub.llm.domain import CleanResult
+from oms_hub.llm.domain import CleanResult, ProviderName
 from oms_hub.repositories import CatalogRepository, LectureInput
 from oms_hub.slides.pipeline import SlidePipeline
-from oms_hub.study_chat.sources import ChatSources
 from oms_hub.transcripts.pipeline import TranscriptPipeline
 from oms_hub.transcripts.prompt import ApprovedPrompt
 from tests.document_processing.test_lecture_intake import source_file
@@ -42,7 +40,7 @@ class _Cleaner:
         self.inputs.append(raw_text)
         return CleanResult(
             text=raw_text,
-            provider="codex_subscription",
+            provider=ProviderName.OPENAI,
             model="local-test-fixture",
             request_id="local-test-fixture",
             input_tokens=0,
@@ -72,7 +70,6 @@ def _environment(tmp_path):
         _env_file=None,
         data_dir=tmp_path / "data",
         study_root=tmp_path / "study",
-        icloud_staging_root=tmp_path / "cloud",
         database_url=f"sqlite:///{tmp_path / 'hub.db'}",
     )
     repository = IngestionRepository(database)
@@ -112,26 +109,12 @@ def test_format_reaches_filed_revision_and_duplicate_guard(tmp_path, kind, suffi
     assert revision.immutable_source_path.read_bytes() == original
     assert revision.source_sha256 == hashlib.sha256(original).hexdigest()
     assert revision.canonical_derived_path.is_file()
-    authorized = []
-    chat = ChatSources(
-        database.session,
-        LectureSourceExtractor(repository),
-        authorize_revision=lambda owner, revision_id: authorized.append((owner, revision_id)),
-    )
-    snapshots = chat.snapshot("local-owner", (revision.id,))
-    passages = chat.passages("local-owner", snapshots)
-    assert any("blue ring" in passage.text for passage in passages)
-    assert {revision_id for _, revision_id in authorized} == {revision.id}
-    if kind is UploadKind.SLIDES and suffix != ".pptx":
-        assert all(passage.slide_number is None for passage in passages)
-        assert all("transcript" not in passage.citation for passage in passages)
-        assert len({p.source_id for p in passages}) == len(passages)
-        assert any(("page" if suffix == ".pdf" else "block") in p.citation for p in passages)
     if kind is UploadKind.SLIDES:
         assert len(converter.calls) == (1 if suffix == ".pptx" else 0)
-        assert revision.canonical_source_path.suffix == suffix
-        assert revision.canonical_source_path.read_bytes() == original
-        assert revision.canonical_source_path != revision.canonical_derived_path
+        # Only the cleaned PDF goes to OMS-II; the original stays in the Hub's store.
+        assert [p.name for p in revision.canonical_derived_path.parent.iterdir()] == [
+            revision.canonical_derived_path.name
+        ]
         assert len(PdfReader(revision.canonical_derived_path).pages) > 0
         if suffix == ".pdf":
             assert revision.canonical_derived_path.read_bytes() == original
@@ -159,6 +142,13 @@ def test_format_reaches_filed_revision_and_duplicate_guard(tmp_path, kind, suffi
     assert resolved.path.read_bytes() == original
     assert resolved.path.suffix == suffix
     assert hashlib.sha256(resolved.path.read_bytes()).hexdigest() == revision.source_sha256
+    # Files come from the Hub's store but keep the lecture's OMS-II name.
+    derived_role = ArtifactRole.PDF if kind is UploadKind.SLIDES else ArtifactRole.CLEANED
+    derived = artifacts.resolve(revision.id, derived_role)
+    assert derived.path == revision.immutable_derived_path
+    assert derived.filename == revision.canonical_derived_path.name
+    if kind is UploadKind.SLIDES:
+        assert resolved.filename == revision.canonical_derived_path.stem + suffix
     import mimetypes
 
     is_raw_text = kind is UploadKind.TRANSCRIPTS and suffix in {".txt", ".md"}
@@ -192,100 +182,3 @@ def test_image_only_pdf_files_unchanged_but_cannot_clean_without_ocr(tmp_path):
     assert repository.require_item(transcript.item_id).state is UploadState.NEEDS_REVIEW
 
 
-@pytest.mark.parametrize("suffix", [".docx", ".txt", ".md", ".rtf"])
-def test_materials_queue_real_parser_manifest_without_provider(tmp_path, suffix):
-    from dataclasses import replace
-
-    from oms_hub.document_processing.anydoc_adapter import AnydocProcessor
-    from oms_hub.document_processing.domain import DocumentLocator
-    from oms_hub.document_processing.pdf_adapter import PdfProcessor
-    from oms_hub.document_processing.pptx_locator import PptxLocatorEnricher
-    from oms_hub.document_processing.presentation_render import PresentationRenderer
-    from oms_hub.document_processing.router import DocumentProcessorRouter, ParserMode
-    from oms_hub.document_processing.text_adapter import TextProcessor
-    from oms_hub.study_generation.gpt_lecture import (
-        GeneratedLectureQuiz,
-        lecture_inputs_from_manifest,
-        source_manifest,
-        validate_generated_quiz,
-        validate_lecture_inputs,
-    )
-    from oms_hub.study_generation.service import GptLectureService
-    from oms_hub.study_generation.studio_repository import StudioRepository
-    from tests.study_generation.test_gpt_lecture import _quiz_payload
-
-    database, settings, repository, staging, _service, lecture = _environment(tmp_path)
-    original = source_file(tmp_path, suffix)
-    materials = _stage(repository, staging, original, UploadKind.SLIDES, lecture)
-    revision = SlidePipeline(database, settings, _Converter()).process(materials.item_id)
-    transcript_path = tmp_path / "spoken.txt"
-    transcript_path.write_text("The blue ring binds probe A. The orange disk binds probe B.")
-    transcript = _stage(repository, staging, transcript_path, UploadKind.TRANSCRIPTS, lecture)
-    TranscriptPipeline(database, settings, _Prompt(), _Cleaner()).process(transcript.item_id)
-    studio = StudioRepository(database)
-    service = GptLectureService(
-        CatalogRepository(database),
-        repository,
-        studio,
-        DocumentProcessorRouter(
-            primary=AnydocProcessor(PptxLocatorEnricher()),
-            fallbacks=(PdfProcessor(), TextProcessor()),
-            mode=ParserMode.ANYDOC,
-        ),
-        PresentationRenderer(_Converter()),
-        tmp_path / "quiz-work",
-        owner_id="local-owner",
-        model="gpt-5.5",
-    )
-    run = service.queue(lecture, owner_id="local-owner")
-    assert run.state == "queued"
-    inputs = service.load_inputs(run)
-    materials_document = inputs.documents[0]
-    assert inputs.bindings[0].snapshot.path == revision.immutable_source_path
-    assert inputs.bindings[0].snapshot.path.suffix == suffix
-    assert inputs.bindings[0].snapshot.sha256 == hashlib.sha256(original.read_bytes()).hexdigest()
-    assert all(
-        s.locator.page_number is None and s.locator.slide_number is None
-        for s in materials_document.segments
-    )
-    manifest = json.loads(studio.run_artifact(run.id, "gpt:manifest").payload_json)
-    assert source_manifest(lecture_inputs_from_manifest(manifest)) == manifest
-    assert inputs.image_required is bool(materials_document.assets)
-    if suffix != ".docx":
-        assert not inputs.image_required
-        return
-    asset = materials_document.assets[0]
-    image_segment = next(s for s in materials_document.segments if asset.key in s.asset_keys)
-    assert asset.locator.block_index == image_segment.locator.block_index
-    assert asset.locator.page_number is None and asset.locator.slide_number is None
-    assert (
-        manifest["sources"][0]["assets"][0]["locator"]["block_index"] == asset.locator.block_index
-    )
-    payload = _quiz_payload(inputs)
-    for question in payload["questions"]:
-        question["objective_ids"] = [key for key, _text in inputs.objectives]
-        question["source_segments"] = [
-            {"source_id": inputs.slide_source_id, "segment_key": image_segment.key}
-        ]
-        if question["image"]:
-            question["image"]["asset_key"] = asset.key
-    validate_generated_quiz(
-        GeneratedLectureQuiz.model_validate(payload), inputs, require_images=True
-    )
-    # An unrelated text block has no page/slide either; None==None is not evidence.
-    payload["questions"][0]["source_segments"][0]["segment_key"] = "block-1"
-    with pytest.raises(ValueError, match="image is not associated"):
-        validate_generated_quiz(
-            GeneratedLectureQuiz.model_validate(payload), inputs, require_images=True
-        )
-    invalid = replace(asset, locator=DocumentLocator("invented block", block_index=999))
-    with pytest.raises(ValueError, match="linked block locator"):
-        validate_lecture_inputs(
-            replace(
-                inputs,
-                documents=(
-                    replace(materials_document, assets=(invalid,)),
-                    inputs.documents[1],
-                ),
-            )
-        )

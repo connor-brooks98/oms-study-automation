@@ -171,14 +171,12 @@ class StudyRevision:
     immutable_source_path: Path
     derived_sha256: str | None
     immutable_derived_path: Path | None
-    canonical_source_path: Path | None
+    # OMS-II copy of the cleaned PDF or transcript (the Hub keeps immutable_derived_path).
     canonical_derived_path: Path | None
-    icloud_path: Path | None
     prompt_sha256: str | None
     state: str
     current: bool
     provenance_kind: str = "llm_cleaned"
-    import_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

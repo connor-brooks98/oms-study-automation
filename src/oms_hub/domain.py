@@ -18,22 +18,16 @@ class V2StepName(StrEnum):
     SLIDES_VALIDATED = "slides_validated"
     PDF_CONVERTED = "pdf_converted"
     SLIDES_FILED = "slides_filed"
-    ICLOUD_PDF_STAGED = "icloud_pdf_staged"
     TRANSCRIPT_RECEIVED = "transcript_received"
     TRANSCRIPT_MATCHED = "transcript_matched"
     TRANSCRIPT_VALIDATED = "transcript_validated"
     TRANSCRIPT_CLEANED = "transcript_cleaned"
     TRANSCRIPT_FILED = "transcript_filed"
-    NOTEBOOK_CREATED = "notebook_created"
-    SOURCES_UPLOADED = "sources_uploaded"
-    SUMMARY_FILED = "summary_filed"
-    QUIZ_PUBLISHED = "quiz_published"
-    ANKI_SYNCED = "anki_synced"
 
     @classmethod
     def first_release(cls) -> tuple["V2StepName", ...]:
-        # Material intake is complete independently of quiz or notebook delivery.
-        return tuple(cls)[:11]
+        # Every remaining step is material intake (later delivery steps retired in v43).
+        return tuple(cls)
 
 
 @dataclass(frozen=True, slots=True)

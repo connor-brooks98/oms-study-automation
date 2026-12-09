@@ -5,25 +5,23 @@ from typing import cast
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import OperationalError
 
+from oms_hub.artifact_writes import ArtifactWriteClaimLost, ArtifactWriteContended
 from oms_hub.domain import (
-    LectureKey,
     StepStatus,
     V2StepName,
 )
 from oms_hub.ingestion.domain import UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
-from oms_hub.lecture_materials import LectureMaterials
+from oms_hub.lecture_groups import GroupConflict, LectureGroups, lecture_key
+from oms_hub.lecture_materials import LectureMaterials, revision_readiness_problem
 from oms_hub.models import LectureModel, LecturePassModel
-from oms_hub.naming import display_title
+from oms_hub.naming import group_display_title
 from oms_hub.progress import overall_status
 from oms_hub.repositories import CatalogRepository, LectureInput
-from oms_hub.study_generation.domain import GenerationKind
-from oms_hub.study_generation.practice_domain import QuizContentKind
-from oms_hub.study_generation.repository import GenerationRepository
-from oms_hub.study_generation.service import revision_readiness_problem
 from oms_hub.web.csrf import require_form_csrf
 from oms_hub.web.lecture_labels import lecture_label
 from oms_hub.web.schemas import ExamDateUpdate, LectureApi, LecturePassUpdate, StepApi
@@ -62,18 +60,19 @@ def _dashboard_context(request: Request) -> dict[str, object]:
         OrderedDict()
     )
     review_count = 0
-    for lecture in repository.list_lectures():
+    lectures = repository.list_lectures()
+    hours: dict[int, list[LectureModel]] = {}
+    for lecture in sorted(lectures, key=lambda item: item.lecture_number):
+        hours.setdefault(lecture.combined_into_id or lecture.id, []).append(lecture)
+    for lecture in lectures:
+        if lecture.combined_into_id is not None:
+            continue
+        group = hours[lecture.id]
         needs_review = sum(
             item.name in _V2_STEP_VALUES and item.status == "needs_review"
             for item in lecture.steps
         )
         review_count += needs_review
-        key = LectureKey(
-            lecture.subject,
-            lecture.exam_number,
-            lecture.lecture_number,
-            lecture.topic,
-        )
         v2_steps = {
             step.name: step.status
             for step in lecture.steps
@@ -92,9 +91,16 @@ def _dashboard_context(request: Request) -> dict[str, object]:
             revision.kind
             for revision in ingestion.list_current_revisions(lecture.id)
         }
+        transcripts_filed = all(
+            any(
+                revision.kind is UploadKind.TRANSCRIPTS
+                for revision in ingestion.list_current_revisions(hour.id)
+            )
+            for hour in group
+        )
         v2_row = {
             "lecture": lecture,
-            "title": display_title(key),
+            "title": group_display_title([lecture_key(hour) for hour in group]),
             "status": status.value,
             "status_label": (
                 "Materials ready"
@@ -107,16 +113,33 @@ def _dashboard_context(request: Request) -> dict[str, object]:
                 release_completed / len(release_steps) * 100
             ),
             "has_slides": UploadKind.SLIDES in current_kinds,
-            "has_transcript": UploadKind.TRANSCRIPTS in current_kinds,
+            "has_transcript": transcripts_filed,
             "passes_completed": sum(bool(item.completed_on) for item in lecture.passes),
             "passes_total": len(lecture.passes),
+            # Latest change to any hour's materials steps; empty when nothing was uploaded.
+            "activity_at": max(
+                (
+                    step.updated_at
+                    for hour in group
+                    for step in hour.steps
+                    if step.name in _V2_STEP_VALUES
+                    and step.status != StepStatus.WAITING.value
+                ),
+                default="",
+            ),
         }
         grouped.setdefault(lecture.subject, OrderedDict()).setdefault(
             lecture.exam_number,
             [],
         ).append(v2_row)
     review_count += len(repository.list_import_issues())
+    rows = [row for exams in grouped.values() for lectures in exams.values() for row in lectures]
     return {
+            "recent_rows": sorted(
+                (row for row in rows if row["activity_at"]),
+                key=lambda row: str(row["activity_at"]),
+                reverse=True,
+            )[:5],
             "recent_lectures": [
                 {"id": cast(LectureModel, row["lecture"]).id, "title": row["title"]}
                 for exams in grouped.values()
@@ -141,15 +164,21 @@ def _dashboard_context(request: Request) -> dict[str, object]:
                 for subject, exams in grouped.items()
             ],
             "review_count": review_count,
+            # Everything waiting on the owner on the Uploads & processing page.
+            "attention_count": review_count
+            + len(ingestion.list_quarantined())
+            + len(ingestion.list_proposed_revisions()),
         }
 
 
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request) -> HTMLResponse:
+    context = _dashboard_context(request)
+    context["level1"] = request.app.state.boards_service.today()
     return templates.TemplateResponse(
         request=request,
         name="home.html",
-        context=_dashboard_context(request),
+        context=context,
     )
 
 
@@ -164,7 +193,11 @@ def lecture_library(request: Request) -> HTMLResponse:
 
 @router.get("/lectures/exams/{exam_number}/passes", response_class=HTMLResponse)
 def exam_passes(request: Request, exam_number: int, subject: str) -> HTMLResponse:
-    lectures = _repo(request).list_exam_lectures(subject, exam_number)
+    lectures = [
+        lecture
+        for lecture in _repo(request).list_exam_lectures(subject, exam_number)
+        if lecture.combined_into_id is None
+    ]
     if not lectures:
         raise HTTPException(404, "exam was not found")
     dates = {lecture.exam_date for lecture in lectures}
@@ -185,17 +218,15 @@ def exam_passes(request: Request, exam_number: int, subject: str) -> HTMLRespons
 
 
 @router.get("/lectures/{lecture_id}", response_class=HTMLResponse)
-def lecture_detail(request: Request, lecture_id: int) -> HTMLResponse:
+def lecture_detail(request: Request, lecture_id: int) -> Response:
     repository = _repo(request)
     lecture = repository.get_lecture(lecture_id)
     if lecture is None:
         return HTMLResponse("Lecture not found", status_code=404)
-    key = LectureKey(
-        lecture.subject,
-        lecture.exam_number,
-        lecture.lecture_number,
-        lecture.topic,
-    )
+    if lecture.combined_into_id is not None:
+        # A later hour of a combined lecture is shown on the first hour's page.
+        return RedirectResponse(f"/lectures/{lecture.combined_into_id}", status_code=303)
+    group = repository.lecture_group(lecture_id)
     v2_steps = {
         step.name: step.status
         for step in lecture.steps
@@ -225,20 +256,62 @@ def lecture_detail(request: Request, lecture_id: int) -> HTMLResponse:
     slide_revision = revisions.get(UploadKind.SLIDES)
     transcript_revision = revisions.get(UploadKind.TRANSCRIPTS)
     materials = LectureMaterials(request.app.state.database, request.app.state.settings)
-    generation = GenerationRepository(request.app.state.database)
-    outline = generation.current_outline(lecture_id)
-    quiz = generation.current_quiz(lecture_id)
+    ingestion = IngestionRepository(request.app.state.database)
+    transcript_parts = []
+    for hour in group:
+        revision = (
+            transcript_revision
+            if hour.id == lecture.id
+            else next(
+                (
+                    item
+                    for item in ingestion.list_current_revisions(hour.id)
+                    if item.kind is UploadKind.TRANSCRIPTS
+                ),
+                None,
+            )
+        )
+        transcript_parts.append(
+            {
+                "lecture": hour,
+                "revision": revision,
+                "roles": materials.available_roles(revision),
+                "removed": materials.list_removed(hour.id),
+                "heading": f"Transcript · Lecture {hour.lecture_number}: {hour.topic}",
+            }
+        )
+    all_lectures = repository.list_lectures()
     subject_lectures = sorted(
-        (item for item in repository.list_lectures() if item.subject == lecture.subject),
+        (
+            item
+            for item in all_lectures
+            if item.subject == lecture.subject and item.combined_into_id is None
+        ),
         key=lambda item: (item.exam_number, item.lecture_number, item.id),
     )
     position = next(index for index, item in enumerate(subject_lectures) if item.id == lecture.id)
+    joined = {item.combined_into_id for item in all_lectures if item.combined_into_id}
+    combine_candidate = next(
+        (
+            item
+            for item in all_lectures
+            if item.subject == lecture.subject
+            and item.exam_number == lecture.exam_number
+            and item.lecture_number == group[-1].lecture_number + 1
+            and item.combined_into_id is None
+            and item.id not in joined
+        ),
+        None,
+    )
     return templates.TemplateResponse(
         request=request,
         name="lecture.html",
         context={
             "lecture": lecture,
-            "title": display_title(key),
+            "title": group_display_title([lecture_key(hour) for hour in group]),
+            "group_members": group,
+            "combine_candidate": combine_candidate,
+            "transcript_parts": transcript_parts,
             "status": status.value,
             "status_label": status.value.replace("_", " ").title(),
             "progress_percent": round(
@@ -266,20 +339,6 @@ def lecture_detail(request: Request, lecture_id: int) -> HTMLResponse:
                 transcript_revision
             ),
             "course_hue": _course_hue(lecture.subject),
-            "outline_output": outline,
-            "quiz_output": quiz,
-            "use_gpt": request.app.state.settings.study_backend == "codex_subscription",
-            "gpt_quizzes": tuple(q for q in generation.published_quizzes(
-                frozenset({QuizContentKind.LECTURE_QUIZ}))
-                                 if q.lecture_id == lecture_id and q.studio_run_id is not None),
-            "outline_job": generation.current_job(
-                lecture_id,
-                GenerationKind.OUTLINE,
-            ),
-            "quiz_job": generation.current_job(
-                lecture_id,
-                GenerationKind.QUIZ,
-            ),
             "previous_lecture": subject_lectures[position - 1] if position else None,
             "next_lecture": (
                 subject_lectures[position + 1]
@@ -291,8 +350,52 @@ def lecture_detail(request: Request, lecture_id: int) -> HTMLResponse:
     )
 
 
-@router.get("/review", response_class=HTMLResponse)
-def review(request: Request) -> HTMLResponse:
+def _regroup(
+    request: Request, lecture_id: int, csrf_token: str | None, *, combine: bool
+) -> Response:
+    owner = getattr(request.state, "study_owner_id", None)
+    if not isinstance(owner, str) or not owner:
+        raise HTTPException(403, "Private study owner required.")
+    require_form_csrf(request, csrf_token)
+    groups = LectureGroups(request.app.state.database, request.app.state.settings)
+    try:
+        primary = (groups.combine_next if combine else groups.separate_last)(lecture_id)
+    except KeyError as error:
+        raise HTTPException(404, "Lecture not found.") from error
+    except GroupConflict as error:
+        raise HTTPException(409, str(error)) from error
+    except (ArtifactWriteContended, ArtifactWriteClaimLost, OperationalError) as error:
+        raise HTTPException(
+            409, "A lecture operation is active. Wait for it to stop and try again."
+        ) from error
+    return RedirectResponse(
+        f"/lectures/{primary}", status_code=303, headers={"Cache-Control": "private, no-store"}
+    )
+
+
+@router.post("/lectures/{lecture_id}/combine-next")
+def combine_next_lecture(
+    request: Request, lecture_id: int, csrf_token: str | None = Form(default=None)
+) -> Response:
+    """Make the next lecture the next hour of this one (a multi-hour lecture)."""
+    return _regroup(request, lecture_id, csrf_token, combine=True)
+
+
+@router.post("/lectures/{lecture_id}/separate-last")
+def separate_last_lecture(
+    request: Request, lecture_id: int, csrf_token: str | None = Form(default=None)
+) -> Response:
+    return _regroup(request, lecture_id, csrf_token, combine=False)
+
+
+@router.get("/review")
+def review() -> RedirectResponse:
+    """Review moved to the Uploads & processing page (Part C4)."""
+    return RedirectResponse("/processes#replacements", status_code=303)
+
+
+def review_context(request: Request) -> dict[str, object]:
+    """Replacements, lecture steps and tracker issues for the Uploads & processing page."""
     repository = _repo(request)
     proposed_revisions = IngestionRepository(
         request.app.state.database
@@ -310,17 +413,13 @@ def review(request: Request) -> HTMLResponse:
             for step in item.steps
         )
     ]
-    return templates.TemplateResponse(
-        request=request,
-        name="review.html",
-        context={
-            "lectures": lectures,
-            "lecture_hues": {lecture.id: _course_hue(lecture.subject) for lecture in lectures},
-            "import_issues": repository.list_import_issues(),
-            "proposed_revisions": proposed_revisions,
-            "proposed_revision_labels": proposed_revision_labels,
-        },
-    )
+    return {
+        "review_lectures": lectures,
+        "lecture_hues": {lecture.id: _course_hue(lecture.subject) for lecture in lectures},
+        "import_issues": repository.list_import_issues(),
+        "proposed_revisions": proposed_revisions,
+        "proposed_revision_labels": proposed_revision_labels,
+    }
 
 
 @router.post("/lectures/{lecture_id}/metadata")
@@ -370,7 +469,7 @@ def resolve_import_issue(
         )
     )
     repository.resolve_import_issue(issue_id)
-    return RedirectResponse("/review", status_code=303)
+    return RedirectResponse("/processes#import-issues", status_code=303)
 
 
 @router.get("/api/lectures", response_model=list[LectureApi])

@@ -63,7 +63,7 @@ def test_bad_provider_request_is_not_mislabeled_as_a_model_failure():
         )
 
     assert raised.value.source.value == "provider_request"
-    assert str(raised.value) == "Openai rejected the request"
+    assert str(raised.value) == "OpenAI rejected the request"
     assert "unsupported schema secret" not in str(raised.value)
 
 

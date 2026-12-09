@@ -1,0 +1,14 @@
+{
+  "_comment": "Shared by tests/boards/test_qids_api.py (parse_qids) and tests/js/boards.test.js (parseQids).",
+  "cases": [
+    {"raw": " 0123, 0123\n456 ,,QID 789", "expected": ["0123", "456", "789"]},
+    {"raw": "#00042;43", "expected": ["00042", "43"]},
+    {"raw": "qid123 QID:456 Qid-789", "expected": ["123", "456", "789"]},
+    {"raw": "12345\t67890\r\n12345", "expected": ["12345", "67890"]},
+    {"raw": "AB-12 ab-12", "expected": ["AB-12", "ab-12"]},
+    {"raw": "", "expected": []},
+    {"raw": " ,; \n", "expected": []},
+    {"raw": "0123456789012345678901234567890123456789", "error": "0123456789012345678901234567890123456789"},
+    {"raw": "123, 4.5", "error": "4.5"}
+  ]
+}

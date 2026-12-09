@@ -1,0 +1,23 @@
+{# Small pieces shared by the Level 1 Hub pages (preview l1-* components). #}
+{% macro pill(text, tone="") %}<span class="l1-pill {{ tone }}">{{ text }}</span>{% endmacro %}
+
+{% macro pct(value) %}{% if value is none %}—{% else %}{{ (value * 100) | round | int }}%{% endif %}{% endmacro %}
+
+{% macro progress(done, total, label) %}{% set width = [[(done / total * 100) if total else 0, 0] | max, 100] | min %}<div class="l1-progress" role="progressbar" aria-label="{{ label }}" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ done }}"><span style="width:{{ width | round(1) }}%"></span></div>{% endmacro %}
+
+{% macro seg(name, label, options, value) %}<div class="l1-seg" role="group" aria-label="{{ label }}" data-seg="{{ name }}">{% for option_value, option_label in options %}<button type="button" data-value="{{ option_value }}" aria-pressed="{{ 'true' if option_value == value else 'false' }}" class="{{ 'selected' if option_value == value else '' }}">{{ option_label }}</button>{% endfor %}</div>{% endmacro %}
+
+{% macro heading(title, sub="", right="") %}<div class="l1-heading"><div><h2>{{ title }}</h2>{% if sub %}<p class="l1-hint">{{ sub }}</p>{% endif %}</div>{{ right }}</div>{% endmacro %}
+
+{% macro status_pill(week) -%}
+{%- set labels = {"upcoming": "Upcoming", "in_progress": "In progress", "met": "Met", "deficit": "Deficit"} -%}
+{%- set tones = {"upcoming": "blue", "in_progress": "amber" if (week.timing_warning or (week.truelearn_share is not none and not week.truelearn_ok)) else "blue", "met": "green", "deficit": "red"} -%}
+{{ pill(labels[week.status], tones[week.status]) }}
+{%- endmacro %}
+
+{% macro provider_name(value) %}{{ {"truelearn": "TrueLearn", "uworld": "UWorld", "amboss": "AMBOSS"}.get(value, value) }}{% endmacro %}
+
+{# Sample-size tier of a count of logged misses (analytics.tier_for). #}
+{% macro tier_badge(tier) %}{% if tier == "low_n" %}<span class="l1-badge low">Low N</span>{% elif tier == "provisional" %}<span class="l1-badge provisional">Provisional</span>{% endif %}{% endmacro %}
+
+{% macro no_data(text=none) %}<div class="l1-empty"><strong>No data yet</strong><p class="l1-hint">{{ text or "Log blocks and their missed QIDs to fill this in." }}</p></div>{% endmacro %}

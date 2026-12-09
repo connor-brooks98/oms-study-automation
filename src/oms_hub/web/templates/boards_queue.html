@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% block title %}Anki Queue · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Anki Remediation Queue{% endblock %}
+{% block page_subtitle %}Level 1 Hub · AnKing cards matched to your missed QIDs{% endblock %}
+{% block topbar_actions %}{% endblock %}
+{% block content %}
+<div class="hub l1-page">
+  <div class="l1-metrics">
+    <div class="l1-metric"><span class="l1-hint">Approved today</span><strong>{{ queue.approved_today_count }} / {{ queue.daily_card_cap }}</strong><span class="l1-hint">{{ queue.remaining_today }} more allowed today (resets at midnight ET)</span></div>
+    <div class="l1-metric"><span class="l1-hint">Queue status</span><strong>{{ l1.pill("Paused", "amber") if queue.overdue_paused else l1.pill("Active", "green") }}</strong><span class="l1-hint">{{ queue.approved_waiting_count }} approved, waiting for Anki</span></div>
+    <div class="l1-metric"><span class="l1-hint">Overdue Anki reviews</span><strong>{{ queue.last_mac_overdue_count }} / {{ queue.overdue_pause_threshold }}</strong><span class="l1-hint">The queue pauses at the threshold</span></div>
+    <div class="l1-metric"><span class="l1-hint">Last Anki sync</span><strong style="font-size:15px">{{ last_sync }}</strong><span class="l1-hint">Runs every 15 minutes while Anki is open</span></div>
+  </div>
+  {% if queue.overdue_paused %}
+  <p class="l1-note" role="status"><strong>Anki backlog pause active.</strong> Anki had {{ queue.last_mac_overdue_count }} overdue reviews at the last sync, so no new cards are unsuspended until you're under {{ queue.overdue_pause_threshold }}. You can still approve cards; they wait here.</p>
+  {% endif %}
+
+  <section class="card-white" id="l1-queue" aria-labelledby="l1-queue-title">
+    <div class="l1-heading"><div><h2 id="l1-queue-title">Waiting for approval ({{ queue.pending_count }})</h2><p class="l1-hint">Pick the few cards worth adding (1–5 per QID). Nothing is ticked for you.</p></div>
+      <div class="l1-actions"><button type="button" class="btn-outline" data-l1-skip {{ "disabled" if not queue.pending_count }}>Skip selected</button><button type="button" class="btn-primary" data-l1-approve {{ "disabled" if not queue.pending_count }}>Approve selected</button></div></div>
+    <p class="l1-status" id="l1-queue-status" role="status" aria-live="polite"></p>
+    {% for group in queue.groups %}
+    <div class="l1-group">
+      <div class="l1-kv"><span><strong>{% if group.raw_qid %}QID {{ group.raw_qid }}{% else %}Missed question removed{% endif %}</strong>{% if group.provider %} · {{ l1.provider_name(group.provider) }}{% endif %}{% if group.block_eastern_date %} · {{ group.block_eastern_date.strftime("%b %-d") }}{% endif %}</span>{% if group.system_tag and group.system_tag != "Unknown" %}{{ l1.pill(group.system_tag) }}{% endif %}</div>
+      {% for card in group["items"] %}
+      <label class="l1-card-row"><input type="checkbox" data-l1-card="{{ card.id }}"><span><strong>{{ card.card_preview or "(no preview)" }}</strong>{% if card.related %}<span class="l1-hint" data-l1-related-marker>Related, not a QID match</span>{% else %}<span class="l1-hint">{{ card.source_tag or "" }}</span>{% endif %}</span>{{ l1.pill("Note " ~ card.note_id) }}</label>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-state">No cards waiting. After a block, paste its missed QIDs on the <a class="text-link" href="/boards/log">Block Logger</a>; matched AnKing cards show up here.{% if not index_size %} The AnKing index is empty: run <code>oms-hub boards anki-export</code> with Anki open.{% endif %}</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

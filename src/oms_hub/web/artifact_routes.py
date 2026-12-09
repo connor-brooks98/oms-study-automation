@@ -18,64 +18,13 @@ from oms_hub.artifacts import (
     ResolvedArtifact,
     artifact_operator_diagnostic,
 )
-from oms_hub.files.atomic import sha256_file
-from oms_hub.files.pdf import validate_pdf
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.naming import sanitize_filename
 from oms_hub.repositories import CatalogRepository
-from oms_hub.routing import expanded_path
-from oms_hub.study_generation.domain import OutlineRecord
-from oms_hub.study_generation.repository import GenerationRepository
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 logger = logging.getLogger(__name__)
-
-
-@router.get("/artifacts/outlines/{outline_id}")
-def outline_artifact(request: Request, outline_id: int) -> FileResponse:
-    repository = GenerationRepository(request.app.state.database)
-    record = repository.outline(outline_id)
-    if record is None:
-        raise HTTPException(404, "outline was not found")
-    return outline_pdf_response(request, record)
-
-
-@router.get("/artifacts/outlines/{outline_id}/download")
-def download_outline_artifact(request: Request, outline_id: int) -> FileResponse:
-    repository = GenerationRepository(request.app.state.database)
-    record = repository.outline(outline_id)
-    if record is None:
-        raise HTTPException(404, "outline was not found")
-    response = outline_pdf_response(request, record)
-    response.headers["Content-Disposition"] = f'attachment; filename="{record.path.name}"'
-    return response
-
-
-def outline_pdf_response(
-    request: Request,
-    record: OutlineRecord,
-    *,
-    cache_control: str = "private, no-store",
-) -> FileResponse:
-    root = expanded_path(request.app.state.settings.study_root).resolve()
-    path = record.path.resolve()
-    if not path.is_relative_to(root):
-        raise HTTPException(409, "outline path is outside the study folder")
-    if not path.is_file() or sha256_file(path) != record.sha256:
-        raise HTTPException(409, "outline file no longer matches its record")
-    try:
-        validate_pdf(path)
-    except Exception as error:
-        raise HTTPException(409, "outline PDF is not valid") from error
-    return FileResponse(
-        path,
-        media_type="application/pdf",
-        headers={
-            "Cache-Control": cache_control,
-            "Content-Disposition": f'inline; filename="{path.name}"',
-        },
-    )
 
 
 def _service(request: Request) -> ArtifactService:
@@ -118,7 +67,7 @@ def artifact(
             request=request,
             name="artifact_text.html",
             context={
-                "title": resolved.path.name,
+                "title": resolved.filename,
                 "content": content,
                 "download_url": (
                     f"/artifacts/{revision_id}/cleaned/download"
@@ -129,7 +78,7 @@ def artifact(
             headers=headers,
         )
     headers["Content-Disposition"] = (
-        f'{resolved.disposition}; filename="{resolved.path.name}"'
+        f'{resolved.disposition}; filename="{resolved.filename}"'
     )
     return FileResponse(
         resolved.path,
@@ -144,7 +93,7 @@ def download_lecture_pdf(request: Request, revision_id: int) -> FileResponse:
     return FileResponse(
         resolved.path,
         media_type=resolved.media_type,
-        filename=resolved.path.name,
+        filename=resolved.filename,
         content_disposition_type="attachment",
         headers={"Cache-Control": "private, no-store"},
     )
@@ -218,7 +167,7 @@ def approve_replacement(
         raise HTTPException(status_code=409, detail=diagnostic.as_detail()) from error
     except ArtifactError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return RedirectResponse("/review", status_code=303)
+    return RedirectResponse("/processes#replacements", status_code=303)
 
 
 @router.post("/review/replacements/{revision_id}/keep")
@@ -232,4 +181,4 @@ def keep_replacement(
         raise HTTPException(status_code=404, detail="revision not found") from error
     except ArtifactConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    return RedirectResponse("/review", status_code=303)
+    return RedirectResponse("/processes#replacements", status_code=303)

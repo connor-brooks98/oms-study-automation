@@ -11,6 +11,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Protocol
 
+EXPECTED_WORKERS = frozenset({"ingestion_worker"})
 
 class RecoverableWorker(Protocol):
     def recover_interrupted_jobs(self) -> int: ...
@@ -167,11 +168,7 @@ class WorkerSupervisor:
     def ready(self) -> tuple[bool, str | None]:
         now = self._clock()
         with self._lock:
-            expected_workers = {
-                "generation_worker",
-                "ingestion_worker",
-                "studio_worker",
-            }
+            expected_workers = EXPECTED_WORKERS
             if expected_workers - set(self._workers):
                 return False, "worker_missing"
             if set(self._workers) - expected_workers:

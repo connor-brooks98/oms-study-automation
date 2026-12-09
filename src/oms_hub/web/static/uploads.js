@@ -445,7 +445,7 @@
           row.append(remove);
         } else if (item.state === "quarantined") {
           const recovery = documentRef.createElement("a");
-          recovery.href = item.lecture_id ? `/lectures/${item.lecture_id}` : "/quarantine";
+          recovery.href = item.lecture_id ? `/lectures/${item.lecture_id}` : "/processes#unmatched";
           recovery.textContent = item.lecture_id ? "Review lecture materials" : "Review upload";
           row.append(recovery);
         }
@@ -726,7 +726,7 @@
         input.focus();
         return;
       }
-      const invalid = chosenFiles.find((file) => !/\.(pptx|pdf|docx|txt|md|rtf)$/i.test(file.name) || !file.size || file.size > 100 * 1024 * 1024);
+      const invalid = chosenFiles.find((file) => !/\.(pptx|pdf|docx|txt|md|rtf|ppt|pps|ppsx|doc|odt)$/i.test(file.name) || !file.size || file.size > 100 * 1024 * 1024);
       if (invalid) {
         status.textContent = `${invalid.name}: choose a supported, nonempty file up to 100 MB.`;
         return;

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -12,6 +13,10 @@ from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
 from oms_hub.files.office_worker import convert_office_file
+
+OFFICE_SOURCE_SUFFIXES = frozenset(
+    {".ppt", ".pptx", ".pps", ".ppsx", ".doc", ".docx", ".odt", ".rtf"}
+)
 
 
 class OfficeUnavailableError(RuntimeError):
@@ -60,7 +65,7 @@ class SerialOfficeConverter:
 
     def convert(self, source: Path, destination: Path) -> None:
         suffix = source.suffix.casefold()
-        if suffix not in {".ppt", ".pptx", ".doc", ".docx"}:
+        if suffix not in OFFICE_SOURCE_SUFFIXES:
             raise OfficeConversionError(f"unsupported Office source type: {suffix}")
         deadline = time.monotonic() + self.admission_timeout_seconds
         if not self._lock.acquire(blocking=False):
@@ -128,9 +133,9 @@ class SerialOfficeConverter:
                     error_type, detail = result or ("OfficeConversionError", "")
                     if error_type == "OfficeUnavailableError":
                         raise OfficeUnavailableError(
-                            "Microsoft Office conversion is available only on Windows"
+                            " ".join(detail.split()) or "No document converter is available"
                         )
-                    message = "Microsoft Office could not export the PDF"
+                    message = "The document converter could not export the PDF"
                     concise_detail = " ".join(detail.split())
                     if concise_detail:
                         message = f"{message} ({error_type}: {concise_detail})"
@@ -150,7 +155,7 @@ class SerialOfficeConverter:
             except OSError:
                 pass
             raise OfficeConversionError(
-                "Microsoft Office conversion process could not start"
+                "The document conversion process could not start"
             ) from error
         finally:
             if cross_process_lock is not None:
@@ -299,6 +304,13 @@ def _reported_office_pid(messages: list[tuple[str, str]]) -> int | None:
 
 def _terminate_office_process_tree(process_id: int) -> None:
     if sys.platform != "win32":
+        # CLI converters start with start_new_session=True, so the reported PID
+        # leads its own process group. Only signal a group the converter owns.
+        try:
+            if os.getpgid(process_id) == process_id:
+                os.killpg(process_id, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
         return
     try:
         subprocess.run(

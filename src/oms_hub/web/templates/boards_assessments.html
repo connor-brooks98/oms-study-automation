@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% import "boards_charts.html" as charts %}
+{% block title %}Assessments &amp; Clearance · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Assessments &amp; Clearance{% endblock %}
+{% block page_subtitle %}Level 1 Hub · scores you entered and your school's clearance{% endblock %}
+{% block topbar_actions %}{% endblock %}
+{% set status_tones = {"pending": "amber", "cleared": "green", "remediation": "red", "not_applicable": ""} %}
+
+{% macro score_text(a) -%}
+{%- if a.score_value is none -%}No score yet{%- elif a.score_unit == "percent" -%}{{ "%g" | format(a.score_value) }}%{%- else -%}{{ "%g" | format(a.score_value) }}{%- endif -%}
+{%- endmacro %}
+
+{% macro assessment_fields(a) %}
+<div class="l1-form">
+  <label class="l1-field">Name<input name="name" maxlength="80" required value="{{ a.name if a else '' }}"></label>
+  <label class="l1-field">Type<select name="exam_type">{% for code, label in type_labels.items() %}<option value="{{ code }}" {{ "selected" if (a.exam_type if a else "comsae") == code }}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="l1-field">Date<input name="exam_date" type="date" required value="{{ a.exam_date.isoformat() if a else '' }}"></label>
+  <label class="l1-field">Score<input name="score_value" type="number" step="any" inputmode="decimal" value="{{ '%g' | format(a.score_value) if a and a.score_value is not none else '' }}" placeholder="Not taken yet"></label>
+  <label class="l1-field">Score unit<select name="score_unit">{% for code, label in (("comsae_3digit", "COMSAE 3-digit"), ("percent", "Percent")) %}<option value="{{ code }}" {{ "selected" if (a.score_unit if a else "comsae_3digit") == code }}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="l1-field">Target<input name="target_threshold" type="number" step="any" inputmode="decimal" required value="{{ '%g' | format(a.target_threshold) if a else '' }}"></label>
+</div>
+<fieldset class="l1-ratings">
+  <legend>Ratings by category (optional)</legend>
+  <div class="l1-grid equal">
+    {% for dim, title, categories in (("dim1", "Dimension 1", blueprint.dim1), ("dim2", "Dimension 2", blueprint.dim2)) %}
+    {% set saved = ((a.breakdown or {}).get(dim) or {}) if a else {} %}
+    <div class="l1-rating-group">
+      <p class="l1-label">{{ title }}</p>
+      {% for category in categories %}
+      <label class="l1-rating"><span>{{ category.label }}</span><select data-l1-rating="{{ dim }}:{{ category.code }}">{% for value, label in (("", "—"), ("low", "Low"), ("borderline", "Borderline"), ("high", "High")) %}<option value="{{ value }}" {{ "selected" if value and saved.get(category.code) == value }}>{{ label }}</option>{% endfor %}</select></label>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</fieldset>
+<label class="l1-field">Notes (optional)<textarea name="notes" maxlength="1000" placeholder="Your own notes; never question text.">{{ a.notes or "" if a else "" }}</textarea></label>
+<div class="l1-form two l1-clearance-fields">
+  <label class="l1-field">Clearance status<select name="clearance_status">{% for code, label in clearance_labels.items() %}<option value="{{ code }}" {{ "selected" if (a.clearance_status if a else "not_applicable") == code }}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="l1-check l1-authorize"><input type="checkbox" name="confirm_school_authorization" {{ "checked" if a and a.clearance_status == "cleared" }}>My school has authorized me to sit for Level 1</label>
+</div>
+<p class="l1-hint">Mark cleared: choose Cleared and tick the box, only after your school confirms it. A saved score never changes clearance.</p>
+<div class="l1-actions"><button type="submit" class="btn-primary">{{ "Save" if a else "Add assessment" }}</button>{% if a %}<button type="button" class="btn-outline l1-danger" data-l1-delete-assessment="{{ a.id }}" data-l1-name="{{ a.name }}">Delete</button>{% endif %}<span class="l1-status" role="status" aria-live="polite"></span></div>
+{% endmacro %}
+
+{% block content %}
+<div class="hub l1-page">
+  <section class="card-white l1-clearance {{ banner.status }}" data-l1-clearance aria-labelledby="l1-clearance-title">
+    <div class="l1-heading">
+      <div>
+        <h2 id="l1-clearance-title">Level 1 clearance: {{ clearance_labels[banner.status] }}</h2>
+        <p class="l1-hint">{% if banner.source_name %}Set on {{ banner.source_name }}.{% else %}No assessment is marked Cleared or Remediation yet.{% endif %} Only your school clears you to sit for Level 1.</p>
+      </div>
+      {{ l1.pill(clearance_labels[banner.status], status_tones[banner.status]) }}
+    </div>
+    <div class="l1-clearance-dates">
+      <div class="l1-kv"><span>Preferred exam date</span><strong>{{ banner.preferred_exam_date.strftime("%a, %b %-d, %Y") }}</strong></div>
+      <div class="l1-kv"><span>Booked exam date</span><strong>{{ banner.booked_exam_date.strftime("%a, %b %-d, %Y") if banner.booked_exam_date else "Not booked yet" }}</strong></div>
+    </div>
+    <form class="l1-booked" data-l1-booked novalidate>
+      <label class="l1-field">Booked exam date<input name="booked_exam_date" type="date" value="{{ banner.booked_exam_date.isoformat() if banner.booked_exam_date else '' }}"></label>
+      <button type="submit" class="btn-outline">Save booked date</button>
+      <p class="l1-hint">Leave it empty to clear a cancelled booking.</p>
+      <span class="l1-status" role="status" aria-live="polite"></span>
+    </form>
+  </section>
+
+  <div class="l1-grid">
+    <section class="card-white" data-l1-comsae aria-labelledby="l1-comsae-title">
+      <div class="l1-heading"><div><h2 id="l1-comsae-title">COMSAE scores</h2><p class="l1-hint">Three-digit COMSAE scores you entered, with lines at 400 and 450.</p></div></div>
+      {% if comsae_chart %}
+      {{ charts.line_chart(comsae_chart) }}
+      {% else %}
+      {{ l1.no_data("Enter a COMSAE score on an assessment below to plot it.") }}
+      {% endif %}
+    </section>
+    <section class="card-white" data-l1-percent-scores aria-labelledby="l1-percent-title">
+      <div class="l1-heading"><div><h2 id="l1-percent-title">Percent scores</h2><p class="l1-hint">Shown as numbers. A percent is never plotted on the COMSAE scale.</p></div></div>
+      {% for a in percent_scores %}
+      <div class="l1-kv"><span>{{ a.name }} · {{ a.exam_date.strftime("%b %-d") }}</span><span><strong>{{ score_text(a) }}</strong> <span class="l1-hint">target {{ "%g" | format(a.target_threshold) }}%</span></span></div>
+      {% else %}
+      <p class="l1-hint">No percent scores entered yet.</p>
+      {% endfor %}
+    </section>
+  </div>
+
+  <section class="card-white" aria-labelledby="l1-assessments-title">
+    <div class="l1-heading"><div><h2 id="l1-assessments-title">Assessments</h2><p class="l1-hint">Open one to enter its score, ratings by category, notes and clearance.</p></div></div>
+    {% for a in assessments %}
+    <details class="l1-assessment">
+      <summary>
+        <span class="l1-assessment-name"><strong>{{ a.name }}</strong><span class="l1-hint">{{ type_labels[a.exam_type] }} · {{ a.exam_date.strftime("%a, %b %-d, %Y") }}</span></span>
+        <span class="l1-assessment-score">{{ score_text(a) }}</span>
+        {{ l1.pill(clearance_labels[a.clearance_status], status_tones[a.clearance_status]) }}
+      </summary>
+      <form class="l1-assessment-form" data-l1-assessment="{{ a.id }}" novalidate>
+        {{ assessment_fields(a) }}
+      </form>
+    </details>
+    {% else %}
+    <p class="l1-hint">No assessments yet. Add one below.</p>
+    {% endfor %}
+    <details class="l1-assessment-add">
+      <summary><span class="l1-assessment-name"><strong>Add an assessment</strong><span class="l1-hint">A UWorld self-assessment, another COMSAE or a school exam.</span></span></summary>
+      <form class="l1-assessment-form" data-l1-assessment-new novalidate>
+        {{ assessment_fields(none) }}
+      </form>
+    </details>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

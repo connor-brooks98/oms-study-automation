@@ -3,16 +3,12 @@ from typing import Any, Protocol
 import httpx
 
 from oms_hub.llm.domain import (
-    DEFAULT_GENERATION_OPTIONS,
+    PROVIDER_LABELS,
     CleanResult,
     DiagnosticSource,
-    GeneratedText,
-    GenerationOptions,
     LLMRequestError,
-    ProviderCapabilities,
     ProviderConnection,
     ProviderName,
-    ThinkingMode,
 )
 from oms_hub.transcripts.prompt import ApprovedPrompt
 
@@ -25,9 +21,6 @@ Do not invent content. Return only the cleaned transcript as plain text."""
 
 class LLMProvider(Protocol):
     name: ProviderName
-    capabilities: ProviderCapabilities
-
-    def capabilities_for_model(self, model: str) -> ProviderCapabilities: ...
 
     def clean(
         self,
@@ -38,22 +31,7 @@ class LLMProvider(Protocol):
         model: str,
     ) -> CleanResult: ...
 
-    def test_connection(
-        self,
-        api_key: str,
-        model: str,
-    ) -> ProviderConnection: ...
-
-    def generate_text(
-        self,
-        instruction: str,
-        input_text: str,
-        *,
-        api_key: str,
-        model: str,
-        output_schema: dict[str, object],
-        options: GenerationOptions = DEFAULT_GENERATION_OPTIONS,
-    ) -> GeneratedText: ...
+    def test_connection(self, api_key: str, model: str) -> ProviderConnection: ...
 
     def list_models(self, api_key: str) -> tuple[str, ...]: ...
 
@@ -69,38 +47,6 @@ def transcript_input(raw_text: str, prompt: ApprovedPrompt) -> str:
     )
 
 
-def prompt_with_cacheable_prefix(
-    input_text: str,
-    options: GenerationOptions,
-) -> str:
-    """Preserve source-before-prompt ordering for non-caching transports."""
-    prefix = options.cacheable_source_prefix
-    if prefix is None:
-        return input_text
-    return f"{prefix}\n\n{input_text}"
-
-
-def require_supported_generation_options(
-    provider: ProviderName,
-    capabilities: ProviderCapabilities,
-    options: GenerationOptions,
-) -> None:
-    if options.thinking is ThinkingMode.ENABLED and not capabilities.thinking:
-        raise LLMRequestError(
-            f"{provider.value.title()} does not support thinking mode",
-            source=DiagnosticSource.CONTRACT,
-        )
-
-
-def optional_token_count(
-    value: object,
-    provider: ProviderName,
-    response: httpx.Response,
-) -> int:
-    """Normalize absent provider cache telemetry to zero without inventing hits."""
-    return 0 if value is None else token_count(value, provider, response)
-
-
 def post_provider_json(
     http: httpx.Client,
     url: str,
@@ -113,7 +59,7 @@ def post_provider_json(
         response = http.post(url, headers=headers, json=payload)
     except httpx.RequestError as error:
         raise LLMRequestError(
-            f"{provider.value.title()} could not be reached",
+            f"{PROVIDER_LABELS[provider]} could not be reached",
             source=DiagnosticSource.NETWORK,
         ) from error
     _raise_for_status(response, provider)
@@ -132,7 +78,7 @@ def get_provider_json(
         response = http.get(url, headers=headers, params=params)
     except httpx.RequestError as error:
         raise LLMRequestError(
-            f"{provider.value.title()} could not be reached",
+            f"{PROVIDER_LABELS[provider]} could not be reached",
             source=DiagnosticSource.NETWORK,
         ) from error
     _raise_for_status(response, provider)
@@ -157,7 +103,7 @@ def invalid_response(
     response: httpx.Response,
 ) -> LLMRequestError:
     return LLMRequestError(
-        f"{provider.value.title()} returned an invalid response",
+        f"{PROVIDER_LABELS[provider]} returned an invalid response",
         source=DiagnosticSource.SERVICE,
         http_status=response.status_code,
         provider_request_id=safe_request_id(response),
@@ -168,8 +114,6 @@ def safe_request_id(response: httpx.Response) -> str | None:
     for header in (
         "request-id",
         "x-request-id",
-        "x-goog-request-id",
-        "x-generation-id",
     ):
         value = response.headers.get(header)
         if value:
@@ -216,19 +160,19 @@ def _raise_for_status(
     source = _diagnostic_source(response)
     messages = {
         DiagnosticSource.AUTHENTICATION: (
-            f"{provider.value.title()} rejected the credential"
+            f"{PROVIDER_LABELS[provider]} rejected the credential"
         ),
         DiagnosticSource.MODEL: (
-            f"{provider.value.title()} rejected the selected model"
+            f"{PROVIDER_LABELS[provider]} rejected the selected model"
         ),
         DiagnosticSource.REQUEST: (
-            f"{provider.value.title()} rejected the request"
+            f"{PROVIDER_LABELS[provider]} rejected the request"
         ),
         DiagnosticSource.QUOTA: (
-            f"{provider.value.title()} reported a quota or rate limit"
+            f"{PROVIDER_LABELS[provider]} reported a quota or rate limit"
         ),
         DiagnosticSource.SERVICE: (
-            f"{provider.value.title()} is temporarily unavailable"
+            f"{PROVIDER_LABELS[provider]} is temporarily unavailable"
         ),
     }
     raise LLMRequestError(
@@ -240,7 +184,7 @@ def _raise_for_status(
 
 
 def _diagnostic_source(response: httpx.Response) -> DiagnosticSource:
-    if response.status_code in {401, 403} or _api_key_invalid(response):
+    if response.status_code in {401, 403}:
         return DiagnosticSource.AUTHENTICATION
     if response.status_code == 404:
         return DiagnosticSource.MODEL
@@ -249,25 +193,3 @@ def _diagnostic_source(response: httpx.Response) -> DiagnosticSource:
     if response.status_code == 429:
         return DiagnosticSource.QUOTA
     return DiagnosticSource.SERVICE
-
-
-def _api_key_invalid(response: httpx.Response) -> bool:
-    try:
-        payload = response.json()
-    except ValueError:
-        return False
-    if not isinstance(payload, dict):
-        return False
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return False
-    if error.get("status") in {"UNAUTHENTICATED", "PERMISSION_DENIED"}:
-        return True
-    details = error.get("details")
-    if not isinstance(details, list):
-        return False
-    return any(
-        isinstance(detail, dict)
-        and detail.get("reason") in {"API_KEY_INVALID", "API_KEY_EXPIRED"}
-        for detail in details
-    )

@@ -1,19 +1,22 @@
 {% set is_slides = kind == 'slides' %}
 {% set label = 'Slides' if is_slides else 'Transcript' %}
-{% set roles = material_roles[kind] %}
+{# A combined lecture shows one transcript panel per hour, each for its own lecture. #}
+{% set roles = part.roles if part is defined and part else material_roles[kind] %}
+{% set heading = part.heading if part is defined and part else label %}
+{% set removed_source = part.removed if part is defined and part else removed_materials %}
 {% set ready = ('pdf' in roles) if is_slides else ('cleaned' in roles) %}
 {% set compact_transcript = ready and not is_slides %}
 {% set button_picker = is_slides and not revision %}
 {% set progress = namespace(active=false, failed=false) %}
 {% for step in lecture.steps %}
-  {% if (is_slides and (step.name.startswith('slides_') or step.name in ['pdf_converted', 'icloud_pdf_staged'])) or (not is_slides and step.name.startswith('transcript_')) %}
+  {% if (is_slides and (step.name.startswith('slides_') or step.name == 'pdf_converted')) or (not is_slides and step.name.startswith('transcript_')) %}
     {% if step.status in ['queued', 'running'] %}{% set progress.active = true %}{% endif %}
     {% if step.status in ['failed', 'needs_review'] %}{% set progress.failed = true %}{% endif %}
   {% endif %}
 {% endfor %}
-<section class="file-card sh-card material-panel {{ 'ready' if ready else 'missing' }}" data-material-panel data-kind="{{ kind }}" data-lecture-id="{{ lecture.id }}" data-csrf="{{ request.state.csrf_token }}" aria-labelledby="material-{{ kind }}-title">
+<section class="file-card sh-card material-panel {{ 'ready' if ready else 'missing' }}" data-material-panel data-kind="{{ kind }}" data-lecture-id="{{ lecture.id }}" data-csrf="{{ request.state.csrf_token }}" aria-labelledby="material-{{ kind }}-{{ lecture.id }}-title">
   <div class="material-panel-heading">
-    <h2 id="material-{{ kind }}-title">{{ label }}</h2>
+    <h2 id="material-{{ kind }}-{{ lecture.id }}-title">{{ heading }}</h2>
     {% if not compact_transcript %}<span class="sh-pill {{ 'sh-pill--ok' if ready else 'sh-pill--bare' }}">{{ 'Ready' if ready else ('Processing' if progress.active else ('Needs attention' if progress.failed or revision else 'Not added')) }}</span>{% endif %}
   </div>
   {% if revision %}
@@ -83,9 +86,9 @@
   <div class="material-recovery" data-material-recovery{% if not progress.active and not progress.failed and (not revision or ready) %} hidden{% endif %}>
     <a href="/processes?lecture_id={{ lecture.id }}">View processes</a>
     <a href="/lectures/{{ lecture.id }}" data-material-refresh>Refresh files</a>
-    <a href="/review">Review replacements</a>
+    <a href="/processes#replacements">Review replacements</a>
   </div>
-  {% set removed = removed_materials|selectattr('kind.value', 'equalto', kind)|list %}
+  {% set removed = removed_source|selectattr('kind.value', 'equalto', kind)|list %}
   {% if removed and not is_slides %}
   <details class="material-removed" data-material-removed>
     <summary>Removed {{ label|lower }} ({{ removed|length }})</summary>

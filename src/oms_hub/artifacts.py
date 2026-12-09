@@ -160,6 +160,8 @@ class ResolvedArtifact:
     media_type: str
     disposition: str
     text: bool
+    # Name shown and offered for download: the lecture's OMS-II name, not the store's.
+    filename: str = ""
 
 
 class ArtifactService:
@@ -186,19 +188,9 @@ class ArtifactService:
         path, expected_sha256, media_type, disposition, text = (
             self._artifact_details(revision, role)
         )
-        root = (
-            expanded_path(self.settings.study_root)
-            if revision.current
-            and role
-            in {
-                ArtifactRole.PPTX,
-                ArtifactRole.ORIGINAL,
-                ArtifactRole.PDF,
-                ArtifactRole.CLEANED,
-            }
-            else self._immutable_root()
-        )
-        self._validate_file(path, expected_sha256, root)
+        # The Hub serves its own copies; the OMS-II folder (possibly in iCloud,
+        # possibly evicted to the cloud) only receives the cleaned files.
+        self._validate_file(path, expected_sha256, self._immutable_root())
         return ResolvedArtifact(
             revision_id,
             role,
@@ -206,7 +198,17 @@ class ArtifactService:
             media_type,
             disposition,
             text,
+            filename=self._display_name(revision, role, path),
         )
+
+    @staticmethod
+    def _display_name(revision: StudyRevision, role: ArtifactRole, path: Path) -> str:
+        filed = revision.canonical_derived_path
+        if filed is None or role is ArtifactRole.RAW:
+            return path.name
+        if role in {ArtifactRole.PDF, ArtifactRole.CLEANED}:
+            return filed.name
+        return filed.stem + path.suffix
 
     def approve(self, revision_id: int) -> StudyRevision:
         with self._promotion_lock:
@@ -265,13 +267,7 @@ class ArtifactService:
     ) -> tuple[Path, str, str, str, bool]:
         if revision.kind is UploadKind.SLIDES:
             if role in {ArtifactRole.PPTX, ArtifactRole.ORIGINAL}:
-                path = (
-                    revision.canonical_source_path
-                    if revision.current
-                    else revision.immutable_source_path
-                )
-                if path is None:
-                    raise ArtifactNotFound("original lecture artifact is unavailable")
+                path = revision.immutable_source_path
                 return (
                     path,
                     revision.source_sha256,
@@ -280,15 +276,11 @@ class ArtifactService:
                     False,
                 )
             if role is ArtifactRole.PDF:
-                path = (
-                    revision.canonical_derived_path
-                    if revision.current
-                    else revision.immutable_derived_path
-                )
-                if path is None or revision.derived_sha256 is None:
+                pdf = revision.immutable_derived_path
+                if pdf is None or revision.derived_sha256 is None:
                     raise ArtifactNotFound("PDF artifact is unavailable")
                 return (
-                    path,
+                    pdf,
                     revision.derived_sha256,
                     "application/pdf",
                     "inline",
@@ -307,17 +299,13 @@ class ArtifactService:
                     is_text,
                 )
             if role is ArtifactRole.CLEANED:
-                path = (
-                    revision.canonical_derived_path
-                    if revision.current
-                    else revision.immutable_derived_path
-                )
-                if path is None or revision.derived_sha256 is None:
+                cleaned = revision.immutable_derived_path
+                if cleaned is None or revision.derived_sha256 is None:
                     raise ArtifactNotFound(
                         "cleaned transcript is unavailable"
                     )
                 return (
-                    path,
+                    cleaned,
                     revision.derived_sha256,
                     "text/plain; charset=utf-8",
                     "inline",
@@ -333,9 +321,7 @@ class ArtifactService:
         if revision.kind is UploadKind.SLIDES:
             if (
                 revision.immutable_derived_path is None
-                or revision.canonical_source_path is None
                 or revision.canonical_derived_path is None
-                or revision.icloud_path is None
                 or revision.derived_sha256 is None
             ):
                 raise ArtifactConflict("slide replacement is incomplete")
@@ -351,30 +337,10 @@ class ArtifactService:
             )
             validate_pdf(revision.immutable_derived_path)
             self._require_within(
-                revision.canonical_source_path,
-                expanded_path(self.settings.study_root),
-            )
-            self._require_within(
                 revision.canonical_derived_path,
                 expanded_path(self.settings.study_root),
             )
-            if self.settings.icloud_staging_root is None:
-                raise ArtifactConflict("iCloud staging root is not configured")
-            self._require_within(
-                revision.icloud_path,
-                expanded_path(self.settings.icloud_staging_root),
-            )
-            return [
-                (
-                    revision.immutable_source_path,
-                    revision.canonical_source_path,
-                ),
-                (
-                    revision.immutable_derived_path,
-                    revision.canonical_derived_path,
-                ),
-                (revision.immutable_derived_path, revision.icloud_path),
-            ]
+            return [(revision.immutable_derived_path, revision.canonical_derived_path)]
         if (
             revision.immutable_derived_path is None
             or revision.canonical_derived_path is None
@@ -914,10 +880,7 @@ class ArtifactService:
         revision: StudyRevision,
     ) -> None:
         steps = (
-            (
-                V2StepName.SLIDES_FILED,
-                V2StepName.ICLOUD_PDF_STAGED,
-            )
+            (V2StepName.SLIDES_FILED,)
             if revision.kind is UploadKind.SLIDES
             else (V2StepName.TRANSCRIPT_FILED,)
         )

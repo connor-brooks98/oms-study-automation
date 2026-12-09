@@ -244,8 +244,6 @@ def test_custom_resource_catalog_reuses_first_spelling_across_lectures(tmp_path)
     assert client.app.state.catalog_repository.list_pass_resources() == [
         "Lecture",
         "Anki",
-        "Lecture outline",
-        "Practice questions",
         "Pathoma",
     ]
     with client.app.state.database.engine.connect() as connection:

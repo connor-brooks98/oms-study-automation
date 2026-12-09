@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% block title %}Today · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Today / Overview{% endblock %}
+{% block page_subtitle %}Level 1 Hub · {{ today.today.strftime("%A, %b %-d, %Y") }}{% endblock %}
+{% block topbar_actions %}<a class="btn-primary" href="/boards/log">Quick log block <span aria-hidden="true">→</span></a>{% endblock %}
+{% block content %}
+{% set week = today.current_week %}
+{% set queue = today.queue_summary %}
+<div class="hub l1-page">
+  {% if dedicated_day %}
+  {% set day = dedicated_day %}
+  <section class="card-white l1-dedicated-today" aria-labelledby="l1-dedicated-title">
+    <div class="l1-heading">
+      <div><h2 id="l1-dedicated-title">Dedicated · today</h2><p class="l1-hint">{{ day.capacity_flag | capitalize }} day · {{ "%.1f" | format(day.available_minutes / 60) }} h available</p></div>
+      <span class="l1-actions">{% if day.is_stamina_day %}{{ l1.pill("Stamina", "purple") }}{% endif %}{% if day.has_conflict %}{{ l1.pill("Conflict", "red") }}{% endif %}<a class="text-link" href="/boards/plan#dedicated">Open plan →</a></span>
+    </div>
+    <div class="l1-dedicated-stats">
+      <div><span class="l1-label">Planned questions</span><strong>{{ day.planned_questions }} Qs</strong></div>
+      <div><span class="l1-label">Test time</span><strong>{{ "%.1f" | format(day.est_q_minutes / 60) }} h</strong></div>
+      <div><span class="l1-label">Review time</span><strong>{{ "%.1f" | format(day.est_review_minutes / 60) }} h</strong></div>
+    </div>
+    {% if dedicated_conflict %}<p class="l1-note l1-after">{{ dedicated_conflict.message }}</p>{% endif %}
+  </section>
+  {% endif %}
+  {% if week %}
+  <section class="card-white l1-overview-strip" aria-label="DOSYS 790 this week">
+    <div>
+      <h2>DOSYS 790 · Week {{ week.week_number }}{% if week.rule_status == "provisional" %}<span class="l1-pill amber l1-provisional" title="Placeholder rules until the syllabus is published">Provisional rules</span>{% endif %}</h2>
+      <div class="l1-kv" style="border:0;padding:5px 0"><span class="l1-hint">{{ week.start_date.strftime("%b %-d") }} – {{ week.end_date.strftime("%b %-d") }} · due Sun 11:59 pm ET</span><b>{{ week.completed_questions }} / {{ week.required_questions }} Qs</b></div>
+      {{ l1.progress(week.completed_questions, week.required_questions, "Questions completed this week") }}
+    </div>
+    <div><span class="l1-label">TrueLearn share</span><strong style="font-size:23px;color:{{ 'var(--blue)' if week.truelearn_ok or week.truelearn_share is none else '#a93431' }}">{{ l1.pct(week.truelearn_share) }}</strong> <span class="l1-hint">needs {{ l1.pct(week.min_truelearn_pct) }}</span></div>
+    <div><span class="l1-label">Mode this week</span>{{ l1.pill(week.required_mode | capitalize, "amber" if week.timing_warning else "blue") }}{% if week.timing_warning %}<p class="l1-hint">{{ week.untimed_questions }} untimed Qs logged in a timed week</p>{% endif %}</div>
+    <div><span class="l1-label">Weekly video</span><label class="l1-check"><input type="checkbox" class="l1-switch" data-l1-video="{{ week.week_id }}" {{ "checked" if week.video_completed }}>{{ "Complete" if week.video_completed else "Not complete" }}</label></div>
+  </section>
+  {% elif not dedicated_day %}
+  <section class="card-white" aria-label="DOSYS 790">
+    {{ l1.heading("DOSYS 790", "No DOSYS week covers today.") }}
+    {% if first_week and today.today < first_week.start_date %}
+    <p>Week 1 starts {{ first_week.start_date.strftime("%A, %b %-d, %Y") }}: {{ first_week.min_questions }} {{ first_week.required_mode }} questions. Blocks logged before then are kept but don't count.</p>
+    {% else %}
+    <p>The DOSYS 790 weeks are over. Blocks you log are still saved in your history.</p>
+    {% endif %}
+    <a class="text-link" href="/boards/plan">Check the week table →</a>
+  </section>
+  {% endif %}
+
+  <div class="l1-grid l1-overview-main">
+    <section class="card-white" aria-labelledby="l1-checklist-title">
+      <div class="l1-heading"><div><h2 id="l1-checklist-title">Today's Checklist</h2><p class="l1-hint">Ticks stay in this browser and never count toward DOSYS.</p></div><span class="l1-pill blue" data-l1-checklist-count>0 / 4 done</span></div>
+      <ol class="l1-today-list" data-l1-checklist="{{ today.today.isoformat() }}">
+        <li class="l1-task"><input type="checkbox" data-l1-task="block" aria-label="Next mandatory block">
+          <div class="l1-task-title"><strong>Next mandatory block</strong><span class="l1-hint">{% if today.next_block_hint and today.next_block_hint.remaining_questions %}{{ today.next_block_hint.remaining_questions }} {{ today.next_block_hint.required_mode }} questions left this week{% elif week %}This week's minimum is done{% else %}No DOSYS requirement today{% endif %}</span></div>
+          <a class="btn-outline" href="/boards/log">Log block →</a></li>
+        <li class="l1-task"><input type="checkbox" data-l1-task="anki" aria-label="AnKing remediation">
+          <div class="l1-task-title"><strong>AnKing remediation</strong><span class="l1-hint">{{ queue.pending }} card{{ "" if queue.pending == 1 else "s" }} waiting · {{ queue.approved_today }} / {{ queue.cap }} approved today{% if queue.overdue_paused %} · paused for the Anki backlog{% endif %}</span></div>
+          <a class="btn-outline" href="/boards/queue">Review →</a></li>
+        <li class="l1-task"><input type="checkbox" data-l1-task="omm" aria-label="OMM thread">
+          <div class="l1-task-title"><strong>OMM thread (15 min)</strong><span class="l1-hint">Daily focused osteopathic review</span></div>{{ l1.pill("15 min", "blue") }}</li>
+        <li class="l1-task"><input type="checkbox" data-l1-task="wrap" aria-label="Daily wrap-up">
+          <div class="l1-task-title"><strong>Daily wrap-up</strong><span class="l1-hint">Log every finished block and paste its missed QIDs</span></div>{{ l1.pill("5 min") }}</li>
+      </ol>
+      <a class="btn-primary l1-full" href="/boards/log">Quick Log Block →</a>
+    </section>
+
+    <div class="l1-stack">
+      <section class="card-white" aria-labelledby="l1-countdown-title">
+        {{ l1.heading("Key Countdown", "", '<a class="text-link" href="/boards/plan">Edit dates</a>' | safe) }}
+        {% for key, label, tone in (("target_exam", "COMLEX Level 1 (target)", ""), ("comsa1", "COMSAE", "warm")) if key in today.countdowns %}
+        {% set countdown = today.countdowns[key] %}
+        {% set name = countdown.name or label %}
+        <div class="l1-countdown {{ tone }}"><div><h3>{{ name }}</h3><p class="l1-hint">{{ countdown.date.strftime("%a, %b %-d, %Y") }}</p></div><strong>{% if countdown.days >= 0 %}{{ countdown.days }} day{{ "" if countdown.days == 1 else "s" }}{% else %}Past{% endif %}</strong></div>
+        {% endfor %}
+      </section>
+      <section class="card-white" aria-labelledby="l1-next-exam">
+        <div class="l1-heading"><div><h2 id="l1-next-exam">Next Upcoming Assessment</h2></div></div>
+        {% if today.next_exam %}
+        <div style="padding:10px;background:#f1f5fc;border-radius:10px"><h3>{{ today.next_exam.title }}</h3><div class="l1-kv"><span>{{ today.next_exam.event_date.strftime("%a, %b %-d") }}</span>{{ l1.pill("Today" if today.next_exam.days == 0 else (today.next_exam.days ~ " days"), "blue") }}</div></div>
+        {% else %}
+        <p class="l1-hint">No OMS-2 exams entered. <a class="text-link" href="/boards/plan#events">Add your exam dates</a> to see them here.</p>
+        {% endif %}
+      </section>
+      <section class="card-white" aria-labelledby="l1-glance">
+        <div class="l1-heading"><div><h2 id="l1-glance">At a Glance</h2></div></div>
+        <div class="l1-kv"><span>DOSYS 790 this week</span><strong>{% if week %}{{ l1.status_pill(week) }}{% else %}—{% endif %}</strong></div>
+        <div class="l1-kv"><span>Today's load</span><strong>{{ today.today_capacity | capitalize }}</strong></div>
+        <div class="l1-kv"><span>AnKing queue</span><strong>{{ queue.pending }} waiting</strong></div>
+        <div class="l1-kv"><span>Last Anki sync</span><strong>{{ last_sync }}</strong></div>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

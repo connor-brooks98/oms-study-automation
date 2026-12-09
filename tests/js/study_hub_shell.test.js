@@ -117,3 +117,61 @@ test("custom confirmation resolves only after its own action button is chosen", 
   assert.equal(message.textContent, "Saved answers will be cleared.");
   assert.equal(dialog.open, false);
 });
+
+function level1Fixture(expanded) {
+  const attributes = { "aria-controls": "l1Subnav", "aria-expanded": String(expanded) };
+  const listeners = {};
+  const toggle = {
+    getAttribute: (name) => attributes[name],
+    setAttribute: (name, value) => { attributes[name] = value; },
+    addEventListener: (type, handler) => { listeners[type] = handler; },
+    click: () => listeners.click(),
+  };
+  const subnav = { hidden: !expanded };
+  const documentRef = {
+    querySelector: (selector) => (selector === "[data-level1-toggle]" ? toggle : null),
+    getElementById: (id) => (id === "l1Subnav" ? subnav : null),
+  };
+  return { attributes, documentRef, subnav, toggle };
+}
+
+function memoryStorage(initial = {}) {
+  const values = { ...initial };
+  return { values, getItem: (key) => values[key] ?? null, setItem: (key, value) => { values[key] = value; } };
+}
+
+test("the Level 1 subnav toggles and remembers the owner's choice", () => {
+  const { attributes, documentRef, subnav, toggle } = level1Fixture(false);
+  const storage = memoryStorage();
+  shell.initializeLevel1Nav(documentRef, storage);
+  assert.equal(subnav.hidden, true);
+
+  toggle.click();
+  assert.equal(subnav.hidden, false);
+  assert.equal(attributes["aria-expanded"], "true");
+  assert.equal(attributes["aria-label"], "Hide Level 1 pages");
+  assert.equal(storage.values["study-hub:level1-nav"], "open");
+
+  toggle.click();
+  assert.equal(subnav.hidden, true);
+  assert.equal(storage.values["study-hub:level1-nav"], "closed");
+});
+
+test("a remembered open subnav reopens off Level 1 pages; a server-open one stays open", () => {
+  const remembered = level1Fixture(false);
+  shell.initializeLevel1Nav(remembered.documentRef, memoryStorage({ "study-hub:level1-nav": "open" }));
+  assert.equal(remembered.subnav.hidden, false);
+
+  const onBoards = level1Fixture(true);
+  shell.initializeLevel1Nav(onBoards.documentRef, memoryStorage({ "study-hub:level1-nav": "closed" }));
+  assert.equal(onBoards.subnav.hidden, false);
+
+  const noStorage = level1Fixture(false);
+  shell.initializeLevel1Nav(noStorage.documentRef, {
+    getItem: () => { throw new Error("blocked"); },
+    setItem: () => { throw new Error("blocked"); },
+  });
+  assert.equal(noStorage.subnav.hidden, true);
+  noStorage.toggle.click();
+  assert.equal(noStorage.subnav.hidden, false);
+});

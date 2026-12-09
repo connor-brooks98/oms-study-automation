@@ -7,6 +7,8 @@ from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from oms_hub.document_processing.lecture_intake import (
+    CONVERTED_LECTURE_SUFFIXES,
+    SLIDE_UPLOAD_SUFFIXES,
     SUPPORTED_LECTURE_SUFFIXES,
     validate_lecture_source,
 )
@@ -766,10 +768,14 @@ class StagingService:
             or "\\" in filename
         ):
             raise UploadRejected("unsafe upload filename")
-        if Path(filename).suffix.casefold() not in SUPPORTED_LECTURE_SUFFIXES:
-            raise UploadRejected(
-                "supported lecture formats: " + ", ".join(SUPPORTED_LECTURE_SUFFIXES)
-            )
+        suffix = Path(filename).suffix.casefold()
+        if kind is UploadKind.TRANSCRIPTS and suffix in CONVERTED_LECTURE_SUFFIXES:
+            raise UploadRejected(f"{suffix} files are accepted as slides only")
+        accepted = (
+            SLIDE_UPLOAD_SUFFIXES if kind is UploadKind.SLIDES else SUPPORTED_LECTURE_SUFFIXES
+        )
+        if suffix not in accepted:
+            raise UploadRejected("supported lecture formats: " + ", ".join(accepted))
 
     def _validate_content(self, kind: UploadKind, path: Path, filename: str) -> None:
         del kind  # A lecture role is independent of the source document format.

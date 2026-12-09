@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from oms_hub.db import Database
-from oms_hub.domain import StepStatus, V2StepName
+from oms_hub.domain import LectureKey, StepStatus, V2StepName
 from oms_hub.models import (
     ImportIssueModel,
     ImportRunModel,
@@ -102,6 +102,40 @@ class CatalogRepository:
                     selectinload(LectureModel.passes),
                 )
             )
+
+    def lecture_group(self, lecture_id: int) -> list[LectureModel]:
+        """Every hour of the lecture this one belongs to, first hour first.
+
+        A lecture that is not combined is a group of one.
+        """
+        with self.database.session() as session:
+            lecture = session.get(LectureModel, lecture_id)
+            if lecture is None:
+                raise KeyError(lecture_id)
+            primary_id = lecture.combined_into_id or lecture.id
+            statement = (
+                select(LectureModel)
+                .where(
+                    (LectureModel.id == primary_id)
+                    | (LectureModel.combined_into_id == primary_id)
+                )
+                .options(
+                    selectinload(LectureModel.steps),
+                    selectinload(LectureModel.passes),
+                )
+                .order_by(LectureModel.lecture_number, LectureModel.id)
+            )
+            return list(session.scalars(statement).all())
+
+    def group_keys(self, lecture_id: int) -> tuple[LectureKey, ...]:
+        """The hours of a combined lecture for filing; empty when it stands alone."""
+        group = self.lecture_group(lecture_id)
+        if len(group) < 2:
+            return ()
+        return tuple(
+            LectureKey(item.subject, item.exam_number, item.lecture_number, item.topic)
+            for item in group
+        )
 
     def list_exam_lectures(self, subject: str, exam_number: int) -> list[LectureModel]:
         with self.database.session() as session:

@@ -48,10 +48,14 @@ def _prepared_download(tmp_path):
         ),
     )
     cleaned_bytes = b"Validated cleaned transcript.\nSecond line.\n"
-    cleaned_path = build_transcript_destination(
+    filed_path = build_transcript_destination(
         settings,
         LectureKey("Cardiology", 1, 7, "Heart Failure"),
     )
+    filed_path.parent.mkdir(parents=True)
+    filed_path.write_bytes(cleaned_bytes)
+    # The Hub serves its own copy; downloads keep the OMS-II file name.
+    cleaned_path = settings.data_dir / "artifacts" / "v2" / "transcripts" / "1" / filed_path.name
     cleaned_path.parent.mkdir(parents=True)
     cleaned_path.write_bytes(cleaned_bytes)
     with app.state.database.session() as session:
@@ -63,7 +67,7 @@ def _prepared_download(tmp_path):
             immutable_source_path=str(raw_path),
             derived_sha256=hashlib.sha256(cleaned_bytes).hexdigest(),
             immutable_derived_path=str(cleaned_path),
-            canonical_derived_path=str(cleaned_path),
+            canonical_derived_path=str(filed_path),
             state="current",
             current=True,
         )

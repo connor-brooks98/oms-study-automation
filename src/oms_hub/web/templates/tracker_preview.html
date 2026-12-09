@@ -1,47 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Review tracker import · Study Hub{% endblock %}
+{% block page_title %}Review tracker import{% endblock %}
+{% block page_subtitle %}Nothing has been added yet. Approve {{ preview.source_name }} when the structure looks right.{% endblock %}
+{% block topbar_actions %}
+<span class="status-pill sh-pill {{ 'sh-pill--ok' if preview.state == 'ready' else 'sh-pill--warn' }} status-{{ 'complete' if preview.state == 'ready' else 'review' }}">{{ preview.state }}</span>
+<a class="btn-outline" href="/settings">← Settings</a>
+{% endblock %}
 {% block content %}
-<section class="page-shell sh-container tracker-preview-page">
-  <nav class="breadcrumbs" aria-label="Breadcrumb">
-    <a href="/settings">Settings</a>
-    <span aria-hidden="true">/</span>
-    <span>Tracker preview</span>
-  </nav>
-
-  <div class="page-heading sh-header">
-    <div>
-      <p class="eyebrow sh-eyebrow">Non-mutating preview</p>
-      <h1 class="sh-title">Review tracker import</h1>
-      <p class="page-summary sh-subtitle">
-        Nothing has been added yet. Review the detected structure and approve
-        <strong>{{ preview.source_name }}</strong> when it looks right.
-      </p>
-    </div>
-    <span class="status-pill sh-pill {{ 'sh-pill--ok' if preview.state == 'ready' else 'sh-pill--warn' }} status-{{ 'complete' if preview.state == 'ready' else 'review' }}">
-      {{ preview.state }}
-    </span>
+<section class="hub tracker-preview-page">
+  <div class="mini-stats" aria-label="Tracker summary">
+    <div class="metric"><span>Courses</span><strong>{{ course_count }}</strong></div>
+    <div class="metric"><span>Exams</span><strong>{{ exam_count }}</strong></div>
+    <div class="metric"><span>Lectures</span><strong>{{ preview.detected|length }}</strong></div>
+    <div class="metric"><span>Rows to review</span><strong>{{ preview.issues|length }}</strong></div>
   </div>
 
-  <section class="preview-stats" aria-label="Tracker summary">
-    <article class="preview-stat">
-      <strong>{{ course_count }}</strong>
-      <span>Courses</span>
-    </article>
-    <article class="preview-stat">
-      <strong>{{ exam_count }}</strong>
-      <span>Exams</span>
-    </article>
-    <article class="preview-stat">
-      <strong>{{ preview.detected|length }}</strong>
-      <span>Lectures</span>
-    </article>
-    <article class="preview-stat">
-      <strong>{{ preview.issues|length }}</strong>
-      <span>Rows to review</span>
-    </article>
-  </section>
-
-  <section class="card sh-card preview-change-card">
+  <section class="card-white preview-change-card">
     <div>
       <p class="mono-label">Catalog changes</p>
       <h2>What applying this tracker will do</h2>
@@ -81,14 +55,15 @@
   </section>
 
   {% if preview.issues %}
-  <section class="card sh-card preview-issues-card" aria-labelledby="tracker-issues-heading">
+  <section class="card-white preview-issues-card" aria-labelledby="tracker-issues-heading">
     <p class="mono-label">Needs review</p>
     <h2 id="tracker-issues-heading">
       {{ preview.issues|length }} ambiguous {{ "row" if preview.issues|length == 1 else "rows" }}
     </h2>
     <p>
-      Valid lectures can still be imported. These rows will remain on the
-      Review page until you assign or correct them.
+      Valid lectures can still be imported. These rows will wait under
+      Import issues on <a class="text-link" href="/processes#import-issues">Uploads &amp; processing</a>
+      until you assign or correct them.
     </p>
     <ul class="preview-issue-list">
     {% for issue in preview.issues %}
@@ -145,7 +120,7 @@
     </div>
   </section>
 
-  <section class="card sh-card preview-approval">
+  <section class="card-white preview-approval">
     <div>
       <p class="mono-label">Approval</p>
       <h2>

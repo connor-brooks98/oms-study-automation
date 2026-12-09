@@ -44,7 +44,7 @@ current runtime acceptance work; do not install tools or change host policy now.
 
 ### 2026-09-02 — Board competency tracker (NBOME COMLEX / USMLE)
 
-**Status:** Idea
+**Status:** Idea. The Level 1 Hub MVP 1 (block log, DOSYS 790 compliance, missed-QID → AnKing queue) is built: see the [plan](superpowers/plans/2026-12-06-study-hub-shell-and-level1-mvp1.md) and [rollout guide](operations/level1-hub-rollout.md). Blueprint analytics and the assessment log are MVP 2, built on 2026-12-08 ([spec](specs/level1/mvp_2_technical_spec_analytics_feb_2025_blueprint_assessments.md); [rollout notes](operations/level1-hub-rollout.md#mvp-2-analytics-assessments-and-related-cards)).
 
 Use the NBOME COMLEX Level 1 blueprint and a separate USMLE Step 1 content framework for a board-prep tracker. The original "NBME Level 1" wording conflated two exams; corrected during 2026-09-11 planning. As practice questions are completed, update performance by competency or topic so strong and weak areas are visible and study time can be directed toward the areas needing the most work.
 
@@ -73,6 +73,26 @@ Candidate dataset inspected on 2026-09-02:
 - Snapshot: commit `82cde8725a0a4136928f666fc9ad9cde07714e62`
 - `questions.json`: 3,671 unique USMLE Step 1-style medical questions; SHA-256 `7fe152c74584172262cf9a178b083a8b95a54afedca0ca322c0f1a5e495abeec`
 - Not ingested. The repository provides no verified provenance or license for the apparent UWorld-derived content; use requires a source or export Connor is authorized to store and process.
+
+### 2026-12-07 — Related-card suggestions for missed TrueLearn questions
+
+**Status:** Implemented in Level 1 MVP 2 (built 2026-12-08, not yet deployed). See the [plan's as-built notes](superpowers/plans/2026-12-08-level1-mvp2-analytics-assessments.md#as-built-dec-8-2026) and the [rollout guide](operations/level1-hub-rollout.md#mvp-2-analytics-assessments-and-related-cards). Decisions made: the search uses the takeaway and block topic only, and the Log page does not accept pasted explanation text. Suggestions are capped at 10 per miss and go through the existing approval queue. AMBOSS misses get none.
+
+Missed-QID lookup in MVP 1 matches AnKing QID tags exactly. A read-only check of Connor's collection on 2026-12-07 found 7,620 Level 1 UWorld QID tags but no Level 1 COMBANK/TrueLearn QID tags; the only TrueLearn QIDs are Step 2 COMBANK (247) and COMAT (258). DOSYS 790 needs at least half the questions from TrueLearn, so about half of all misses will show "No AnKing match". AnKing may add Level 1 TrueLearn tags later; the monthly `anki-export` would pick them up with no code change once the tag shape is added to the parser fixture.
+
+Core behavior: when a missed question has no exact match, suggest cards with `findNotes` limited to `#AK_Step1_v12` notes, searching the words of the miss's takeaway, block topic and system tag. Label the results "Related, not a QID match", cap them (about 10 per miss), and send any the user approves through the existing queue, so the 10-a-day cap and the overdue-backlog pause still apply. `findNotes` is already on the allowed AnkiConnect list; no new Anki permission is needed.
+
+Prior art: the AnkiWeb add-on "TrueLearn → AnKing: Find, Preview & Unsuspend Cards (Beta)" (code `1617452104`, https://ankiweb.net/shared/info/1617452104) does the same two steps from a Chrome extension: exact TrueLearn QID tag first, then keyword matching on the captured question and explanation. Its exact matches use the same AnKing tags, so it finds no more Level 1 exact matches than the Hub. Its unsuspend acts in Anki directly, outside the Hub's daily cap, backlog pause and history. Its Chrome extension is installed unpacked in Developer mode from a Google Drive ZIP (not the Chrome Web Store). It needs Anki 26.9.2 or later and is in beta. Using it alongside the Hub is Connor's choice; this entry does not install it.
+
+Decided during implementation: search the takeaway and block topic only (the Hub never stores explanations), drop the last term until something matches, cap at 10 per miss, and accept no pasted explanation text.
+
+### 2026-12-09 — Calendar sync uses the ICS feed, not a push endpoint
+
+**Status:** Implemented in Level 1 MVP 3 (built 2026-12-09, not yet deployed). See the [plan's as-built notes](superpowers/plans/2026-12-09-level1-mvp3-dedicated-pacing-calendar.md#as-built-dec-9-2026) and the [rollout guide](operations/level1-hub-rollout.md#mvp-3-dedicated-pacing-and-calendar-sync).
+
+The Hub reads Connor's OMS-2 school calendar from its ICS feed. `oms-hub boards calendar-sync` pulls it every 6 hours, read-only. The feed URL is stored in the keychain.
+
+The token-based push endpoint was not built. In that design, a script on the Mac would POST events to the Hub with an API token. The ICS pull needs no token and no new listener, and the Hub never writes to any calendar. If the feed ever stops being available, a push endpoint is the fallback.
 
 ### 2026-09-08 — Google AI cloud API integration
 

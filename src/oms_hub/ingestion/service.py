@@ -159,7 +159,7 @@ class IngestionService:
 
     def _source_text(self, path: Path, filename: str) -> tuple[str, str]:
         suffix = Path(filename).suffix.casefold()
-        if suffix == ".pptx":
+        if suffix in {".pptx", ".ppsx"}:
             return self._pptx_text(path)
         if suffix in {".txt", ".md"}:
             return self._transcript_text(path)

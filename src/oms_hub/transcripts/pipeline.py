@@ -31,7 +31,7 @@ from oms_hub.routing import (
     expanded_path,
 )
 from oms_hub.transcripts.cleaner import TranscriptCleaner
-from oms_hub.transcripts.prompt import ApprovedPrompt, PromptLoader
+from oms_hub.transcripts.prompt import ApprovedPrompt, PromptSource
 
 
 class TranscriptValidationError(RuntimeError):
@@ -60,7 +60,7 @@ class TranscriptPipeline:
         self,
         database: Database,
         settings: Settings,
-        prompt: PromptLoader,
+        prompt: PromptSource,
         cleaner: TranscriptCleaner,
         artifact_writes: ArtifactWriteCoordinator | None = None,
     ):
@@ -150,6 +150,7 @@ class TranscriptPipeline:
                     lecture.lecture_number,
                     lecture.topic,
                 ),
+                self.catalog.group_keys(lecture.id),
             )
             revision = self.repository.update_transcript_revision(
                 revision.id,
@@ -233,7 +234,7 @@ class TranscriptPipeline:
                         revision.lecture_id,
                         V2StepName.TRANSCRIPT_FILED,
                         StepStatus.COMPLETE,
-                        "Cleaned transcript filed on the NUC",
+                        "Cleaned transcript filed in the OMS-II lecture folder",
                     )
                     claim.assert_owned()
                     return self.repository.finish_revision(

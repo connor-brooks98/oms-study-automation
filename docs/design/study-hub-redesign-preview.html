@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Study Hub — redesign preview</title>
+<style>
+  :root {
+    --bg-page: #ffffff;
+    --bg-sidebar: #f8f8f8;
+    --bg-card-soft: #f7f7f9;
+    --bg-slot: #f4f4f4;
+    --bg-input: #f7f7fa;
+    --bg-ai: #e4e9ff;
+    --bg-ai-tag: #e3e8ff;
+
+    --ink-body: #080808;
+    --ink-strong: #111111;
+    --ink-meta: #222222;
+    --ink-muted: #666666;
+    --ink-nav: #777777;
+    --ink-secondary: #888888;
+    --ink-subtle: #999999;
+    --ink-placeholder: #aaaaaa;
+
+    --line: #eeeeee;
+    --line-sidebar: #e5e5e5;
+    --line-strong: #dddddd;
+
+    --blue: #2962ff;
+    --blue-progress: #2862ff;
+    --blue-hover: #2456ff;
+    --blue-ai: #3864ff;
+    --blue-uploading: #7899ff;
+
+    --teal: #00bfa5;
+    --warm: #f5b863;
+    --warm-text: #d59953;
+    --alert: #e44335;
+
+    --shadow-row: 0 4px 15px rgba(17, 17, 17, 0.04);
+    --shadow-card: 0 14px 35px rgba(17, 17, 17, 0.06);
+    --shadow-input: inset 0 2px 0 #d9d9d9;
+
+    --radius-pill: 30px;
+    --radius-card: 24px;
+    --radius-row: 15px;
+    --radius-input: 12px;
+    --radius-slot: 10px;
+    --radius-tag: 6px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg-page);
+    color: var(--ink-body);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .app {
+    display: grid;
+    grid-template-columns: 232px 1fr;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--line-sidebar);
+    padding: 24px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 8px 22px;
+    text-decoration: none;
+    color: var(--ink-strong);
+  }
+
+  .brand-name {
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+  }
+
+  .search-wrap {
+    position: relative;
+    margin-bottom: 20px;
+  }
+
+  .search-wrap svg {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--ink-placeholder);
+    pointer-events: none;
+  }
+
+  .search-input {
+    width: 100%;
+    background: var(--bg-page);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 12px 9px 34px;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink-strong);
+    outline: none;
+    transition: border-color 150ms ease;
+  }
+
+  .search-input::placeholder {
+    color: var(--ink-placeholder);
+  }
+
+  .search-input:focus {
+    border-color: var(--blue);
+  }
+
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    color: var(--ink-strong);
+    cursor: pointer;
+    text-align: left;
+    transition: background 150ms ease, color 150ms ease;
+  }
+
+  .nav-item:hover {
+    background: #efefef;
+  }
+
+  .nav-item.active {
+    background: var(--blue);
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .ai-pill {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: var(--radius-tag);
+    background: var(--bg-ai-tag);
+    color: var(--blue-ai);
+  }
+
+  .nav-item.active .ai-pill {
+    background: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+  }
+
+  .sidebar-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .sidebar-footer button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--ink-secondary);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: color 150ms ease, background 150ms ease;
+  }
+
+  .sidebar-footer button:hover {
+    color: var(--ink-strong);
+    background: #efefef;
+  }
+
+  /* Main Workspace */
+  .main {
+    padding: 28px 36px 40px;
+    max-width: 1200px;
+    width: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* Top Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bg-page);
+  }
+
+  .topbar-left h1 {
+    font-size: 20px;
+    line-height: 26px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--ink-strong);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--blue);
+    color: #ffffff;
+    border: none;
+    border-radius: var(--radius-pill);
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 180ms ease, background 150ms ease;
+  }
+
+  .btn-primary:hover {
+    background: var(--blue-hover);
+    transform: translateY(-1px);
+  }
+
+  .btn-primary:active {
+    transform: translateY(0);
+  }
+
+  .user-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 16px;
+    border-left: 1px solid var(--line);
+  }
+
+  .avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .user-meta {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .user-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-strong);
+    line-height: 16px;
+  }
+
+  .user-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--ink-subtle);
+  }
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--teal);
+  }
+
+  /* Workspace Grid */
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--bg-card-soft);
+    border-radius: var(--radius-card);
+    padding: 24px;
+  }
+
+  .card-white {
+    background: var(--bg-page);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: 24px;
+  }
+
+  .card-ai {
+    background: var(--bg-ai);
+    border-radius: var(--radius-card);
+    padding: 24px;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .card-title {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+    color: var(--ink-strong);
+  }
+
+  .badge-auto {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--teal);
+    background: rgba(0, 191, 165, 0.1);
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+  }
+
+  /* Upload Dropzone */
+  .dropzone {
+    background: var(--bg-page);
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius-row);
+    padding: 24px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 180ms ease, background 180ms ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dropzone:hover,
+  .dropzone.dragover {
+    border-color: var(--blue);
+    background: #f5f8ff;
+  }
+
+  .dropzone-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--bg-card-soft);
+    color: var(--ink-strong);
+    display: grid;
+    place-items: center;
+    margin-bottom: 2px;
+  }
+
+  .dropzone-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-strong);
+  }
+
+  .dropzone-sub {
+    font-size: 12px;
+    color: var(--ink-subtle);
+  }
+
+  .quick-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .btn-outline {
+    background: var(--bg-page);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    padding: 7px 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-meta);
+    cursor: pointer;
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+
+  .btn-outline:hover {
+    border-color: var(--ink-strong);
+    background: var(--bg-card-soft);
+  }
+
+  /* Filter Pills */
+  .filters {
+    display: flex;
+    gap: 8px;
+  }
+
+  .filter-pill {
+    border: 1px solid var(--line);
+    background: var(--bg-page);
+    color: var(--ink-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .filter-pill.active {
+    background: var(--ink-strong);
+    color: #ffffff;
+    border-color: var(--ink-strong);
+  }
+
+  /* File Rows */
+  .file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .file-row {
+    display: grid;
+    grid-template-columns: 36px 1fr auto auto;
+    align-items: center;
+    gap: 14px;
+    background: var(--bg-page);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-row);
+    padding: 13px 16px;
+    box-shadow: var(--shadow-row);
+    transition: transform 200ms ease, box-shadow 200ms ease;
+    animation: settleIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .file-row:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(17, 17, 17, 0.07);
+  }
+
+  @keyframes settleIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .file-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--ink-strong);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    letter-spacing: -0.2px;
+  }
+
+  .file-badge.txt {
+    background: var(--bg-ai);
+    color: var(--blue-ai);
+  }
+
+  .file-info {
+    min-width: 0;
+  }
+
+  .file-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-meta {
+    font-size: 11px;
+    color: var(--ink-subtle);
+    margin-top: 2px;
+  }
+
+  .status-tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: var(--radius-tag);
+    white-space: nowrap;
+  }
+
+  .status-tag.converted {
+    background: rgba(0, 191, 165, 0.1);
+    color: var(--teal);
+  }
+
+  .status-tag.converting {
+    background: rgba(120, 153, 255, 0.16);
+    color: var(--blue);
+  }
+
+  .status-tag.transcript {
+    background: var(--bg-ai-tag);
+    color: var(--blue-ai);
+  }
+
+  .file-date {
+    font-size: 11px;
+    color: var(--ink-subtle);
+    text-align: right;
+    min-width: 62px;
+  }
+
+  /* Lecture Pass Tracker */
+  .pass-summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .pass-count {
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 600;
+    letter-spacing: -0.8px;
+    color: var(--ink-strong);
+  }
+
+  .pass-count span {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--ink-subtle);
+    letter-spacing: 0;
+  }
+
+  .due-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--warm-text);
+  }
+
+  .progress-bar {
+    display: flex;
+    gap: 3px;
+    height: 7px;
+    margin-bottom: 20px;
+  }
+
+  .progress-seg {
+    border-radius: 4px;
+    transition: width 400ms ease;
+  }
+
+  .seg-blue { background: var(--blue-progress); }
+  .seg-warm { background: var(--warm); }
+  .seg-empty { background: var(--line); flex: 1; }
+
+  .lecture-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .lecture-item {
+    background: var(--bg-page);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .lecture-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-strong);
+  }
+
+  .lecture-sub {
+    font-size: 11px;
+    color: var(--ink-subtle);
+    margin-top: 2px;
+  }
+
+  .pass-dots {
+    display: flex;
+    gap: 6px;
+  }
+
+  .pass-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid var(--line-strong);
+    background: var(--bg-page);
+    color: var(--ink-subtle);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .pass-btn:hover {
+    border-color: var(--blue);
+    color: var(--blue);
+  }
+
+  .pass-btn.done {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+  }
+
+  /* AI Quick Card */
+  .ai-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .ai-tag-white {
+    background: #ffffff;
+    color: var(--blue-ai);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 7px;
+    border-radius: var(--radius-tag);
+  }
+
+  .ai-bubble {
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 13px 15px;
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--ink-strong);
+    margin-bottom: 12px;
+  }
+
+  .ai-input-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .ai-input {
+    flex: 1;
+    background: #ffffff;
+    border: 1px solid rgba(56, 100, 255, 0.18);
+    border-radius: var(--radius-input);
+    padding: 10px 13px;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--ink-strong);
+    outline: none;
+  }
+
+  .ai-input::placeholder {
+    color: var(--ink-placeholder);
+  }
+
+  .btn-send {
+    background: var(--blue-hover);
+    color: #ffffff;
+    border: none;
+    border-radius: var(--radius-input);
+    padding: 0 14px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Responsive */
+  @media (max-width: 1024px) {
+    .workspace-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .app {
+      grid-template-columns: 1fr;
+    }
+    .sidebar {
+      border-right: none;
+      border-bottom: 1px solid var(--line-sidebar);
+      padding: 16px;
+      gap: 12px;
+    }
+    .nav-group {
+      flex-direction: row;
+      overflow-x: auto;
+    }
+    .sidebar-footer, .search-wrap {
+      display: none;
+    }
+    .main {
+      padding: 16px;
+    }
+    .topbar {
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .user-chip {
+      border-left: none;
+      padding-left: 0;
+    }
+    .file-row {
+      grid-template-columns: 34px 1fr auto;
+    }
+    .file-date {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation: none !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  /* Study Hub-specific refinements; preserve the supplied layout and palette. */
+  [hidden] { display: none !important; }
+  .app { grid-template-columns: 232px minmax(0,1fr); }
+  .sidebar { position: sticky; top: 0; height: 100vh; }
+  .brand { padding-bottom: 24px; }
+  .nav-group { gap: 5px; }
+  .nav-label { font-size: 10px; font-weight: 700; color: var(--ink-secondary); letter-spacing: .08em; text-transform: uppercase; padding: 8px 12px 5px; }
+  .sidebar-footer { margin-top: auto; }
+  .sidebar-footer .nav-item { color: var(--ink-strong); width: 100%; }
+  .sidebar-footer .nav-item.active { color: white; background: var(--blue); }
+  .sidebar-note { font-size: 11px; line-height: 1.6; color: var(--ink-muted); padding: 12px; }
+  .main { max-width: 1510px; min-width: 0; }
+  .topbar { gap: 16px; min-height: 74px; }
+  .topbar-left p { font-size: 12px; color: var(--ink-muted); margin-top: 4px; }
+  .avatar { display: grid; place-items: center; background: var(--bg-ai); color: var(--blue); font-size: 11px; font-weight: 700; flex: none; }
+  .preview-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .045em; color: var(--ink-muted); white-space: nowrap; }
+  .page { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .page-intro { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+  .page-intro h2 { font-size: 28px; letter-spacing: -1px; margin-bottom: 5px; }
+  .sub, .hint { font-size: 12px; line-height: 1.6; color: var(--ink-muted); }
+  .section-label { color: var(--ink-muted); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 8px; }
+  .workspace-grid { grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); }
+  .stack, .card, .card-white, .card-ai, .file-list { min-width: 0; }
+  .card-header { gap: 12px; flex-wrap: wrap; }
+  .card-title { font-weight: 700; }
+  .badge-auto { color: #087e70; }
+  .status-tag.converted { color: #087e70; }
+  .status-tag.attention { background: #fff1da; color: #9b5d16; }
+  .status-tag.neutral { background: #f1f1f3; color: #666; }
+  .due-pill { color: #915f1e; }
+  .file-date,.file-meta,.lecture-sub,.dropzone-sub,.user-status,.pass-count span { color: var(--ink-muted); }
+  .file-row { width: 100%; text-align: left; font-family: inherit; color: inherit; cursor: pointer; grid-template-columns: 36px minmax(0,1fr) auto; gap: 11px; }
+  .file-row .file-name { white-space: normal; overflow-wrap: anywhere; }
+  .file-row .file-meta { line-height: 1.5; }
+  .file-badge.course { background: #e8edff; color: var(--blue); }
+  .file-badge.lecture { background: #f0f2f6; color: #3d465b; }
+  .file-badge.practice { background: #e8f6f2; color: #087e70; }
+  .text-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; color: var(--blue); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .text-link:hover { text-decoration: underline; }
+  .card-bottom { margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .lecture-item { flex-wrap: wrap; }
+  .lecture-item > div:first-child { min-width: 0; }
+  .lecture-title { line-height: 1.45; }
+  .pass-dots { gap: 3px; flex: none; }
+  .pass-btn { width: 22px; height: 23px; border-radius: 6px; font-size: 10px; }
+  .pass-summary { gap: 8px; }
+  .progress-bar { gap: 0; overflow: hidden; background: #e3e5e9; border-radius: 10px; }
+  .seg-empty { background: transparent; }
+  .context-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; }
+  .context-row select, .field select, .field input { background: white; border: 1px solid var(--line-strong); border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 12px; color: var(--ink-strong); min-width: 0; }
+  .context-row select { flex: 1; }
+  .action-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mini-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+  .metric { border: 1px solid var(--line); padding: 17px 18px; border-radius: 16px; background: white; }
+  .metric strong { display: block; font-size: 26px; letter-spacing: -.9px; margin: 5px 0; }
+  .metric span { font-size: 11px; color: var(--ink-muted); }
+  .plan-card { display: flex; flex-direction: column; gap: 12px; }
+  .plan-card .ai-header { margin: 0; flex-wrap: wrap; }
+  .plan-card .ai-bubble { margin: 0; }
+  .plan-tag { padding: 4px 7px; font-size: 10px; border-radius: 6px; font-weight: 700; color: #4659ad; background: #fff; }
+  .plan-card .btn-primary { align-self: flex-start; }
+  .course-panel { border: 1px solid var(--line); border-radius: 15px; overflow: hidden; margin-top: 10px; }
+  .course-panel summary { list-style: none; cursor: pointer; padding: 16px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+  .course-panel summary::-webkit-details-marker { display:none; }
+  .course-panel summary::after { content: '›'; margin-left: auto; color: var(--ink-muted); font-size: 21px; transition: transform .15s; }
+  .course-panel[open] summary::after { transform: rotate(90deg); }
+  .course-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--blue); flex: none; }
+  .course-panel .course-body { padding: 0 14px 14px; }
+  .exam-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; font-size: 12px; font-weight: 600; }
+  .artifact-flags { display:flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .artifact-flags span { border-radius: 5px; background:#f1f3f6; font-size: 10px; color:#526076; padding:3px 6px; }
+  .artifact-flags .ready { color:#087e70; background:#e5f4ef; }
+  .empty-state { padding: 20px 4px; color: var(--ink-muted); font-size: 13px; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .field { display: flex; flex-direction: column; gap: 7px; font-size: 12px; font-weight: 600; min-width:0; }
+  .setting-line { display:flex; gap:16px; align-items:center; justify-content:space-between; padding: 15px 0; border-top:1px solid var(--line); }
+  .setting-line h3 { font-size: 13px; margin-bottom: 4px; }
+  .setting-line p { font-size: 12px; line-height:1.5; color:var(--ink-muted); }
+  .timeline { display:flex; flex-direction:column; gap: 12px; }
+  .timeline .lecture-item { padding: 14px; }
+  .timeline .lecture-item strong { font-size: 13px; }
+  .milestone-date { font-size: 12px; font-weight: 600; color:var(--blue); }
+  .notice { border: 1px solid #e1e7fd; background:#f4f6ff; padding: 14px 16px; border-radius:14px; font-size:12px; line-height:1.6; color:#3c4d80; }
+  dialog { border: 1px solid var(--line); border-radius: 24px; background: white; color:var(--ink-strong); margin: auto; width: min(600px,calc(100% - 32px)); max-height: 88vh; overflow:auto; padding: 24px; box-shadow: 0 24px 80px #1112; }
+  dialog::backdrop { background: #14223d55; backdrop-filter: blur(2px); }
+  .dialog-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:18px; }
+  .dialog-header h2 { font-size: 21px; letter-spacing:-.5px; }
+  .dialog-body { display:flex; flex-direction:column; gap:16px; }
+  .close-btn { cursor:pointer; border:1px solid var(--line); border-radius:50%; background:white; width:32px; height:32px; font-size:20px; flex:none; }
+  .dialog-body .dropzone { cursor:default; }
+  .dialog-body .file-row { cursor:default; }
+  .dialog-footer { margin-top:18px; display:flex; justify-content:flex-end; }
+  .toast { position: fixed; right: 24px; bottom: 24px; max-width: calc(100% - 48px); padding: 13px 17px; border-radius: 12px; background: #202533; color: white; font-size:12px; box-shadow:var(--shadow-card); z-index:10; }
+  button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+  @media (max-width: 1100px) { .workspace-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 768px) {
+    .app { grid-template-columns: minmax(0,1fr); }
+    .sidebar { position:static; height:auto; }
+    .sidebar-footer { display: flex; border:0; padding:0; }
+    .sidebar-footer .nav-item { width:auto; }
+    .sidebar-note,.nav-label { display:none; }
+    .nav-group { display:flex; flex-wrap:wrap; overflow:visible; }
+    .brand { padding-bottom: 12px; }
+    .search-wrap { display:block; margin-bottom:10px; }
+    .main { gap:16px; }
+    .page,.stack,.workspace-grid { gap:16px; }
+    .topbar { padding:14px; }
+    .topbar-right { gap:8px; flex-wrap:wrap; }
+    .card,.card-white,.card-ai { padding:18px; }
+    .nav-item { padding:8px 10px; font-size:12px; }
+    .mini-stats { grid-template-columns:1fr; gap:8px; }
+    .metric { padding:12px 14px; }
+    .metric strong { font-size:22px; }
+    .form-grid { grid-template-columns:1fr; }
+    .file-row { grid-template-columns:34px minmax(0,1fr) auto; padding:11px; }
+    .page-intro h2 { font-size:24px; }
+  }
+  @media (max-width: 380px) { .file-row { grid-template-columns:34px minmax(0,1fr); }.file-row .status-tag { grid-column:2; justify-self:start; } .preview-label { display:none; } }
+  /* Individual lecture pages reuse the dashboard grid and upload card. */
+  .lecture-breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:10px; color:var(--ink-muted); font-size:12px; }
+  .source-list { display:flex; flex-direction:column; gap:10px; }
+  .source-item { border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .source-header { display:flex; align-items:center; gap:11px; min-width:0; }
+  .source-header .file-info { min-width:0; flex:1; }
+  .source-header .file-name { white-space:normal; overflow-wrap:anywhere; }
+  .source-actions { display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
+  .source-actions .btn-outline { font-size:11px; padding:7px 10px; text-decoration:none; }
+  .source-actions button:disabled { opacity:.45; cursor:not-allowed; }
+  .remove-source { border:1px solid var(--line); background:var(--bg-page); color:var(--ink-muted); border-radius:8px; padding:5px 8px; font:inherit; font-size:11px; cursor:pointer; flex:none; }
+  .remove-source:hover { color:#b42318; border-color:#efb5b1; }
+/* Selected Level 1 layouts. Scoped to preserve the rest of Study Hub. */
+.l1-nav-head{display:flex;align-items:center;gap:2px;border-radius:10px}
+.l1-nav-head.is-level{background:#e8efff}
+.l1-nav-head .nav-item{flex:1;min-width:0}
+.l1-chevron{background:transparent;border:0;color:var(--blue);cursor:pointer;padding:10px;border-radius:8px;font-size:14px}
+.l1-subnav{display:flex;flex-direction:column;gap:3px;margin:5px 0 12px 13px;border-left:1px solid #dce3ec;padding-left:8px}
+.l1-subnav .nav-item{font-size:12px;padding:9px 8px;min-height:35px;line-height:1.35;white-space:normal;align-items:center;text-align:left}
+.l1-subnav .nav-item:before{content:'';width:6px;height:6px;border-radius:50%;background:#9daac0;flex:none}
+.l1-subnav .nav-item.active:before{background:#fff}
+.l1-page{gap:16px!important}
+.l1-page .card-white,.l1-page .card{padding:19px;border-radius:15px}
+.l1-page h2{font-size:17px;font-weight:700;letter-spacing:-.4px;line-height:1.35}
+.l1-page h3{font-size:14px;font-weight:700;line-height:1.4}
+.l1-page p{line-height:1.5}
+.l1-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.l1-heading>div{min-width:0}
+.l1-hint{color:var(--ink-muted);font-size:11px;line-height:1.5}
+.l1-label{color:var(--ink-muted);display:block;font-size:11px;font-weight:600;margin-bottom:6px}
+.l1-pill{background:#eef2f7;color:#47617e;padding:5px 9px;border-radius:7px;font-size:11px;font-weight:650;white-space:nowrap;display:inline-block}
+.l1-pill.blue{background:#e8efff;color:#1550d3}
+.l1-pill.green{background:#e0f5ef;color:#087c6a}
+.l1-pill.amber{background:#fff2da;color:#925a12}
+.l1-pill.red{background:#ffebea;color:#a93431}
+.l1-pill.purple{background:#eee9ff;color:#6944ab}
+.l1-grid{display:grid;gap:14px;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start}
+.l1-grid.equal{grid-template-columns:repeat(2,minmax(0,1fr))}
+.l1-grid.queue{grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr)}
+.l1-stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+.l1-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.l1-metric{border:1px solid var(--line);padding:16px;border-radius:13px;background:#fff;min-width:0}
+.l1-metric strong{display:block;font-size:23px;margin:7px 0;line-height:1.15;letter-spacing:-.5px}
+.l1-progress{height:9px;background:#e4e8ee;border-radius:20px;overflow:hidden}
+.l1-progress>span{display:block;height:100%;background:var(--blue);border-radius:20px}
+.l1-overview-strip{display:grid;grid-template-columns:minmax(170px,2.5fr) minmax(80px,.7fr) minmax(135px,1fr) minmax(110px,.8fr);gap:16px;align-items:center}
+.l1-overview-strip>div:not(:first-child){border-left:1px solid var(--line);padding-left:16px}
+.l1-overview-main{grid-template-columns:minmax(0,1.75fr) minmax(0,1fr)}
+.l1-today-list{list-style:none;counter-reset:steps;display:flex;flex-direction:column;gap:12px;margin:15px 0 22px;padding:0}
+.l1-task{counter-increment:steps;position:relative;display:flex;gap:12px;align-items:center;margin-left:37px;padding:15px;border:1px solid var(--line);border-radius:12px;background:#f8f9fb}
+.l1-task:before{content:counter(steps);position:absolute;left:-37px;width:24px;height:24px;display:grid;place-items:center;font-size:12px;background:#e7ebf0;border-radius:50%;color:#53617b;font-weight:700}
+.l1-task:not(:last-child):after{content:'';position:absolute;left:-25px;top:calc(50% + 12px);height:calc(100% + 12px);width:1px;background:#d7dde7}
+.l1-task:first-child{background:#edf2ff;border-color:#dce6ff}
+.l1-task:first-child:before{background:var(--blue);color:#fff}
+.l1-task input,.l1-check input{accent-color:var(--blue);width:17px;height:17px;flex:none}
+.l1-task .l1-task-title{flex:1;min-width:0}
+.l1-task-title strong{font-size:13px;display:block;margin-bottom:3px}
+.l1-task:has(input:checked) .l1-task-title strong{text-decoration:line-through;color:#77849a}
+.l1-full{width:100%;justify-content:center}
+.l1-countdown{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px;background:#e2f5f3;border-radius:10px;margin:8px 0}
+.l1-countdown.warm{background:#fff4de}
+.l1-countdown strong{font-size:20px;color:#087c6a;white-space:nowrap}
+.l1-countdown.warm strong{color:#a26012}
+.l1-kv{display:flex;justify-content:space-between;align-items:center;gap:7px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}
+.l1-kv:last-child{border-bottom:0}
+.l1-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.l1-form.six{grid-template-columns:1.25fr .7fr .7fr 1.25fr 1.25fr 1.15fr}
+.l1-form.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.l1-field{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;min-width:0}
+.l1-field input,.l1-field select,.l1-field textarea,.l1-input{border:1px solid var(--line-strong);background:white;color:var(--ink-strong);padding:8px 10px;min-width:0;width:100%;font:inherit;font-size:12px;border-radius:8px;box-sizing:border-box}
+.l1-field textarea{resize:vertical;min-height:90px;line-height:1.5}
+.l1-field input:disabled{background:#f0f2f6}
+.l1-check{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:500}
+.l1-seg{display:flex;align-items:stretch;background:#f0f2f5;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}
+.l1-seg button{flex:1;border:0;background:transparent;color:var(--ink-strong);padding:8px 7px;font:inherit;font-size:11px;font-weight:600;cursor:pointer;white-space:normal}
+.l1-seg button.selected{background:var(--blue);color:white}
+.l1-form-foot{margin-top:12px;display:flex;align-items:end;gap:10px}
+.l1-form-foot .l1-field{flex:1}
+.l1-review-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr) minmax(0,1.6fr);gap:15px}
+.l1-match{background:#edf9f5;border:1px solid #d9eee8;border-radius:10px;padding:12px;min-width:0;max-height:220px;overflow:auto}
+.l1-match button{display:block;text-align:left;width:100%;border:0;border-bottom:1px solid #d2e9e0;background:transparent;padding:8px 2px;font-size:11px;cursor:pointer;overflow-wrap:anywhere}
+.l1-match button.selected{font-weight:700;color:#1550d3}
+.l1-table-wrap{overflow:auto;max-width:100%;min-width:0}
+.l1-table{border-collapse:collapse;width:100%;font-size:11px;text-align:left}
+.l1-table th{background:#f0f2f6;color:#354157;padding:9px 9px;white-space:nowrap;font-weight:650}
+.l1-table td{padding:10px 9px;border-bottom:1px solid #e8ebf0;vertical-align:middle}
+.l1-table tr:nth-child(even) td{background:#fafbfc}
+.l1-table tr.l1-selected td{background:#e7efff}
+.l1-table td .text-link{font-size:11px}
+.l1-table .l1-hint{font-size:10px}
+.l1-table .l1-input{min-width:70px;padding:6px;font-size:11px}
+.l1-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.l1-filters select,.l1-filters input{max-width:160px}
+.l1-queue-item{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;cursor:pointer;gap:10px}
+.l1-queue-item.selected{background:#e8f0ff;border-color:#99b5fb}
+.l1-queue-item strong{font-size:13px;display:block;margin-bottom:3px}
+.l1-queue-list{display:flex;flex-direction:column;gap:9px}
+.l1-card-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:9px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.l1-card-row input{accent-color:var(--blue);width:17px;height:17px}
+.l1-card-row strong{display:block;font-size:12px}
+.l1-card-row:has(input:disabled){color:#7b8495}
+.l1-chart{display:block;width:100%;height:auto;max-height:240px}
+.l1-analytics-top{display:grid;grid-template-columns:minmax(155px,.3fr) minmax(0,1.7fr);gap:14px;align-items:start}
+.l1-data-switch{width:100%;border:1px solid var(--line);border-radius:11px;padding:14px;text-align:left;background:#eef4ff;font:inherit;cursor:pointer;display:block}
+.l1-data-switch.alt{background:#e6f6f3}
+.l1-data-switch.active{border-color:#75a0ff;box-shadow:0 0 0 1px #75a0ff}
+.l1-data-switch b{display:block;font-size:24px;margin:6px 0}
+.l1-heat{min-width:650px;font-size:10px;text-align:center}
+.l1-heat th,.l1-heat td{padding:7px 4px;border:1px solid white}
+.l1-heat th:first-child,.l1-heat td:first-child{text-align:left;white-space:nowrap}
+.l1-heat small{display:block;font-size:9px;color:#526078}
+.l1-heat td.low{background:#fbe3e0}.l1-heat td.mid{background:#fff0ce}.l1-heat td.good{background:#e4f2d9}.l1-heat td.high{background:#cdeee6}.l1-heat td.unknown{background:#edf0f5;color:#7d889c}
+.l1-weak-list{display:flex;flex-direction:column;gap:8px}
+.l1-clearance{padding:12px;background:#f3f6fc;border-radius:10px}
+.l1-assess-fields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.l1-assess-grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.l1-small-table td,.l1-small-table th{padding:7px 5px}
+.l1-small-table td:first-child{min-width:100px}
+.l1-date-slider{accent-color:var(--blue);width:100%;margin:16px 0}
+.l1-switch{width:38px;height:22px;appearance:none;background:#c9d2df;border-radius:22px;position:relative;cursor:pointer;flex:none;margin:0}
+.l1-switch:before{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:white;transition:transform .15s}
+.l1-switch:checked{background:var(--blue)}
+.l1-switch:checked:before{transform:translateX(16px)}
+.l1-page button:disabled{opacity:.45;cursor:not-allowed}
+.l1-note{padding:11px;border-radius:9px;background:#fff4dd;border:1px solid #f5e0b9;color:#875b18;font-size:11px;line-height:1.5}
+.l1-page .btn-outline,.l1-page .btn-primary{font-size:12px;justify-content:center}
+.l1-page .l1-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.l1-page .l1-actions.end{justify-content:flex-end}
+.l1-preview-note{color:#718096;font-size:11px;padding:0 2px}
+@media(max-width:1250px){.l1-form.six{grid-template-columns:repeat(3,minmax(0,1fr))}.l1-overview-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.l1-review-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.l1-review-grid>div:last-child{grid-column:1/-1}.l1-analytics-top{grid-template-columns:1fr}.l1-analytics-top>.l1-stack{flex-direction:row}.l1-data-switch{flex:1}}
+@media(max-width:1100px){.l1-grid,.l1-grid.equal,.l1-grid.queue,.l1-assess-grid{grid-template-columns:1fr}.l1-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:768px){.l1-subnav{width:100%;margin-left:0;border:0;flex-wrap:wrap;flex-direction:row;padding:0}.l1-nav-head{width:100%}.l1-form,.l1-form.six,.l1-form.two{grid-template-columns:repeat(2,minmax(0,1fr))}.l1-review-grid{grid-template-columns:1fr}.l1-overview-strip{grid-template-columns:1fr}.l1-overview-strip>div:not(:first-child){border-left:0;padding-left:0}.l1-task{padding:10px;gap:7px}.l1-task .l1-pill{white-space:normal}.l1-form-foot{flex-wrap:wrap}.l1-card-row{grid-template-columns:18px minmax(0,1fr)}.l1-card-row>.l1-pill{grid-column:2}.l1-analytics-top>.l1-stack{flex-wrap:wrap}.l1-page .card-white{padding:14px}}
+
+</style>
+</head>
+<body>
+<!-- Standalone design preview. All records are illustrative; there are no network calls or live Study Hub actions. -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5 9.5V20h14V9.5M10 20v-6h4v6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5v15M3 4h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3z"/></symbol>
+  <symbol id="i-question" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 8 1 1 2-2m2 1h3M8 13h2m3 0h3M8 17h2m3 0h3"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m-5 5 5-5 5 5M4 17v3h16v-3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+</svg>
+<div class="app">
+  <aside class="sidebar">
+    <div>
+      <a href="#dashboard" class="brand" aria-label="Study Hub home">
+        <svg width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true"><circle cx="11" cy="10" r="8" stroke="#111111" stroke-width="2.2"/><circle cx="23" cy="10" r="8" stroke="#2a62ff" stroke-width="2.2"/></svg>
+        <span class="brand-name">Study Hub</span>
+      </a>
+      <div class="search-wrap"><svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#i-search"/></svg><input class="search-input" id="globalSearch" type="search" placeholder="Search lectures..." aria-label="Search lectures"></div>
+      <div class="nav-label">Workspace</div>
+      <nav class="nav-group" aria-label="Main navigation">
+        <button class="nav-item active" data-page="dashboard" aria-current="page"><span class="nav-left"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><use href="#i-home"/></svg>Dashboard</span></button>
+        <button class="nav-item" data-page="lectures"><span class="nav-left"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><use href="#i-book"/></svg>Lectures</span></button>
+        <button class="nav-item" data-page="practice"><span class="nav-left"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><use href="#i-question"/></svg>Practice Questions</span></button>
+<div class="l1-nav-head" id="l1NavHead"><button class="nav-item" data-page="level1"><span class="nav-left"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><use href="#i-target"/></svg>Level 1 Hub</span></button><button type="button" class="l1-chevron" id="l1Chevron" aria-label="Expand or collapse Level 1 pages" aria-controls="l1Subnav" aria-expanded="false" data-l1="toggle-nav">⌄</button></div>
+        <div class="l1-subnav" id="l1Subnav" hidden><button class="nav-item" data-page="level1">Today / Overview</button><button class="nav-item" data-page="level1-blocks">Block Logger & Review</button><button class="nav-item" data-page="level1-anki">Anki Remediation Queue</button><button class="nav-item" data-page="level1-strengths">Strengths & Blueprint</button><button class="nav-item" data-page="level1-assessments">Assessments & Clearance</button><button class="nav-item" data-page="level1-schedule">Schedule & Settings</button></div>
+      </nav>
+    </div>
+    <div class="sidebar-footer">
+      <button class="nav-item" data-page="settings"><span class="nav-left"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><use href="#i-settings"/></svg>Settings</span></button>
+      <div class="sidebar-note">LMU-DCOM · OMS-II<br>Private study workspace</div>
+    </div>
+  </aside>
+  <main class="main" id="main">
+    <header class="topbar">
+      <div class="topbar-left"><h1 id="topTitle">Welcome back, Connor</h1><p id="topSubtitle">Your medical school study workspace</p></div>
+      <div class="topbar-right">
+        <span class="preview-label">Design preview · Sample data</span>
+        <div class="user-chip"><span class="avatar" aria-hidden="true">CB</span><div class="user-meta"><span class="user-name">Connor</span><span class="user-status">OMS-II</span></div></div>
+      </div>
+    </header>
+
+    <section class="page" id="page-dashboard">
+      <div class="workspace-grid">
+        <div class="stack">
+          <section class="card" aria-label="Upload lecture materials">
+            <div class="card-header"><h2 class="card-title">Upload lecture materials</h2><span class="badge-auto">PPTX → PDF auto-convert</span></div>
+            <button type="button" class="dropzone" style="width:100%;font:inherit" data-action="upload">
+              <span class="dropzone-icon"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#i-upload"/></svg></span>
+              <span class="dropzone-title">Drop slides or Panopto transcripts here</span>
+              <span class="dropzone-sub">PPTX, PDF, transcript or lecture notes · match to your lecture</span>
+              <span class="btn-outline">Choose files</span>
+            </button>
+            <div class="card-bottom"><span class="hint">Files are matched by course, exam and lecture.</span><button class="text-link" data-page="lectures">Browse lectures →</button></div>
+          </section>
+          <section class="card-white">
+            <div class="card-header"><h2 class="card-title">Recent lectures</h2><button class="text-link" data-page="lectures">View library →</button></div>
+            <div class="filters" role="group" aria-label="Filter recent lectures" style="margin-bottom:14px"><button class="filter-pill active" data-filter="all" aria-pressed="true">All</button><button class="filter-pill" data-filter="ready" aria-pressed="false">Ready</button><button class="filter-pill" data-filter="processing" aria-pressed="false">Processing</button><button class="filter-pill" data-filter="missing" aria-pressed="false">Incomplete</button></div>
+            <div class="file-list" id="recentLectures"></div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="card-ai plan-card" aria-label="Level 1 preparation">
+            <div class="ai-header"><span class="plan-tag">2027 · Planned</span><h2 class="card-title">Level 1 Hub</h2></div>
+            <div class="ai-bubble"><strong>COMLEX-USA Level 1</strong><br>Build a board-prep schedule around your classes, practice blocks and COMSAE milestones.</div>
+            <button class="btn-primary" data-page="level1">Open Level 1 Hub <span aria-hidden="true">→</span></button>
+          </section>
+          <section class="card-white">
+            <div class="card-header"><h2 class="card-title">Practice questions</h2><button class="text-link" data-page="practice">View sets →</button></div>
+            <div class="lecture-item"><div><div class="lecture-title">Renal physiology · Exam 2</div><div class="lecture-sub">20 questions · 8 completed</div></div><button class="btn-outline" data-action="practice-set" data-set="0">Resume</button></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-lectures" hidden>
+      <div class="page-intro"><div><h2>Lecture library</h2><p class="sub">Find and organize your materials by course, exam and lecture.</p></div><div class="action-row"><button class="btn-outline" data-action="unmatched">Unmatched lecture uploads <span class="status-tag attention">2</span></button><button class="btn-primary" data-action="upload">+ Upload materials</button></div></div>
+      <div class="mini-stats"><div class="metric"><span>Lectures in this preview</span><strong>6</strong><span>Across two courses</span></div><div class="metric"><span>Materials ready</span><strong>4</strong><span>Converted PDF + cleaned transcript</span></div><div class="metric"><span>Processing / incomplete</span><strong>2</strong><span>One of each</span></div></div>
+      <section class="card-white">
+        <div class="card-header"><h2 class="card-title">Courses</h2><input class="search-input" id="librarySearch" style="max-width:280px;padding-left:12px" type="search" placeholder="Find a course, exam or lecture" aria-label="Find a course, exam or lecture"></div>
+        <div id="courseList"></div>
+      </section>
+    </section>
+
+    <section class="page" id="page-lecture" hidden>
+      <div class="lecture-breadcrumb"><button class="text-link" data-page="lectures">← Lecture library</button><span aria-hidden="true">/</span><span id="lectureBreadcrumb"></span></div>
+      <div class="page-intro"><div><div class="section-label" id="lectureContext"></div><h2 id="lectureHeading"></h2><p class="sub">Manage materials and study progress for this lecture.</p></div><span id="lectureDetailStatus" class="status-tag"></span></div>
+      <div class="workspace-grid">
+        <div class="stack">
+          <section class="card" aria-label="Upload lecture materials">
+            <div class="card-header"><h2 class="card-title">Upload lecture materials</h2><span class="badge-auto">PPTX → PDF workflow</span></div>
+            <button type="button" class="dropzone" style="width:100%;font:inherit" id="lectureDropzone" data-action="lecture-upload">
+              <span class="dropzone-icon"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#i-upload"/></svg></span>
+              <span class="dropzone-title">Drop slides or Panopto transcripts here</span>
+              <span class="dropzone-sub">PPTX, PDF, transcript or lecture notes · attach to this lecture</span>
+              <span class="btn-outline">Choose files</span>
+            </button>
+            <input type="file" id="lectureFiles" hidden multiple accept=".ppt,.pptx,.pdf,.txt,.vtt,.srt,.doc,.docx,.md">
+            <div class="card-bottom"><span class="hint">Files are attached to this lecture only.</span><span class="hint">Local preview</span></div>
+          </section>
+          <section class="card-white" aria-label="Lecture sources">
+            <div class="card-header"><h2 class="card-title">Lecture sources</h2><span class="hint" id="lectureSourceCount"></span></div>
+            <div id="lectureSources" class="source-list"></div>
+            <p class="hint" style="margin-top:14px">Sample entries represent existing materials. Attach actual files to view or download them; automatic conversion is not connected in this preview.</p>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="card" aria-label="Lecture pass tracker">
+            <div class="card-header"><h2 class="card-title">Lecture pass tracker</h2><span class="due-pill"><svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#i-clock"/></svg><span id="lecturePassContext"></span></span></div>
+            <div class="pass-summary"><div class="pass-count" id="passCount">—</div><span class="hint">7-pass target</span></div>
+            <div id="progressBar" class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progress toward pass target"><div class="progress-seg seg-blue" id="progBlue" style="width:0"></div><div class="progress-seg seg-empty"></div></div>
+            <div class="lecture-list" id="lectureList"></div>
+            <div class="card-bottom"><span class="hint">Mark a configured pass complete for this lecture.</span><button class="text-link" data-action="exam-progress">Exam overview →</button></div>
+          </section>
+          <section class="card-white"><div class="card-header"><h2 class="card-title">Clinical Notebook</h2></div><p class="sub">Send this lecture's materials to your connected notebook.</p><div class="card-bottom"><button class="btn-outline" data-action="delivery">Preview delivery</button></div></section>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-practice" hidden>
+      <div class="page-intro"><div><h2>Practice Questions</h2><p class="sub">Browse released practice sets, track attempts and build new questions.</p></div><button class="btn-primary" data-action="builder">+ Practice question / quiz builder</button></div>
+      <div class="mini-stats"><div class="metric"><span>Available sets</span><strong>3</strong><span>Course-linked practice</span></div><div class="metric"><span>Questions answered</span><strong>28</strong><span>Sample activity</span></div><div class="metric"><span>In progress</span><strong>1</strong><span>Resume where you left off</span></div></div>
+      <section class="card-white"><div class="card-header"><h2 class="card-title">Practice question sets</h2><div class="filters" role="group" aria-label="Filter practice sets"><button class="filter-pill active" data-practice-filter="all" aria-pressed="true">All</button><button class="filter-pill" data-practice-filter="in-progress" aria-pressed="false">In progress</button><button class="filter-pill" data-practice-filter="completed" aria-pressed="false">Completed</button></div></div><div id="practiceList" class="file-list"></div></section>
+    </section>
+
+    <section class="page l1-page" id="page-level1" hidden aria-label="Today / Overview"></section>
+    <section class="page l1-page" id="page-level1-blocks" hidden aria-label="Block Logger & Review"></section>
+    <section class="page l1-page" id="page-level1-anki" hidden aria-label="Anki Remediation Queue"></section>
+    <section class="page l1-page" id="page-level1-strengths" hidden aria-label="Strengths & Blueprint"></section>
+    <section class="page l1-page" id="page-level1-assessments" hidden aria-label="Assessments & Clearance"></section>
+    <section class="page l1-page" id="page-level1-schedule" hidden aria-label="Schedule & Settings"></section>
+    <section class="page" id="page-settings" hidden>
+      <div class="page-intro"><div><h2>Settings</h2><p class="sub">Manage your lecture workflow, study preferences and service connections.</p></div></div>
+      <div class="workspace-grid"><div class="stack">
+        <section class="card-white"><div class="card-header"><h2 class="card-title">Lecture library</h2></div><div class="setting-line"><div><h3>Excel exam tracker</h3><p>Import courses, exams and lecture topics.</p></div><button class="btn-outline" data-action="tracker">Import tracker</button></div><div class="setting-line"><div><h3>Transcript processing</h3><p>Configure cleaning prompt and review requirements.</p></div><button class="btn-outline" data-action="transcript-settings">Configure</button></div><div class="setting-line"><div><h3>Lecture delivery</h3><p>Manage Clinical Notebook and NotebookLM destinations.</p></div><button class="btn-outline" data-action="delivery">Configure</button></div></section>
+        <section class="card-white"><div class="card-header"><h2 class="card-title">Practice questions</h2></div><div class="setting-line"><div><h3>Generation and review</h3><p>Configure question-generation and verification prompts.</p></div><button class="btn-outline" data-action="practice-settings">Configure</button></div></section>
+      </div><div class="stack"><section class="card"><div class="card-header"><h2 class="card-title">Study preferences</h2></div><label class="field">Lecture pass target<input type="number" value="7" min="1" max="20" id="passPreference"></label><div class="card-bottom"><button class="btn-outline" data-action="save-preferences">Save preview preferences</button></div></section><section class="card-white"><div class="card-header"><h2 class="card-title">Connections</h2></div><div class="setting-line"><div><h3>AI providers & models</h3><p>For transcript cleaning and question generation.</p></div><button class="btn-outline" data-action="providers">Configure</button></div><div class="setting-line"><div><h3>Study Hub server</h3><p>Connection not checked in this prototype.</p></div><span class="status-tag neutral">Preview</span></div></section></div></div>
+    </section>
+  </main>
+</div>
+<dialog id="detailDialog" aria-labelledby="dialogTitle"><div class="dialog-header"><div><div class="section-label">Study Hub · Preview</div><h2 id="dialogTitle"></h2></div><button type="button" id="closeDialog" class="close-btn" aria-label="Close dialog">×</button></div><div class="dialog-body" id="dialogBody"></div><div class="dialog-footer"><button type="button" class="btn-outline" id="doneDialog">Done</button></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+  // Local preview state only. No files are sent anywhere and no API is invoked.
+  const lectures = [
+    {id:'r12',course:'Renal',exam:2,number:12,title:'Glomerular filtration',state:'ready',passes:5,configured:5},
+    {id:'r13',course:'Renal',exam:2,number:13,title:'Tubular transport',state:'ready',passes:4,configured:5},
+    {id:'r14',course:'Renal',exam:2,number:14,title:'Acid–base disorders',state:'processing',passes:2,configured:4},
+    {id:'r15',course:'Renal',exam:2,number:15,title:'Diuretics',state:'missing',passes:1,configured:3},
+    {id:'n07',course:'Neuroscience',exam:3,number:7,title:'Cranial nerves',state:'ready',passes:6,configured:7},
+    {id:'n08',course:'Neuroscience',exam:3,number:8,title:'Brainstem pathways',state:'ready',passes:4,configured:5}
+  ].map(l=>({...l,done:Array.from({length:7},(_,i)=>i<l.passes)}));
+  const sets=[
+    {title:'Renal physiology',course:'Renal',exam:2,amount:20,done:8,state:'in-progress'},
+    {title:'Acid–base disorders',course:'Renal',exam:2,amount:15,done:0,state:'not-started'},
+    {title:'Cranial nerves & brainstem',course:'Neuroscience',exam:3,amount:20,done:20,state:'completed'}
+  ];
+  const titles={dashboard:['Welcome back, Connor','Your medical school study workspace'],lectures:['Lectures','Course → exam → lecture'],practice:['Practice Questions','Your question sets and progress'],'level1':['Level 1 Hub — Today / Overview','Your daily plan, progress and Level 1 milestones'],'level1-blocks':['Block Logger & Review','Log a block quickly, then optionally classify missed questions'],'level1-anki':['Anki Remediation Queue','Controlled approval of knowledge-miss card candidates'],'level1-strengths':['Strengths & Blueprint','System × discipline, error trends and blueprint coverage'],'level1-assessments':['Assessments & Clearance','Gatekeeper ledger, result breakdown and manual clearance'],'level1-schedule':['Schedule & Settings','DOSYS 790, weekly capacity, exams and integrations'],settings:['Settings','Workspace configuration']};
+  const status={ready:['Materials ready','converted'],processing:['Processing','converting'],missing:['Missing transcript','attention']};
+  let activeLecture=null, current='dashboard', filter='all', practiceFilter='all', query='', course='Renal', exam=2, toastTimer;
+  const $=id=>document.getElementById(id);
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function showPage(route,hash=true) {
+    const lectureMatch=/^lectures\/([^/]+)$/.exec(route);
+    const selected=lectureMatch&&lectures.find(l=>l.id===lectureMatch[1]);
+    const page=selected?'lecture':titles[route]?route:'dashboard';
+    activeLecture=selected||null;
+    route=selected?'lectures/'+selected.id:page;
+    current=page;
+    document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+page);
+    document.querySelectorAll('.nav-item[data-page]').forEach(b=>{const yes=b.dataset.page===(page==='lecture'?'lectures':page)&&!(b.parentElement?.id==='l1NavHead'&&page==='level1');b.classList.toggle('active',yes);if(yes)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+    $('topTitle').textContent=selected?selected.title:titles[page][0];$('topSubtitle').textContent=selected?selected.course+' · Exam '+selected.exam+' · Lecture '+selected.number:titles[page][1];
+    if(hash&&location.hash!=='#'+route) history.pushState(null,'','#'+route);
+    if(L1_ROUTES.includes(page)){ $('l1Subnav').hidden=false; $('l1Chevron').setAttribute('aria-expanded','true'); $('l1Chevron').textContent='⌃'; l1render(page); }
+    $('l1NavHead').classList.toggle('is-level',L1_ROUTES.includes(page));
+    if(selected)renderLecture(selected);
+    if(page==='lectures')renderCourses();
+    if(page==='practice')renderPractice();
+    window.scrollTo(0,0);
+  }
+  window.addEventListener('hashchange',()=>showPage(location.hash.slice(1),false));
+  function flags(l){return '<div class="artifact-flags"><span class="ready">PDF ready</span><span class="'+(l.state==='ready'?'ready':'')+'">'+(l.state==='ready'?'Transcript ready':l.state==='processing'?'Transcript cleaning':'Transcript missing')+'</span></div>';}
+  function lectureRow(l,details=false){return '<button type="button" class="file-row" data-action="lecture" data-id="'+l.id+'"><span class="file-badge lecture">L'+String(l.number).padStart(2,'0')+'</span><span class="file-info"><span class="file-name" style="display:block">'+esc(l.title)+'</span><span class="file-meta" style="display:block">'+l.course+' · Exam '+l.exam+' · Lecture '+l.number+'</span>'+(details?flags(l):'')+'</span><span class="status-tag '+status[l.state][1]+'">'+status[l.state][0]+'</span></button>';}
+  function renderRecent(){const arr=lectures.filter(l=>filter==='all'||l.state===filter);$('recentLectures').innerHTML=arr.length?arr.slice(0,4).map(l=>lectureRow(l)).join(''):'<p class="empty-state">No matching lectures.</p>';}
+  function renderCourses(){const matched=lectures.filter(l=>(l.course+' Exam '+l.exam+' Lecture '+l.number+' '+l.title).toLowerCase().includes(query.toLowerCase()));$('courseList').innerHTML=matched.length?[...new Set(matched.map(l=>l.course))].map((c,i)=>'<details class="course-panel" '+(i===0||query?'open':'')+'><summary><span class="course-dot" style="background:'+(c==='Renal'?'#2962ff':'#00a891')+'"></span>'+c+' <span class="hint">'+matched.filter(l=>l.course===c).length+' lectures</span></summary><div class="course-body">'+[...new Set(matched.filter(l=>l.course===c).map(l=>l.exam))].map(e=>'<div class="exam-heading"><span>Exam '+e+'</span><button class="text-link" data-action="exam-progress" data-course="'+c+'" data-exam="'+e+'">Pass tracker →</button></div><div class="file-list">'+matched.filter(l=>l.course===c&&l.exam===e).map(l=>lectureRow(l,true)).join('')+'</div>').join('')+'</div></details>').join(''):'<p class="empty-state">No lectures match your search.</p>';}
+  function renderPasses(){if(!activeLecture)return;const arr=[activeLecture];const total=arr.length*7,done=arr.reduce((s,l)=>s+l.done.filter(Boolean).length,0);$('lecturePassContext').textContent=activeLecture.course+' · Exam '+activeLecture.exam;$('passCount').innerHTML=done+' <span>/ '+total+' target passes</span>';const pct=Math.round(done/(total||1)*100);$('progBlue').style.width=pct+'%';$('progressBar').setAttribute('aria-valuenow',pct);$('lectureList').innerHTML=arr.map(l=>'<div class="lecture-item"><div><div class="lecture-title">'+esc(l.title)+'</div><div class="lecture-sub">Lecture '+l.number+' · '+l.done.filter(Boolean).length+'/'+l.configured+' configured</div></div><div class="pass-dots" aria-label="Study passes for '+esc(l.title)+'">'+l.done.map((v,i)=>'<button class="pass-btn '+(v?'done':'')+'" '+(i>=l.configured?'disabled style="opacity:.38;cursor:not-allowed"':'')+' data-action="toggle-pass" data-id="'+l.id+'" data-index="'+i+'" aria-pressed="'+v+'" aria-label="Pass '+(i+1)+' for '+esc(l.title)+'" title="'+(i>=l.configured?'Not configured':'Pass '+(i+1))+'">'+(i+1)+'</button>').join('')+'</div></div>').join('');}
+  function renderPractice(){const arr=sets.map((s,i)=>({...s,i})).filter(s=>practiceFilter==='all'||s.state===practiceFilter);$('practiceList').innerHTML=arr.length?arr.map(s=>'<button class="file-row" data-action="practice-set" data-set="'+s.i+'"><span class="file-badge practice">PQ</span><span class="file-info"><span class="file-name" style="display:block">'+esc(s.title)+'</span><span class="file-meta" style="display:block">'+s.course+' · Exam '+s.exam+' · '+s.amount+' questions · '+s.done+' answered</span></span><span class="status-tag '+(s.state==='completed'?'converted':s.state==='in-progress'?'converting':'neutral')+'">'+(s.state==='completed'?'Completed':s.state==='in-progress'?'In progress':'Not started')+'</span></button>').join(''):'<p class="empty-state">No practice sets in this category.</p>';}
+  function dialog(title,html){$('dialogTitle').textContent=title;$('dialogBody').innerHTML=html;if(!$('detailDialog').open)$('detailDialog').showModal();}
+  function toast(message){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,3500);}
+  const note='<div class="notice">Illustrative UI only. No production records, uploads or services are changed.</div>';
+  function row(label,desc,right=''){return '<div class="lecture-item"><div><div class="lecture-title">'+label+'</div><div class="lecture-sub">'+desc+'</div></div>'+right+'</div>';}
+  // Mock entries show the intended UI without inventing downloadable lecture content.
+  const sourceStore=new Map(lectures.map(l=>[l.id,[
+    {id:'sample-pptx',name:l.title+'.pptx',ext:'PPTX',kind:'Original slides',file:null},
+    {id:'sample-pdf',name:l.title+'.pdf',ext:'PDF',kind:'Converted slides',file:null},
+    ...(l.state==='missing'?[]:[{id:'sample-transcript',name:l.title+' - Panopto.txt',ext:'TXT',kind:'Panopto transcript',file:null}])
+  ]]));
+  let sourceSequence=0;
+  function renderLecture(l){
+    $('lectureBreadcrumb').textContent=l.course+' / Exam '+l.exam;
+    $('lectureContext').textContent='Lecture '+String(l.number).padStart(2,'0')+' · '+l.course+' · Exam '+l.exam;
+    $('lectureHeading').textContent=l.title;
+    $('lectureDetailStatus').className='status-tag '+status[l.state][1];
+    $('lectureDetailStatus').textContent=status[l.state][0];
+    renderSources();renderPasses();
+  }
+  function openLecture(id){if(lectures.some(l=>l.id===id)){if($('detailDialog').open)$('detailDialog').close();showPage('lectures/'+id);}}
+  function renderSources(){
+    if(!activeLecture)return;
+    const list=sourceStore.get(activeLecture.id);
+    $('lectureSourceCount').textContent=list.length+' source'+(list.length===1?'':'s');
+    $('lectureSources').innerHTML=list.length?list.map(f=>{
+      const disabled=f.file?'':' disabled title="Sample entry — attach an actual file first"';
+      const bytes=f.file?(' · '+(f.file.size>=1048576?(f.file.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(f.file.size/1024))+' KB')):' · Sample entry';
+      const attrs=' data-source="'+f.id+'"';
+      return '<article class="source-item"><div class="source-header"><span class="file-badge lecture">'+esc(f.ext)+'</span><div class="file-info"><div class="file-name">'+esc(f.name)+'</div><div class="file-meta">'+esc(f.kind+bytes)+'</div></div><button type="button" class="remove-source" data-action="remove-source"'+attrs+' aria-label="Remove '+esc(f.name)+'">Remove ×</button></div><div class="source-actions"><button type="button" class="btn-outline" data-action="view-source"'+attrs+disabled+'>View source ↗</button><button type="button" class="btn-outline" data-action="download-source"'+attrs+disabled+'>Download '+esc(f.ext)+'</button></div></article>';
+    }).join(''):'<p class="empty-state">No materials attached yet. Drop files above to add lecture sources.</p>';
+  }
+  function attachFiles(files){
+    if(!activeLecture)return;
+    const list=sourceStore.get(activeLecture.id);let added=0;
+    for(const file of files){
+      const ext=file.name.split('.').pop().toUpperCase();
+      if(!['PPT','PPTX','PDF','TXT','VTT','SRT','DOC','DOCX','MD'].includes(ext))continue;
+      if(list.some(f=>f.file&&f.name===file.name&&f.file.size===file.size&&f.file.lastModified===file.lastModified))continue;
+      const kind=['PPT','PPTX'].includes(ext)?'Original slides':ext==='PDF'?'PDF slides':'Transcript / notes';
+      const sample=list.findIndex(f=>!f.file&&(f.ext===ext||(kind==='Transcript / notes'&&f.kind==='Panopto transcript')));
+      if(sample>=0)list.splice(sample,1);
+      list.push({id:'local-'+(++sourceSequence),name:file.name,ext,kind,file,url:URL.createObjectURL(file)});added++;
+    }
+    renderSources();toast(added?added+' file'+(added===1?'':'s')+' attached to this lecture.':'No new supported files selected.');
+  }
+  function selectedSource(id){return activeLecture&&sourceStore.get(activeLecture.id).find(f=>f.id===id);}
+  function downloadSource(f){if(!f||!f.file)return;const a=document.createElement('a');a.href=f.url;a.download=f.name;document.body.append(a);a.click();a.remove();}
+  function viewSource(f){
+    if(!f||!f.file)return;
+    // Office files are not natively viewable in most browsers; provide a safe source tab with original download.
+    if(['PDF','TXT','VTT','SRT','MD'].includes(f.ext)){
+      const mime=f.ext==='PDF'?'application/pdf':'text/plain';
+      const url=URL.createObjectURL(new Blob([f.file],{type:mime}));
+      window.open(url,'_blank','noopener');
+      return;
+    }
+    const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(f.name)+'</title><body style="font:16px system-ui;max-width:700px;margin:60px auto;padding:24px"><p>Study Hub · Lecture source</p><h1>'+esc(f.name)+'</h1><p>This document format requires an Office-compatible viewer. Download the original file to open it.</p><a href="'+esc(f.url)+'" download="'+esc(f.name)+'">Download '+esc(f.ext)+'</a></body></html>';
+    window.open(URL.createObjectURL(new Blob([html],{type:'text/html'})),'_blank','noopener');
+  }
+  function openExam(c,e){const arr=lectures.filter(l=>l.course===c&&l.exam===e);dialog(c+' · Exam '+e+' passes','<p class="sub">Completion dates and resource-used fields belong in the individual lecture pass ledger.</p>'+arr.map(l=>row(esc(l.title),l.done.filter(Boolean).length+' / '+l.configured+' configured · target 7','<span class="status-tag '+(l.done.filter(Boolean).length===l.configured?'converted':'neutral')+'">'+l.done.filter(Boolean).length+'/7</span>')).join('')+note);}
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-page],button[data-action],button[data-filter],button[data-practice-filter]');if(!b)return;
+    if(b.dataset.page){showPage(b.dataset.page);return;}
+    if(b.dataset.filter){filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>{const yes=x===b;x.classList.toggle('active',yes);x.setAttribute('aria-pressed',yes);});renderRecent();return;}
+    if(b.dataset.practiceFilter){practiceFilter=b.dataset.practiceFilter;document.querySelectorAll('[data-practice-filter]').forEach(x=>{const yes=x===b;x.classList.toggle('active',yes);x.setAttribute('aria-pressed',yes);});renderPractice();return;}
+    switch(b.dataset.action){
+      case 'lecture':openLecture(b.dataset.id);break;
+      case 'toggle-pass':{const l=lectures.find(x=>x.id===b.dataset.id),i=Number(b.dataset.index);if(l&&i<l.configured){l.done[i]=!l.done[i];renderPasses();}break;}
+      case 'exam-progress':openExam(b.dataset.course||activeLecture?.course||course,Number(b.dataset.exam||activeLecture?.exam||exam));break;
+      case 'lecture-upload':$('lectureFiles').click();break;
+      case 'view-source':viewSource(selectedSource(b.dataset.source));break;
+      case 'download-source':downloadSource(selectedSource(b.dataset.source));break;
+      case 'remove-source':{const f=selectedSource(b.dataset.source);if(f){if(f.url)URL.revokeObjectURL(f.url);const list=sourceStore.get(activeLecture.id);list.splice(list.indexOf(f),1);renderSources();toast('Source removed from this lecture.');}break;}
+      case 'upload':dialog('Upload lecture materials','<div class="form-grid"><label class="field">Course<select><option>Auto-match</option><option>Renal</option><option>Neuroscience</option></select></label><label class="field">Material type<select><option>Auto-detect</option><option>Slides / PDF</option><option>Transcript / notes</option></select></label></div><div class="dropzone"><span class="dropzone-icon">↑</span><span class="dropzone-title">Select a local sample file</span><label class="btn-outline" style="cursor:pointer">Choose file<input type="file" hidden id="sampleFile" multiple accept=".ppt,.pptx,.pdf,.txt,.vtt,.docx"></label><span class="hint" id="selectedFiles">Files are not read or uploaded.</span></div>'+note);break;
+      case 'unmatched':dialog('Unmatched lecture uploads',row('Renal_Lecture14_notes.txt','Needs a confirmed lecture match','<span class="status-tag attention">Unmatched</span>')+row('Neuro_lecture8.pptx','Multiple possible lecture matches','<span class="status-tag attention">Review</span>')+'<label class="field">Example matching destination<select><option>Select a lecture</option>'+lectures.map(l=>'<option>'+esc(l.course+' / Exam '+l.exam+' / '+l.title)+'</option>').join('')+'</select></label>'+note);break;
+      case 'builder':dialog('Practice question / quiz builder','<p class="sub">Build or import a practice set in the selected course and exam.</p><div class="form-grid"><label class="field">Course<select><option>Renal</option><option>Neuroscience</option></select></label><label class="field">Exam<select><option>Exam 2</option><option>Exam 3</option></select></label><label class="field">Method<select><option>Generate from lecture materials</option><option>Import existing questions</option></select></label><label class="field">Question count<input type="number" min="1" max="100" value="20"></label></div><div class="action-row"><button class="btn-primary" data-action="preview-builder">Preview set</button></div>'+note);break;
+      case 'preview-builder':toast('Builder layout preview — no questions generated.');break;
+      case 'practice-set':{const s=sets[Number(b.dataset.set)];if(s)dialog(s.title,'<p class="sub">'+s.course+' · Exam '+s.exam+'</p>'+row('Practice set',s.done+' of '+s.amount+' questions answered','<span class="status-tag neutral">Sample</span>')+'<div class="notice">The question player is outside this dashboard redesign preview.</div>');break;}
+      case 'preview-schedule':{const a=$('prepDate').value,z=$('targetDate').value;toast(!a||!z?'Choose both dates for the schedule preview.':z<a?'Target date must be after the start date.':'Dates selected for preview only.');break;}
+      case 'qid':dialog('Log practice block','<div class="form-grid"><label class="field">Question bank<select><option>TrueLearn</option><option>UWorld</option></select></label><label class="field">Block type<select><option>In-house</option><option>Cumulative review</option></select></label><label class="field">Correct QIDs<input placeholder="Comma-separated IDs"></label><label class="field">Missed QIDs<input placeholder="Comma-separated IDs"></label></div>'+note);break;
+      case 'save-preferences':toast('Preference preview only — nothing saved to Study Hub.');break;
+      default:{const labels={tracker:'Import exam tracker','transcript-settings':'Transcript processing',delivery:'Lecture delivery','practice-settings':'Practice question generation',providers:'AI providers & models'};dialog(labels[b.dataset.action]||'Settings','<p class="sub">This control will open the corresponding configuration workflow in the redesigned application.</p>'+note);}
+    }
+  });
+  document.addEventListener('change',e=>{if(e.target.id==='sampleFile')$('selectedFiles').textContent=[...e.target.files].map(f=>f.name).join(', ')||'No file selected.';});
+  $('closeDialog').onclick=$('doneDialog').onclick=()=>$('detailDialog').close();
+  $('globalSearch').addEventListener('input',e=>{query=e.target.value;$('librarySearch').value=query;if(query.trim()&&current!=='lectures')showPage('lectures');renderCourses();});
+  $('librarySearch').addEventListener('input',e=>{query=e.target.value;$('globalSearch').value=query;renderCourses();});
+  $('lectureFiles').addEventListener('change',e=>{attachFiles(e.target.files);e.target.value='';});
+  const lectureDropzone=$('lectureDropzone');
+  lectureDropzone.addEventListener('dragover',e=>{e.preventDefault();lectureDropzone.classList.add('dragover');});
+  lectureDropzone.addEventListener('dragleave',()=>lectureDropzone.classList.remove('dragover'));
+  lectureDropzone.addEventListener('drop',e=>{e.preventDefault();lectureDropzone.classList.remove('dragover');attachFiles(e.dataTransfer.files);});
+
+// Level 1 preview: isolated local state. No live Anki/Calendar/bank connections.
+const L1_ROUTES=['level1','level1-blocks','level1-anki','level1-strengths','level1-assessments','level1-schedule'];
+const L1_DOMAINS=[['Osteopathic principles & OMT',12],['Patient care & procedural skills',6],['Application of medical knowledge',60],['Practice-based learning',4],['Communication & interpersonal skills',3],['Professionalism',3],['Systems-based practice',2]];
+const L1_PRESENTATIONS=[['Community health & wellness',12],['Development, reproduction & sexuality',5],['Endocrine & metabolism',5],['Nervous system & mental health',10],['Musculoskeletal',13],['Genitourinary / renal & breasts',5],['GI & nutritional health',10],['Circulatory & hematologic',10],['Respiratory',10],['Integumentary',5]];
+const L1_SYSTEMS=['Cardiovascular','Respiratory','GI / Hepatobiliary','Renal / GU','Endocrine','Reproductive','MSK','Neurology','Psychiatry','Hematology / Oncology','Infectious disease','Dermatology'];
+const L1_DISCIPLINES=['Pathology','Pharmacology','Physiology','Microbiology','Immunology','Biochemistry','Anatomy','Genetics'];
+const L1_ERRORS=['Knowledge','Reasoning','Test-Taking'];
+const L1_KEY='study-hub-level1-preview-v1';
+const l1iso=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const l1today=()=>l1iso();
+const l1date=s=>s?new Date(s+'T12:00:00'):null;
+function l1days(a,b){return Math.round((Date.UTC(...a.split('-').map((n,i)=>i===1?Number(n)-1:Number(n)))-Date.UTC(...b.split('-').map((n,i)=>i===1?Number(n)-1:Number(n))))/86400000)}
+function l1add(s,n){const d=l1date(s);d.setDate(d.getDate()+n);return l1iso(d)}
+function l1fmt(s){return s?l1date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'Not set'}
+function l1week(s){const d=l1date(s);return l1add(s,-((d.getDay()+6)%7))}
+function l1id(){return 'demo-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8)}
+function l1seed(){
+ const now=l1today(), monday=l1week(now);
+ return {version:1,target:'2027-06-21',booked:'',clearance:false,contingency:'',checks:{},videos:{},mode:'Timed',backlog:12,threshold:50,due:180,macPull:null,approvals:{},dailyApprovals:{},course:{start:'2027-01-04',end:'2027-04-12',required:100,blockSize:40,videoRequired:true,timed:true,locked:false,dueDates:{},totalPractice:1500,reviewHours:60,reviewCards:1200},overrides:{},exams:[],blocks:[
+ {id:'sample-b1',date:monday,bank:'TrueLearn',attempted:40,correct:26,mode:'Timed',scope:'Mixed',repeat:false,review:'Reviewed',topic:'Renal physiology',dosys:true,misses:[],sample:true},
+ {id:'sample-b2',date:now,bank:'TrueLearn',attempted:20,correct:11,mode:'Untimed',scope:'Targeted',repeat:false,review:'In review',topic:'Cardiovascular',dosys:true,misses:[],sample:true},
+ {id:'sample-b3',date:l1add(monday,-3),bank:'UWorld',attempted:40,correct:26,mode:'Timed',scope:'Mixed',repeat:false,review:'Reviewed',topic:'Endocrine',dosys:false,misses:[],sample:true}],
+ assessments:[{id:'tl-mid',date:'2027-02-26',name:'TrueLearn Midterm',type:'Gatekeeper',kind:'Percent',threshold:50,score:null,domains:{},presentations:{},notes:''},{id:'baseline',date:'2027-04-26',name:'Baseline COMSAE',type:'Gatekeeper',kind:'COMSAE',threshold:400,score:null,domains:{},presentations:{},notes:''},{id:'benchmark',date:'2027-05-24',name:'Benchmark COMSAE #1',type:'Gatekeeper',kind:'COMSAE',threshold:450,score:null,domains:{},presentations:{},notes:''}]}
+}
+let l1State=l1seed();
+try{const saved=localStorage.getItem(L1_KEY);if(saved){const val=JSON.parse(saved);if(val.version===1)l1State=val}}catch{}
+let l1StorageOK=true;
+function l1save(){try{localStorage.setItem(L1_KEY,JSON.stringify(l1State));l1StorageOK=true}catch{l1StorageOK=false}}
+let l1Draft={bank:'TrueLearn',attempted:40,correct:26,mode:'Timed',scope:'Mixed',repeat:false,review:'Not reviewed',topic:'',dosys:true,date:l1today()};
+let l1ReviewBlock=null,l1QidText='',l1PickedQid=null,l1PendingMisses={},l1HistoryFilter={bank:'All banks',review:'All statuses',system:'All systems',search:''},l1Editing=null,l1Undo=null,l1QueueFilter='All',l1QueueSelection='10872',l1CardsSelected=new Set(),l1View='first',l1Assessment='benchmark',l1AssessTab='results',l1ScheduleWeeks=4;
+const l1demoCards=[
+ {qid:'10872',topic:'Cardiac physiology',system:'Cardiovascular',cards:[{id:'demo-c1',text:'Cardiac physiology — preload and stroke volume',state:'New'},{id:'demo-c2',text:'Cardiac physiology — afterload',state:'New'},{id:'demo-c3',text:'Cardiac physiology — contractility',state:'Duplicate'},{id:'demo-c4',text:'Cardiac physiology — cardiac output',state:'New'},{id:'demo-c5',text:'Cardiac physiology — ejection fraction',state:'Already active'}]},
+ {qid:'11209',topic:'Nephrotic syndrome',system:'Renal / GU',cards:[{id:'demo-c6',text:'Nephrotic syndrome — definition',state:'New'},{id:'demo-c7',text:'Nephrotic syndrome — classification',state:'New'},{id:'demo-c8',text:'Proteinuria — concept review',state:'Already active'}]},
+ {qid:'11577',topic:'Rheumatoid arthritis',system:'MSK',cards:[{id:'demo-c9',text:'Rheumatoid arthritis — mechanism',state:'New'},{id:'demo-c10',text:'DMARDs — core concepts',state:'New'}]},
+ {qid:'11834',topic:'Calcium regulation',system:'Endocrine',cards:[{id:'demo-c11',text:'Calcium homeostasis — regulation',state:'New'}]},
+ {qid:'12011',topic:'G6PD deficiency',system:'Hematology / Oncology',cards:[{id:'demo-c12',text:'G6PD deficiency — cellular mechanism',state:'Already active'}]},
+ {qid:'12156',topic:'Thyroid physiology',system:'Endocrine',cards:[{id:'demo-c13',text:'Thyroid hormones — feedback',state:'New'},{id:'demo-c14',text:'Thyroid hormone synthesis — concept review',state:'New'}]}];
+const l1CardLookup=(qid,bank)=>bank==='UWorld'?l1demoCards.find(x=>x.qid===qid.replace(/^UW/i,'')):null;
+const l1esc=esc;
+const l1pill=(text,color='')=>'<span class="l1-pill '+color+'">'+esc(text)+'</span>';
+const l1btn=(text,action,cls='btn-outline',attrs='')=>'<button type="button" class="'+cls+'" data-l1="'+action+'" '+attrs+'>'+esc(text)+'</button>';
+const l1field=(label,content)=>'<label class="l1-field">'+esc(label)+content+'</label>';
+const l1input=(id,value,type='text',attrs='')=>'<input id="'+id+'" type="'+type+'" value="'+esc(value??'')+'" '+attrs+'>';
+const l1select=(id,options,value,attrs='')=>'<select id="'+id+'" '+attrs+'>'+options.map(o=>'<option '+(String(o)===String(value)?'selected':'')+' value="'+esc(o)+'">'+esc(o)+'</option>').join('')+'</select>';
+const l1seg=(group,options,value)=>'<div class="l1-seg" role="group" aria-label="'+esc(group)+'">'+options.map(o=>l1btn(o,'segment',(o===value?'selected':''),'data-group="'+group+'" data-value="'+esc(o)+'" aria-pressed="'+(o===value)+'"')).join('')+'</div>';
+const l1check=(id,label,checked,cls='')=>'<label class="l1-check"><input type="checkbox" id="'+id+'" '+(checked?'checked':'')+' class="'+cls+'">'+esc(label)+'</label>';
+const l1head=(title,sub='',right='')=>'<div class="l1-heading"><div><h2>'+esc(title)+'</h2>'+(sub?'<p class="l1-hint">'+esc(sub)+'</p>':'')+'</div>'+right+'</div>';
+const l1box=(title,sub,html,right='')=>'<section class="card-white">'+l1head(title,sub,right)+html+'</section>';
+const l1kv=(a,b)=>'<div class="l1-kv"><span>'+esc(a)+'</span><strong>'+b+'</strong></div>';
+const l1metric=(label,big,sub)=>'<div class="l1-metric"><span class="l1-hint">'+esc(label)+'</span><strong>'+big+'</strong><span class="l1-hint">'+esc(sub)+'</span></div>';
+const l1bar=(pct)=>'<div class="l1-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.min(100,Math.max(0,pct))+'"><span style="width:'+Math.min(100,Math.max(0,pct))+'%"></span></div>';
+const l1pct=(c,n)=>n?Math.round(c/n*100):null;
+const l1percent=(v)=>v===null?'—':v+'%';
+const l1note=()=>'<p class="l1-preview-note">Interactive preview · sample records and simulated Anki matches · no external systems connected'+(l1StorageOK?'':' · local browser storage unavailable')+'</p>';
+function l1render(page=current){if(!L1_ROUTES.includes(page))return;const target=$('page-'+page);const titles={level1:l1Overview,'level1-blocks':l1Blocks,'level1-anki':l1Anki,'level1-strengths':l1Strengths,'level1-assessments':l1Assessments,'level1-schedule':l1Schedule};target.innerHTML=titles[page]()+l1note()}
+function l1Overview(){
+ const today=l1today(), week=l1week(today), blocks=l1State.blocks.filter(b=>b.date>=week&&b.date<=l1add(week,6)), mandatory=blocks.filter(b=>b.dosys&&b.bank==='TrueLearn'), done=mandatory.reduce((a,b)=>a+b.attempted,0), target=l1State.course.required, tl=l1State.blocks.filter(b=>b.bank==='TrueLearn'), accuracy=l1pct(tl.reduce((s,b)=>s+b.correct,0),tl.reduce((s,b)=>s+b.attempted,0)), check=l1State.checks[today]||[], video=!!l1State.videos[week], remaining=Math.max(0,target-done), nextBlock=Math.min(remaining,l1State.course.blockSize), hasCourse=today>=l1State.course.start&&today<=l1State.course.end, weekNum=Math.floor(l1days(today,l1State.course.start)/7)+1;
+ const tasks=[['Next mandatory block',remaining?nextBlock+' questions · '+remaining+' remaining this week':'Weekly requirement completed',remaining?'Start block →':'Complete','blue'],['AnKing — Due today',l1State.macPull?l1State.due+' reviews due':'Sample: '+l1State.due+' cards due · Mac not connected','Due: '+l1State.due,'amber'],['OMM thread (15 min)','Daily focused osteopathic review','15 min','blue'],['Remediation (optional)','Review knowledge misses and weak topics','Optional','green'],['Daily wrap-up','Log completed blocks and prepare for tomorrow','5 min','']];
+ const upcoming=[...l1State.exams.map(e=>({...e,type:'OMS-2 exam'})),...l1State.assessments].filter(a=>a.date>=today&&a.score==null).sort((a,b)=>a.date.localeCompare(b.date))[0];const countdown=(name,date,cls)=>'<div class="l1-countdown '+cls+'"><div><h3>'+esc(name)+'</h3><p class="l1-hint">'+esc(l1fmt(date))+'</p></div><strong>'+ (date?(l1days(date,today)>=0?l1days(date,today)+' days':'Past date'):'—')+'</strong></div>';
+ return '<section class="card-white l1-overview-strip"><div><h2>DOSYS 790 Progress</h2><div class="l1-kv" style="border:0;padding:5px 0"><span class="l1-hint">'+(hasCourse?'Week '+weekNum:'Provisional schedule · sample week')+'</span><b>'+done+' / '+target+' Qs</b></div>'+l1bar(done/Math.max(1,target)*100)+'</div><div><span class="l1-label">TrueLearn</span><strong style="font-size:23px;color:var(--blue)">'+l1percent(accuracy)+'</strong></div><div><span class="l1-label">Mode</span>'+l1seg('overview-mode',['Timed','Untimed'],l1State.mode)+'</div><div><span class="l1-label">Weekly video</span>'+l1check('l1-video',video?'Complete':'Not complete',video,'l1-switch')+'</div></section><div class="l1-grid l1-overview-main">'+l1box("Today's Checklist",new Date().toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric'}),'<ol class="l1-today-list">'+tasks.map((t,i)=>'<li class="l1-task"><input type="checkbox" data-l1-check="'+i+'" aria-label="'+esc(t[0])+'" '+(check.includes(i)?'checked':'')+'><div class="l1-task-title"><strong>'+esc(t[0])+'</strong><span class="l1-hint">'+esc(t[1])+'</span></div>'+(i===0&&remaining?l1btn(t[2],'start-block') : l1pill(t[2],t[3]))+'</li>').join('')+'</ol>'+l1btn('Quick Log Block →','quick-log','btn-primary l1-full'),l1pill(check.length+' / 5 complete','blue'))+'<div class="l1-stack">'+l1box('Key Countdown','',countdown('COMLEX Level 1 (target)',l1State.target,'')+countdown('COMSAE #1','2027-05-24','warm'),l1btn('Edit target','goto-schedule','text-link'))+l1box('Next Upcoming Assessment','',upcoming?'<div style="padding:10px;background:#f1f5fc;border-radius:10px"><h3>'+esc(upcoming.name)+'</h3><div class="l1-kv"><span>'+esc(l1fmt(upcoming.date))+'</span>'+l1pill(l1days(upcoming.date,today)+' days','blue')+'</div></div>':'<p class="l1-hint">No upcoming exams entered.</p>')+l1box('At a Glance','',l1kv('DOSYS 790',done+' / '+target+' Qs')+l1kv('TrueLearn',l1percent(accuracy))+l1kv('AnKing',esc(l1State.due+' sample cards due'))+l1kv('Weekly video',video?'Complete':'Not complete'))+'</div></div>';
+}
+function l1blockForm(){const d=l1Draft;return '<section class="card-white">'+l1head('①  Log a Block (Fast Entry)','Save the block in under 30 seconds. Review can happen later.',l1pill('Under 30 seconds','blue'))+'<div class="l1-form six">'+l1field('Question bank',l1select('l1-bank',['TrueLearn','UWorld'],d.bank))+l1field('Attempted',l1input('l1-attempt',d.attempted,'number','min="1" max="500"'))+l1field('Correct',l1input('l1-correct',d.correct,'number','min="0" max="500"'))+l1field('Mode',l1seg('block-mode',['Timed','Untimed'],d.mode))+l1field('Set type',l1seg('block-scope',['Targeted','Mixed'],d.scope))+l1field('Review status',l1select('l1-review',['Not reviewed','In review','Reviewed'],d.review))+'</div><div class="l1-form-foot">'+l1field('Topic (optional)',l1input('l1-topic',d.topic,'text','placeholder="e.g. Cardiology, Renal..."'))+l1field('Date',l1input('l1-block-date',d.date,'date','max="'+l1today()+'"'))+l1btn(l1Editing?'Update Block':'Save Block','save-block','btn-primary')+'</div><div class="l1-actions" style="margin-top:10px">'+l1check('l1-dosys','Counts toward DOSYS 790',d.dosys&&d.bank==='TrueLearn').replace('id="l1-dosys"','id="l1-dosys" '+(d.bank==='UWorld'?'disabled':''))+l1check('l1-repeat','Repeat / previously seen questions',d.repeat)+(l1Editing?l1btn('Cancel edit','cancel-edit','text-link'):'')+'</div></section>'}
+function l1wrongBankQids(bank){const prefix=bank==='TrueLearn'?'UW':'TL';return l1QidText.toUpperCase().split(/[\s,;]+/).filter(s=>s.startsWith(prefix)&&/^(UW|TL)\d+$/.test(s))}
+function l1parseQids(){return [...new Set(l1QidText.split(/[\s,;]+/).map(s=>s.trim().toUpperCase()).filter(s=>/^(UW|TL)?\d{1,12}$/.test(s)).map(s=>s.replace(/^(UW|TL)/,'')))].slice(0,500)}
+function l1reviewHtml(){
+ const block=l1State.blocks.find(b=>b.id===l1ReviewBlock), qids=l1parseQids(), selected=qids.includes(l1PickedQid)?l1PickedQid:qids[0]||null, m=selected?(l1PendingMisses[selected]||{system:'',discipline:'',error:'',omm:false,takeaway:''}):null;
+ l1PickedQid=selected;
+ const matches=block?qids.filter(q=>l1CardLookup(q,block.bank)).length:0;
+ return '<section class="card-white">'+l1head('②  Review Missed Questions (Optional)',block?'Reviewing '+block.bank+' · '+l1fmt(block.date)+' · '+(block.attempted-block.correct)+' misses':'Save or select a block to enrich individual misses.',block?l1pill('Block selected','blue'):l1pill('Optional'))+'<div class="l1-review-grid"><div>'+l1field('Missed QIDs (direct paste)','<textarea id="l1-qids" placeholder="Paste comma- or space-separated QIDs" '+(!block?'disabled':'')+'>'+esc(l1QidText)+'</textarea>')+'<p class="l1-hint" style="margin-top:5px">'+qids.length+' unique IDs · '+(block?'max '+(block.attempted-block.correct)+' missed questions':'select a block first')+'</p></div><div class="l1-match"><h3>Matched to AnKing ('+matches+'/'+qids.length+')</h3><p class="l1-hint">Demo lookup only — real AnKing export not connected.</p>'+qids.map(q=>l1btn('QID '+q+' · '+(l1CardLookup(q,block?.bank)?'sample match':'unmatched'),'qid-select',q===selected?'selected':'','data-qid="'+esc(q)+'"')).join('')+'</div><div><div class="l1-form two">'+l1field('System',l1select('l1-system',['Choose system',...L1_SYSTEMS],m?.system||'Choose system',selected?'':'disabled'))+l1field('Discipline',l1select('l1-discipline',['Choose discipline',...L1_DISCIPLINES],m?.discipline||'Choose discipline',selected?'':'disabled'))+'</div><div style="margin-top:10px"><span class="l1-label">Error type · QID '+esc(selected||'—')+'</span>'+l1seg('error',L1_ERRORS,m?.error||'')+'</div><div style="margin:10px 0">'+l1check('l1-omm','OMM (osteopathic principles / treatment)',!!m?.omm)+'</div>'+l1field('Personal takeaway (optional)',l1input('l1-takeaway',m?.takeaway||'','text','maxlength="220" placeholder="What will you remember next time?"'))+'<div class="l1-actions end" style="margin-top:10px">'+l1btn('Save Review','save-review','btn-primary',!block?'disabled':'')+'</div></div></div></section>'
+}
+function l1historyHtml(){
+ const f=l1HistoryFilter, arr=l1State.blocks.filter(b=>(f.bank==='All banks'||b.bank===f.bank)&&(f.review==='All statuses'||b.review===f.review)&&(f.system==='All systems'||b.misses.some(m=>m.system===f.system))&&(!f.search||[b.topic,b.bank,...b.misses.map(m=>m.qid)].join(' ').toLowerCase().includes(f.search.toLowerCase()))).sort((a,b)=>b.date.localeCompare(a.date));
+ return '<section class="card-white">'+l1head('Block History','Filter, edit, review or undo a locally logged block.','<div class="l1-filters">'+l1select('l1-filter-bank',['All banks','TrueLearn','UWorld'],f.bank,'class="l1-input" aria-label="Question bank"')+l1select('l1-filter-review',['All statuses','Not reviewed','In review','Reviewed'],f.review,'class="l1-input" aria-label="Review status"')+l1select('l1-filter-system',['All systems',...L1_SYSTEMS],f.system,'class="l1-input" aria-label="System"')+l1input('l1-filter-search',f.search,'search','class="l1-input" placeholder="Search topic, QID" aria-label="Search blocks"')+'</div>')+(l1Undo?'<div class="l1-note">Block removed. '+l1btn('Restore block','restore-block','text-link')+'</div>':'')+'<div class="l1-table-wrap"><table class="l1-table"><thead><tr>'+['Date','Bank','Attempted','Correct','% Correct','Mode','Set Type','Topic','Review','Actions'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+arr.map(b=>'<tr class="'+(b.id===l1ReviewBlock?'l1-selected':'')+'"><td>'+esc(l1fmt(b.date))+(b.sample?'<div class="l1-hint">Demo</div>':'')+'</td><td>'+esc(b.bank)+'</td><td>'+b.attempted+'</td><td>'+b.correct+'</td><td>'+l1pill(l1percent(l1pct(b.correct,b.attempted)),b.correct/b.attempted>=.7?'green':'amber')+'</td><td>'+esc(b.mode)+'</td><td>'+esc(b.scope)+(b.repeat?' · Repeat':'')+'</td><td>'+esc(b.topic||'—')+'</td><td>'+l1pill(b.review,b.review==='Reviewed'?'green':'amber')+'</td><td><div class="l1-actions">'+l1btn('Review','review-block','text-link','data-id="'+b.id+'"')+l1btn('Edit','edit-block','text-link','data-id="'+b.id+'"')+l1btn('Undo','undo-block','text-link','data-id="'+b.id+'"')+'</div></td></tr>').join('')+'</tbody></table>'+(!arr.length?'<p class="empty-state">No blocks match these filters.</p>':'')+'</div></section>'
+}
+function l1Blocks(){const blocks=l1State.blocks;return '<div class="l1-actions end">'+l1pill(blocks.length+' blocks · '+blocks.reduce((s,b)=>s+b.attempted,0)+' Qs · local history','blue')+'</div>'+l1blockForm()+'<div id="l1-review-section">'+l1reviewHtml()+'</div><div id="l1-history-section">'+l1historyHtml()+'</div>'}
+// QID grouping and quota controls. IDs are example data, not actual AnKing identifiers.
+function l1QueueGroups(){
+ const real=l1State.blocks.flatMap(b=>b.misses.filter(m=>m.error==='Knowledge').map(m=>({qid:m.qid,key:b.bank+':'+m.qid,topic:b.topic||m.system||'Unclassified',system:m.system,bank:b.bank,match:l1CardLookup(m.qid,b.bank)})));
+ const base=l1demoCards.map(g=>({...g,key:'UWorld:'+g.qid,bank:'UWorld',example:true}));
+ for(const g of real){const existing=base.find(x=>x.key===g.key);if(existing){existing.example=false;existing.topic=g.topic||existing.topic;existing.system=g.system||existing.system}else base.push({...g,cards:g.match?.cards||[],example:false})}
+ return base.map(g=>{const approved=l1State.approvals[g.key]||[],eligible=g.cards.filter(c=>c.state==='New'&&!Object.values(l1State.approvals).some(ids=>ids.includes(c.id))),remaining=Math.max(0,5-approved.length),state=!g.cards.length?'Unmatched':!eligible.length||!remaining?'Done':approved.length?'Partial':'Pending';return {...g,approved,eligible,remaining,state}});
+}
+function l1Anki(){
+ const groups=l1QueueGroups(),today=l1today(),used=l1State.dailyApprovals[today]||0,paused=l1State.backlog>l1State.threshold,allow=paused?0:Math.max(0,10-used), visible=groups.filter(g=>l1QueueFilter==='All'||g.state===l1QueueFilter);
+ const selected=visible.find(g=>g.key===l1QueueSelection||g.qid===l1QueueSelection)||visible[0];if(selected)l1QueueSelection=selected.key;
+ const max=selected?Math.min(allow,selected.remaining,selected.eligible.length):0;
+ const picked=selected?selected.eligible.filter(c=>l1CardsSelected.has(c.id)).map(c=>c.id):[];
+ l1CardsSelected=new Set(picked.slice(0,max));
+ const metric='<div class="l1-metrics">'+l1metric("Today's board-card cap",paused?'0 allowed':used+' / 10',paused?used+' approved earlier today · Auto-paused':allow+' remaining today')+l1metric('Queue status',l1pill(paused?'Paused':'Active',paused?'amber':'green'),paused?'Overdue backlog exceeds threshold':'Preview queue only')+l1metric('Overdue backlog',l1State.backlog+' / '+l1State.threshold,'Sample · configure in settings')+l1metric('Last Mac pull',l1State.macPull?esc(l1State.macPull):'Not connected','No live Mac sync')+'</div>';
+ const left=l1box('QID Groups ('+groups.length+')','Knowledge misses only · demo candidates',l1seg('queue-filter',['All','Pending','Partial','Done','Unmatched'],l1QueueFilter)+'<div class="l1-queue-list" style="margin-top:12px">'+visible.map(g=>'<button type="button" class="l1-queue-item '+(g.key===selected?.key?'selected':'')+'" data-l1="qid-group" data-key="'+esc(g.key)+'"><div><strong>QID '+esc(g.qid)+'</strong><span class="l1-hint">'+esc(g.topic)+'</span></div><div style="text-align:right">'+l1pill(g.state,g.state==='Done'?'green':g.state==='Partial'||g.state==='Unmatched'?'amber':'blue')+'<div class="l1-hint" style="margin-top:5px">'+g.eligible.length+' candidates</div></div></button>').join('')+(!visible.length?'<p class="empty-state">No matching QIDs.</p>':'')+'</div>');
+ const right=selected?l1box('QID '+selected.qid+' — '+selected.topic,'Choose 1–5 eligible cards for this QID. Only demo approvals are recorded.','<div class="l1-actions">'+l1pill('Miss type: Knowledge','blue')+l1pill(selected.system||'Unclassified')+l1pill(selected.bank)+(selected.example?l1pill('Demo QID','amber'):'')+'</div><h3 style="margin-top:18px">Candidate AnKing cards ('+selected.cards.length+')</h3><p class="l1-hint">Already-active, duplicate and previously approved IDs are not selectable.</p><div style="margin-top:8px">'+selected.cards.map(c=>{const approved=selected.approved.includes(c.id),elsewhere=Object.values(l1State.approvals).some(ids=>ids.includes(c.id)),eligible=c.state==='New'&&!elsewhere;const state=approved?'Approved (local)':elsewhere?'Approved elsewhere':c.state==='New'?'New candidate':c.state;return '<label class="l1-card-row"><input type="checkbox" data-l1-card="'+esc(c.id)+'" '+(l1CardsSelected.has(c.id)?'checked':'')+' '+(!eligible||max===0?'disabled':'')+'><span><strong>'+esc(c.text)+'</strong><span class="l1-hint">Example ID: '+esc(c.id)+'</span></span>'+l1pill(state,eligible?'blue':approved?'green':'')+'</label>'}).join('')+(!selected.cards.length?'<p class="empty-state">No local match. Import/connection to AnKing is a future integration.</p>':'')+'</div>'+(paused?'<p class="l1-note" style="margin-top:12px">New approvals are paused: overdue backlog exceeds the configured threshold.</p>':'')+'<div class="l1-kv" style="margin-top:12px;border:0"><span>Selected: <strong>'+l1CardsSelected.size+' cards</strong> · max '+max+'</span>'+l1btn('Approve selected ('+l1CardsSelected.size+')','approve-cards','btn-primary',l1CardsSelected.size?'':'disabled')+'</div>'):l1box('Candidate cards','','<p class="empty-state">Select a QID group to see cards.</p>');
+ return metric+'<div class="l1-grid queue">'+left+right+'</div>';
+}
+function l1Chart(series,labels,{min=0,max=100,target=null,unit='%',height=190}={}){
+ const W=600,H=height,p={l:43,r:15,t:15,b:32}, plotW=W-p.l-p.r, plotH=H-p.t-p.b;const x=i=>p.l+(labels.length>1?i/(labels.length-1):.5)*plotW,y=v=>p.t+(max-v)/(max-min)*plotH;
+ let svg='<svg class="l1-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Trend chart">';
+ for(let i=0;i<=4;i++){const v=min+(max-min)*i/4;svg+='<line x1="'+p.l+'" x2="'+(W-p.r)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#e1e6ee"/><text x="'+(p.l-7)+'" y="'+(y(v)+4)+'" font-size="10" fill="#68768b" text-anchor="end">'+Math.round(v)+unit+'</text>'}
+ if(target!==null)svg+='<line x1="'+p.l+'" x2="'+(W-p.r)+'" y1="'+y(target)+'" y2="'+y(target)+'" stroke="#269787" stroke-width="1.7" stroke-dasharray="5 4"/><text x="'+(W-p.r)+'" y="'+(y(target)-5)+'" text-anchor="end" font-size="10" fill="#087c6a">Target '+target+'</text>';
+ labels.forEach((l,i)=>{svg+='<text x="'+x(i)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="#526078">'+esc(l)+'</text>'});
+ for(const s of series){let parts=[],last=[];s.values.forEach((v,i)=>{if(v===null){if(last.length)parts.push(last);last=[]}else last.push([x(i),y(v)])});if(last.length)parts.push(last);for(const line of parts)svg+='<polyline points="'+line.map(p=>p.join(',')).join(' ')+'" stroke="'+s.color+'" stroke-width="2.2" fill="none" stroke-linejoin="round"/>';s.values.forEach((v,i)=>{if(v!==null)svg+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3.5" fill="#fff" stroke="'+s.color+'" stroke-width="2"><title>'+esc(s.name)+': '+v+unit+'</title></circle>'})}
+ return svg+'</svg><div class="l1-actions" style="justify-content:center">'+series.map(s=>'<span class="l1-hint"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+s.color+';margin-right:5px"></span>'+esc(s.name)+'</span>').join('')+'</div>';
+}
+// Synthetic analytics are deliberate fixtures, never mixed with real block classifications.
+function l1SampleMatrix(view){
+ return L1_DISCIPLINES.map((discipline,i)=>L1_SYSTEMS.map((system,j)=>{const n=7+((i*13+j*17+11)%31),ratio=(48+((i*7+j*11+19)%39)+(view==='targeted'?7:0))/100;return {n,c:Math.min(n,Math.round(n*ratio))}}))
+}
+function l1Strengths(){
+ const matrix=l1SampleMatrix(l1View),sum=m=>m.flat().reduce((a,b)=>({n:a.n+b.n,c:a.c+b.c}),{n:0,c:0}), first=sum(l1SampleMatrix('first')),targeted=sum(l1SampleMatrix('targeted'));
+ const isFirst=l1View==='first', sample=isFirst?first:targeted;
+ const own=l1State.blocks.filter(b=>!b.sample),firstBlocks=own.filter(b=>b.mode==='Timed'&&b.scope==='Mixed'&&!b.repeat),targetedBlocks=own.filter(b=>b.scope==='Targeted'||b.repeat);
+ const metricBlock=b=>{const n=b.reduce((s,x)=>s+x.attempted,0),c=b.reduce((s,x)=>s+x.correct,0);return n?l1percent(l1pct(c,n))+' · '+n+' Qs':'No local records'};
+ const heat='<div class="l1-table-wrap"><table class="l1-table l1-heat"><thead><tr><th>Discipline / system</th>'+L1_SYSTEMS.map((s,j)=>'<th title="'+esc(s)+'">'+esc(['Cardio','Pulm','GI','Renal','Endo','Repro','MSK','Neuro','Psych','Heme','ID','Derm'][j])+'</th>').join('')+'</tr></thead><tbody>'+matrix.map((r,i)=>'<tr><th>'+esc(L1_DISCIPLINES[i])+'</th>'+r.map(c=>{const pct=l1pct(c.c,c.n),style=c.n<10?'unknown':pct<60?'low':pct<70?'mid':pct<85?'good':'high';return '<td class="'+style+'" title="'+c.c+' / '+c.n+' sample Qs">'+(c.n<10?'—':pct+'%')+'<small>n='+c.n+'</small></td>'}).join('')+'</tr>').join('')+'</tbody></table></div><div class="l1-kv" style="background:#eff4fd;padding:9px;border-radius:8px;margin-top:10px"><strong>OMM (weekly)</strong><span>Week 1: 64% (n=25) · Week 2: 72% (n=29) · Week 3: 76% (n=25)</span></div><p class="l1-hint" style="margin-top:8px">Illustrative performance data with complete denominators. Missed QIDs alone cannot establish accuracy or blueprint coverage.</p>';
+ const coverage=(title,items,idx)=>{const n=sample.n;const weights=items.map((x,i)=>Math.max(1,x[1]+(i%3-1)*2+(idx===1?1:0))),total=weights.reduce((a,b)=>a+b,0),counts=weights.map(w=>Math.floor(w/total*n));counts[counts.length-1]+=n-counts.reduce((a,b)=>a+b,0);return l1box(title,'Illustrative coverage vs. published Level 1 minimums','<div class="l1-table-wrap"><table class="l1-table l1-small-table"><thead><tr><th>Category</th><th>Sample Qs</th><th>Coverage</th><th>NBOME min.</th><th>Δ pp</th></tr></thead><tbody>'+items.map(([name,min],i)=>{const pct=counts[i]/n*100,delta=pct-min;return '<tr><td>'+esc(name)+'</td><td>'+counts[i]+'</td><td>'+pct.toFixed(1)+'%</td><td>'+min+'%</td><td>'+l1pill((delta>=0?'+':'')+delta.toFixed(1),delta>=0?'green':'amber')+'</td></tr>'}).join('')+'</tbody></table></div><p class="l1-hint" style="margin-top:8px">Published minimums are not normalized to 100%.</p>')};
+ const weak=isFirst?[['Autonomic pharmacology',58,26],['Cranial nerve localization',61,18],['Osteopathic rib dysfunctions',62,21]]:[['Renal acid-base disorders',65,20],['Endocrine regulation',67,18],['Microbiology',68,19]];
+ const weakHtml='<div class="l1-table-wrap"><table class="l1-table"><thead><tr><th>#</th><th>Topic</th><th>Correct</th><th>Action</th></tr></thead><tbody>'+weak.map(([topic,p,n],i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(topic)+'</td><td>'+l1pill(p+'% · n='+n,'red')+'</td><td>'+l1btn('Search AMBOSS ↗','amboss','text-link','data-topic="'+esc(topic)+'"')+'</td></tr>').join('')+'</tbody></table></div><p class="l1-hint" style="margin-top:12px">'+l1pill('Insufficient data','')+' Sample topic n=6 is excluded from ranking. Fewer than 10 Qs are not ranked.</p>';
+ return '<div class="l1-actions end">'+l1pill('Illustrative dataset','amber')+'<a class="text-link" href="https://www.nbome.org/app/uploads/2025/05/COMLEX-USA-Blueprint-2025.pdf#page=8" target="_blank" rel="noopener">Feb 2025 NBOME Blueprint ↗</a></div><div class="l1-analytics-top"><div class="l1-stack">'+[['first','First-pass timed mixed',first,firstBlocks],['targeted','Targeted / repeat',targeted,targetedBlocks]].map(([v,label,m,b])=>'<button type="button" class="l1-data-switch '+(v==='targeted'?'alt ':'')+(l1View===v?'active':'')+'" data-l1="analytics-view" data-value="'+v+'" aria-pressed="'+(l1View===v)+'"><strong>'+label+'</strong><b>'+l1percent(l1pct(m.c,m.n))+'</b><span class="l1-hint">'+m.n+' sample Qs</span><div class="l1-hint" style="margin-top:9px">Your local blocks: '+metricBlock(b)+'</div></button>').join('')+'</div>'+l1box('System × Discipline Performance',(isFirst?'First-pass timed mixed':'Targeted / repeat')+' · sample data',heat,l1pill('n < 10: grey'))+'</div><div class="l1-grid equal">'+coverage('7 Competency Domains',L1_DOMAINS,0)+coverage('10 Clinical Presentations',L1_PRESENTATIONS,1)+'</div><div class="l1-grid equal">'+l1box('Error Type Trend','Sample weekly breakdown of classified misses',l1Chart([{name:'Knowledge',color:'#215bff',values:isFirst?[42,38,35,33]:[39,35,30,27]},{name:'Reasoning',color:'#079e91',values:[32,35,37,39]},{name:'Test-Taking',color:'#d38b1a',values:isFirst?[26,27,28,28]:[29,30,31,34]}],['Week 1','Week 2','Week 3','Week 4'],{max:60}))+l1box('Top 3 Weak Topics','Eligible sample topics · AMBOSS search',weakHtml)+'</div>';
+}
+function l1AssessmentStatus(a){return a.score==null?l1pill('Pending','amber'):a.threshold==null?l1pill('Complete','green'):a.score>=a.threshold?l1pill('Threshold met','green'):l1pill('Below threshold','red')}
+function l1Assessments(){
+ const all=l1State.assessments.slice().sort((a,b)=>a.date.localeCompare(b.date)),selected=all.find(a=>a.id===l1Assessment)||all[0];
+ const scores=all.filter(a=>a.kind==='COMSAE'&&a.score!==null), minScore=Math.min(350,...scores.map(a=>Math.floor(a.score/50)*50)),maxScore=Math.max(500,...scores.map(a=>Math.ceil(a.score/50)*50));
+ const trend=scores.length?l1Chart([{name:'Logged COMSAE scores',color:'#215bff',values:scores.map(a=>a.score)}],scores.map(a=>l1date(a.date).toLocaleDateString('en-US',{month:'short',day:'numeric'})),{min:minScore,max:maxScore,target:450,unit:'',height:160}):'<div class="l1-note" style="background:#f4f7ff;color:#3f568e;border-color:#dfe7ff">No COMSAE scores logged yet. The trend will use actual entered scaled scores only.</div>'+l1Chart([{name:'Logged COMSAE scores',color:'#215bff',values:[null,null]}],['Apr 26','May 24'],{min:350,max:500,target:450,unit:'',height:140});
+ const ledger=l1box('Assessment Ledger','Gatekeeper milestones and additional self-assessments.','<div class="l1-table-wrap"><table class="l1-table"><thead><tr><th>Date</th><th>Assessment</th><th>Type</th><th>Target</th><th>Score</th><th>Status</th></tr></thead><tbody>'+all.map(a=>'<tr class="'+(a.id===selected?.id?'l1-selected':'')+'"><td>'+esc(l1fmt(a.date))+'</td><td>'+l1btn(a.name,'select-assessment','text-link','data-id="'+esc(a.id)+'"')+'</td><td>'+l1pill(a.type,a.type==='Gatekeeper'?'blue':'')+'</td><td>'+(a.threshold==null?'—':'≥'+a.threshold+(a.kind==='Percent'?'%':''))+'</td><td>'+(a.score==null?'—':a.score+(a.kind==='Percent'?'%':''))+'</td><td>'+l1AssessmentStatus(a)+'</td></tr>').join('')+'</tbody></table></div>',l1btn('+ Add Assessment','add-assessment','btn-primary'));
+ const breakdown=(items,group,vals)=>'<div class="l1-table-wrap"><table class="l1-table l1-small-table"><thead><tr><th>'+group+'</th><th>Result</th></tr></thead><tbody>'+items.map(([name],i)=>'<tr><td>'+esc(name)+'</td><td><input type="text" maxlength="40" class="l1-input" data-breakdown="'+group+'" data-index="'+i+'" value="'+esc(vals[i]||'')+'" placeholder="—" aria-label="'+esc(name+' result as reported')+'"></td></tr>').join('')+'</tbody></table></div>';
+ const inspector=selected?l1box(selected.name,selected.type+' · '+l1fmt(selected.date),l1seg('assessment-tab',['Results & Breakdown','Details'],l1AssessTab==='results'?'Results & Breakdown':'Details')+'<div style="margin-top:14px">'+(l1AssessTab==='results'?'<div class="l1-assess-fields">'+l1field('Score ('+(selected.kind==='Percent'?'%':'scaled COMSAE')+')',l1input('l1-assess-score',selected.score,'number','min="0" max="'+(selected.kind==='Percent'?100:999)+'" step="'+(selected.kind==='Percent'?'0.1':'1')+'" placeholder="Not entered"'))+l1btn('Save score','save-score','btn-primary')+'</div><div class="l1-hint" style="margin:8px 0 12px">Enter breakdown exactly as reported; do not infer percentages from NBOME performance profiles.</div><div class="l1-grid equal">'+breakdown(L1_DOMAINS,'Domains',selected.domains)+breakdown(L1_PRESENTATIONS,'Presentations',selected.presentations)+'</div>':'<div class="l1-form two">'+l1field('Date',l1input('l1-assess-date',selected.date,'date',selected.type==='Gatekeeper'?'disabled':''))+l1field('Name',l1input('l1-assess-name',selected.name,'text',selected.type==='Gatekeeper'?'disabled':''))+'</div>'+l1field('Notes','<textarea id="l1-assess-notes" placeholder="Assessment notes">'+esc(selected.notes||'')+'</textarea>')+'<div class="l1-actions end" style="margin-top:10px">'+l1btn('Save details','save-assess-details','btn-primary')+(selected.type!=='Gatekeeper'?l1btn('Remove','remove-assessment','btn-outline'):'')+'</div>')+'</div>',l1AssessmentStatus(selected)):'';
+ return l1box('COMSAE Trend (Toward 450)','Only manually logged COMSAE scaled scores. No projected or inferred clearance.',trend,l1pill('Goal ≥450','blue'))+'<div class="l1-grid l1-assess-grid">'+ledger+inspector+'</div><div class="l1-grid equal">'+l1box('Level 1 Clearance (Manual)','Threshold status and clearance are independent.','<div class="l1-clearance"><div class="l1-kv" style="border:0"><strong>'+ (l1State.clearance?'Manually marked cleared':'Not cleared')+'</strong>'+l1check('l1-clearance','Manual clearance',l1State.clearance,'l1-switch')+'</div><p class="l1-hint">Only you may change this flag; no score triggers it automatically.</p></div><h3 style="margin-top:16px">Preferred vs. Booked Test Date</h3><div class="l1-form two" style="margin-top:9px">'+l1field('Preferred target date',l1input('l1-pref-date',l1State.target,'date'))+l1field('Booked test date',l1input('l1-booked-date',l1State.booked,'date'))+'</div>')+l1box('Contingency Plan','Notes for how you will respond to assessment outcomes.',l1field('Contingency notes','<textarea id="l1-contingency" style="min-height:126px" placeholder="If the benchmark falls below 450, discuss next steps with school…">'+esc(l1State.contingency)+'</textarea>')+'<p class="l1-hint" style="margin-top:8px">Saved locally as you type.</p>')+'</div>';
+}
+function l1Schedule(){
+ const c=l1State.course,start=l1date(c.start),end=l1date(c.end),weeks=Math.max(1,Math.min(104,Math.ceil((l1days(c.end,c.start)+1)/7))), dates=Array.from({length:weeks},(_,i)=>l1add(c.start,i*7)), show=dates.slice(0,l1ScheduleWeeks), target=l1State.target, dedicated='2027-04-13', span=Math.max(0,l1days(target,dedicated)), duration=span/7, rangeMax=l1days('2027-12-31',dedicated);
+ const weekly=l1box('Weekly Configuration — DOSYS 790','Provisional until exact syllabus dates are available.','<div class="l1-form">'+l1field('Course','<input value="DOSYS 790" disabled>')+l1field('Term','<input value="OMS-2 (Year 2)" disabled>')+l1field('Syllabus status','<div>'+l1pill(c.locked?'Dates locked':'Provisional',c.locked?'green':'amber')+'</div>')+l1field('Start week (Monday)',l1input('l1-course-start',c.start,'date',c.locked?'disabled':''))+l1field('Planned end',l1input('l1-course-end',c.end,'date',c.locked?'disabled':''))+l1field('Exact due dates',l1check('l1-lock','Lock after syllabus released',c.locked,'l1-switch'))+'</div><h3 style="margin-top:16px">Weekly Workload Defaults</h3><div class="l1-form" style="margin-top:10px">'+l1field('Required Qs / week',l1input('l1-required',c.required,'number','min="0" max="1000"'))+l1field('Questions per block',l1input('l1-block-size',c.blockSize,'number','min="1" max="100"'))+l1field('Mode',l1select('l1-default-mode',['Timed','Untimed'],c.timed?'Timed':'Untimed'))+'</div><div class="l1-actions" style="margin-top:12px">'+l1check('l1-video-required','Weekly video required',c.videoRequired)+l1btn('Save Changes','save-course','btn-primary')+'</div><h3 style="margin-top:18px">Exact Weekly Due Dates</h3><div class="l1-table-wrap" style="margin-top:9px"><table class="l1-table"><thead><tr><th>Week</th><th>Starts</th><th>Exact due date</th></tr></thead><tbody>'+show.map((d,i)=>'<tr><td>Week '+(i+1)+'</td><td>'+esc(l1fmt(d))+'</td><td><input type="date" class="l1-input" data-due-week="'+d+'" value="'+esc(c.dueDates[d]||'')+'" '+(c.locked?'disabled':'')+'></td></tr>').join('')+'</tbody></table></div>'+(weeks>l1ScheduleWeeks?l1btn('Show more weeks','more-weeks','text-link'):'')+'<p class="l1-hint" style="margin-top:8px">No exact due dates are assumed or locked automatically.</p>',l1pill('MVP 1','blue'));
+ const capacity=l1box('Weekly Capacity & Exam Dates','Editable workload overrides — one per week.','<h3>Weekly Capacity Overrides</h3><div class="l1-table-wrap" style="margin:9px 0 16px"><table class="l1-table"><thead><tr><th>Week</th><th>Capacity</th></tr></thead><tbody>'+show.map(d=>'<tr><td>'+esc(l1fmt(d))+'</td><td>'+l1select('cap-'+d,['Light','Normal','Heavy','Exam'],l1State.overrides[d]||'Normal','class="l1-input" data-capacity="'+d+'"')+'</td></tr>').join('')+'</tbody></table></div><div class="l1-actions end">'+l1btn('Reset overrides','reset-capacity','text-link')+'</div><div class="l1-heading" style="margin-top:14px"><h3>OMS-2 Exam Dates (Manual)</h3>'+l1btn('+ Add Exam Date','add-exam','btn-outline')+'</div><div class="l1-table-wrap"><table class="l1-table"><thead><tr><th>Exam</th><th>Date</th><th>Actions</th></tr></thead><tbody>'+l1State.exams.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>'<tr><td>'+esc(e.name)+'</td><td>'+esc(l1fmt(e.date))+'</td><td><div class="l1-actions">'+l1btn('Edit','edit-exam','text-link','data-id="'+e.id+'"')+l1btn('Remove','remove-exam','text-link','data-id="'+e.id+'"')+'</div></td></tr>').join('')+'</tbody></table>'+(!l1State.exams.length?'<p class="empty-state">No OMS-2 exam dates entered. Add the dates from your actual schedule.</p>':'')+'</div>',l1pill('MVP 1','blue'));
+ const pacing=l1box('Dedicated-Phase Pacing (Exam Target)','Apr 13, 2027 to your preferred exam date. Preview calculation only.','<div class="l1-form two">'+l1field('Target exam date',l1input('l1-target-date',target,'date','min="2027-04-14" max="2027-12-31"'))+'<div class="l1-clearance"><h3>'+span+' study days</h3><p class="l1-hint">'+duration.toFixed(1)+' weeks · '+esc(l1fmt(target))+'</p></div></div><input type="range" id="l1-target-slider" class="l1-date-slider" min="1" max="'+rangeMax+'" value="'+Math.min(rangeMax,Math.max(1,span))+'" aria-label="Dedicated phase target date"><div class="l1-kv" style="padding-top:0;border:0"><span>Apr 13</span><span>Dec 31</span></div><h3>Custom workload totals</h3><div class="l1-form" style="margin-top:8px">'+l1field('Content review hours',l1input('l1-total-hours',c.reviewHours,'number','min="0" max="1000"'))+l1field('Practice questions',l1input('l1-total-qs',c.totalPractice,'number','min="0" max="10000"'))+l1field('Review cards',l1input('l1-total-cards',c.reviewCards,'number','min="0" max="20000"'))+'</div><div class="l1-metrics" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+l1metric('Review hours / week',duration?(c.reviewHours/duration).toFixed(1):'—','Illustrative')+l1metric('Questions / week',duration?Math.ceil(c.totalPractice/duration):'—','Illustrative')+l1metric('Review cards / week',duration?Math.ceil(c.reviewCards/duration):'—','Illustrative')+'</div>',l1pill('Planned MVP 3','purple'));
+ const sync=l1box('Apple Calendar Sync','Read-only status · planned integration.','<div class="l1-note">⚠ Sync unavailable / stale in this standalone preview. No Apple Calendar data has been read.</div>'+l1kv('Sync status',l1pill('Not connected','amber'))+l1kv('Last successful pull','Never')+l1kv('Mode','Read-only (planned)')+l1kv('Expected use','Calendar exam and capacity context'),l1pill('Planned MVP 3','purple'));
+ const anki=l1box('Anki Remediation Guardrails','Sample state to test cap and pause behavior.','<div class="l1-form two">'+l1field('Overdue backlog (demo)',l1input('l1-backlog',l1State.backlog,'number','min="0" max="100000"'))+l1field('Pause threshold',l1input('l1-threshold',l1State.threshold,'number','min="0" max="100000"'))+'</div><p class="l1-hint" style="margin-top:8px">10 new board cards per day, 1–5 per QID. Local demo only; no cards will be unsuspended.</p>');
+ const backup=l1box('Backup & Export','Download local preview records (not lecture files).','<div class="l1-actions">'+l1btn('↓ Export JSON','export-json','btn-primary')+l1btn('↓ Export CSV','export-csv','btn-outline')+'</div>');
+ return '<div class="l1-grid equal"><div class="l1-stack">'+weekly+pacing+backup+'</div><div class="l1-stack">'+capacity+sync+anki+'</div></div>';
+}
+function l1readDraft(){const b=$('l1-bank');if(!b||current!=='level1-blocks')return;
+ l1Draft={...l1Draft,bank:b.value,attempted:$('l1-attempt').value,correct:$('l1-correct').value,review:$('l1-review').value,topic:$('l1-topic').value,date:$('l1-block-date').value,dosys:$('l1-dosys').checked&&b.value==='TrueLearn',repeat:$('l1-repeat').checked};
+}
+function l1getMiss(){if(!l1PickedQid)return null;return l1PendingMisses[l1PickedQid]??=( {system:'',discipline:'',error:'',omm:false,takeaway:''});}
+function l1readMiss(){const m=l1getMiss();if(!m||!$('l1-system'))return;m.system=$('l1-system').value==='Choose system'?'':$('l1-system').value;m.discipline=$('l1-discipline').value==='Choose discipline'?'':$('l1-discipline').value;m.omm=$('l1-omm').checked;m.takeaway=$('l1-takeaway').value.slice(0,220)}
+function l1selectReview(b){l1ReviewBlock=b.id;l1QidText=b.misses.map(m=>m.qid).join(', ');l1PendingMisses=Object.fromEntries(b.misses.map(m=>[m.qid,{...m}]));l1PickedQid=b.misses[0]?.qid||null}
+function l1refreshReview(){const s=$('l1-review-section');if(s)s.innerHTML=l1reviewHtml()}
+function l1refreshHistory(){const s=$('l1-history-section');if(s)s.innerHTML=l1historyHtml()}
+function l1commit(){l1save();l1render()}
+function l1download(name,content,mime){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function l1csv(){
+ const cell=v=>{let s=String(v??'');if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+ const rows=[['Record type','ID','Date / week','Name / bank','Attempted','Correct / score','Mode / kind','Scope / capacity','Review / status','Details']];
+ l1State.blocks.forEach(b=>rows.push(['block',b.id,b.date,b.bank,b.attempted,b.correct,b.mode,b.scope,b.review,JSON.stringify({topic:b.topic,repeat:b.repeat,dosys:b.dosys,misses:b.misses,sample:b.sample})]));
+ l1State.assessments.forEach(a=>rows.push(['assessment',a.id,a.date,a.name,'',a.score,a.kind,a.type,'',JSON.stringify(a)]));
+ l1State.exams.forEach(e=>rows.push(['exam',e.id,e.date,e.name,'','','','','',JSON.stringify(e)]));
+ Object.entries(l1State.overrides).forEach(([d,v])=>rows.push(['capacity','',d,'','','','',v,'','']));
+ Object.entries(l1State.course.dueDates).forEach(([d,v])=>rows.push(['due-date','',d,'','','','','','',v]));
+ rows.push(['settings','','','','','','','','',JSON.stringify({course:l1State.course,target:l1State.target,booked:l1State.booked,clearance:l1State.clearance,contingency:l1State.contingency,mode:l1State.mode,checks:l1State.checks,videos:l1State.videos,approvals:l1State.approvals,dailyApprovals:l1State.dailyApprovals,threshold:l1State.threshold,backlog:l1State.backlog,due:l1State.due})]);
+ return rows.map(r=>r.map(cell).join(',')).join('\r\n');
+}
+function l1dialogExam(e){dialog(e?'Edit OMS-2 Exam':'Add OMS-2 Exam','<div class="l1-form two">'+l1field('Exam name',l1input('l1-modal-name',e?.name||'','text','maxlength="100"'))+l1field('Date',l1input('l1-modal-date',e?.date||l1today(),'date'))+'</div><div class="l1-actions end">'+l1btn('Save exam','save-exam','btn-primary','data-id="'+(e?.id||'')+'"')+'</div>')}
+function l1dialogAssessment(){dialog('Add Self-Assessment','<div class="l1-form two">'+l1field('Assessment name',l1input('l1-modal-name','','text','maxlength="100" placeholder="e.g. UWorld Self-Assessment"'))+l1field('Date',l1input('l1-modal-date',l1today(),'date'))+l1field('Score type',l1select('l1-modal-kind',['Percent','COMSAE'],'Percent'))+'</div><div class="l1-actions end">'+l1btn('Add assessment','save-new-assessment','btn-primary')+'</div>')}
+function l1validDate(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(l1date(s).getTime())&&l1iso(l1date(s))===s}
+function l1num(v,min,max){const n=Number(v);return String(v).trim()!==''&&Number.isFinite(n)&&n>=min&&n<=max?n:null}
+function l1target(value){if(!l1validDate(value)||value<'2027-04-14'||value>'2027-12-31'){toast('Enter a target date from Apr 14 to Dec 31, 2027.');return false}l1State.target=value;return true}
+function l1saveBlock(){
+ l1readDraft();const d=l1Draft,a=l1num(d.attempted,1,500),c=l1num(d.correct,0,500);
+ if(a===null||c===null||!Number.isInteger(a)||!Number.isInteger(c)||c>a){toast('Enter valid whole numbers: correct cannot exceed attempted.');return}
+ if(!l1validDate(d.date)||d.date>l1today()){toast('Enter a valid block date, not in the future.');return}
+ const old=l1State.blocks.find(b=>b.id===l1Editing);
+ if(old&&old.misses.length>a-c){toast('Remove excess missed QIDs before reducing the number of misses.');return}
+ if(old&&old.bank!==d.bank&&old.misses.length){toast('Clear existing missed QIDs before changing the bank.');return}
+ const block={...d,id:old?.id||l1id(),attempted:a,correct:c,topic:d.topic.trim().slice(0,120),misses:old?.misses||[],sample:false};
+ if(old)l1State.blocks=l1State.blocks.map(b=>b.id===old.id?block:b);else l1State.blocks.push(block);
+ l1Editing=null;l1selectReview(block);l1Draft={...d,topic:'',date:l1today(),review:'Not reviewed'};l1commit();toast(old?'Block updated locally.':'Block saved. Optional missed-QID review is ready.');
+}
+function l1approve(){
+ const g=l1QueueGroups().find(x=>x.key===l1QueueSelection),key=l1today(),used=l1State.dailyApprovals[key]||0;
+ if(!g||l1State.backlog>l1State.threshold){toast('Approval queue is paused.');return}
+ const picked=g.eligible.filter(c=>l1CardsSelected.has(c.id)).map(c=>c.id),limit=Math.min(10-used,g.remaining,5);if(!picked.length||picked.length>limit){toast('Selection exceeds the available QID or daily quota.');return}
+ l1State.approvals[g.key]=[...(l1State.approvals[g.key]||[]),...picked];l1State.dailyApprovals[key]=used+picked.length;l1CardsSelected.clear();l1commit();toast(picked.length+' demo card approval'+(picked.length===1?'':'s')+' saved locally. No changes to Anki.');
+}
+function l1saveCourse(){
+ const c=l1State.course,start=$('l1-course-start').value,end=$('l1-course-end').value,required=l1num($('l1-required').value,0,1000),size=l1num($('l1-block-size').value,1,100),lock=$('l1-lock').checked;
+ if(!l1validDate(start)||!l1validDate(end)||end<start||l1date(start).getDay()!==1||l1days(end,start)>728||required===null||size===null||!Number.isInteger(required)||!Number.isInteger(size)){toast('Use a Monday start, a valid end date, and whole-number workload values.');return}
+ const dates=Array.from({length:Math.ceil((l1days(end,start)+1)/7)},(_,i)=>l1add(start,i*7));
+ if(lock&&!dates.every(d=>l1validDate(c.dueDates[d]||''))){toast('Enter all exact weekly due dates before locking.');return}
+ Object.assign(c,{start,end,required,blockSize:size,timed:$('l1-default-mode').value==='Timed',videoRequired:$('l1-video-required').checked,locked:lock});l1State.mode=c.timed?'Timed':'Untimed';l1commit();toast('Weekly configuration saved locally.');
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-l1]');if(!b||b.disabled)return;
+ const action=b.dataset.l1, id=b.dataset.id;
+ switch(action){
+ case 'toggle-nav':{const s=$('l1Subnav');s.hidden=!s.hidden;b.setAttribute('aria-expanded',!s.hidden);b.textContent=s.hidden?'⌄':'⌃';break}
+ case 'goto-schedule':showPage('level1-schedule');break;
+ case 'quick-log':case 'start-block':{l1Editing=null;l1Draft.mode=l1State.mode;if(action==='start-block'){l1Draft.bank='TrueLearn';l1Draft.dosys=true;const week=l1week(l1today()),done=l1State.blocks.filter(x=>x.bank==='TrueLearn'&&x.dosys&&x.date>=week&&x.date<=l1add(week,6)).reduce((a,x)=>a+x.attempted,0);l1Draft.attempted=Math.min(l1State.course.blockSize,Math.max(1,l1State.course.required-done));l1Draft.correct=0}showPage('level1-blocks');break}
+ case 'segment':{
+  const {group,value}=b.dataset;
+  if(group==='overview-mode'){l1State.mode=value;l1commit()}
+  if(group==='block-mode'||group==='block-scope'){l1readDraft();l1readMiss();l1Draft[group==='block-mode'?'mode':'scope']=value;l1render()}
+  if(group==='error'){l1readMiss();const m=l1getMiss();if(m){m.error=value;l1refreshReview()}}
+  if(group==='queue-filter'){l1QueueFilter=value;l1CardsSelected.clear();l1render()}
+  if(group==='assessment-tab'){l1AssessTab=value==='Details'?'details':'results';l1render()}
+  break}
+ case 'save-block':l1saveBlock();break;
+ case 'review-block':{const x=l1State.blocks.find(y=>y.id===id);if(x){l1readDraft();l1selectReview(x);l1render();toast('Block selected for review.')}break}
+ case 'edit-block':{const x=l1State.blocks.find(y=>y.id===id);if(x){l1Editing=id;l1Draft={...x};l1selectReview(x);l1render();window.scrollTo(0,0)}break}
+ case 'cancel-edit':l1Editing=null;l1Draft={bank:'TrueLearn',attempted:40,correct:0,mode:l1State.mode,scope:'Mixed',repeat:false,review:'Not reviewed',topic:'',dosys:true,date:l1today()};l1render();break;
+ case 'undo-block':{const x=l1State.blocks.find(y=>y.id===id);if(x){l1Undo=x;l1State.blocks=l1State.blocks.filter(y=>y.id!==id);if(l1ReviewBlock===id){l1ReviewBlock=null;l1QidText='';l1PendingMisses={};l1PickedQid=null}if(l1Editing===id)l1Editing=null;l1commit();toast('Block removed locally. Restore it from history if needed.')}break}
+ case 'restore-block':if(l1Undo){l1State.blocks.push(l1Undo);l1Undo=null;l1commit();toast('Block restored.')}break;
+ case 'qid-select':l1readMiss();l1PickedQid=b.dataset.qid;l1refreshReview();break;
+ case 'save-review':{const x=l1State.blocks.find(y=>y.id===l1ReviewBlock),qids=l1parseQids();l1readMiss();if(!x)return;if(l1wrongBankQids(x.bank).length){toast('Some QID prefixes belong to the other question bank. Correct them before saving.');return}if(qids.length>x.attempted-x.correct){toast('Missed QIDs cannot exceed the number of incorrect questions.');return}x.misses=qids.map(q=>({qid:q,...(l1PendingMisses[q]||{system:'',discipline:'',error:'',omm:false,takeaway:''})}));if(x.review==='Not reviewed'&&qids.length)x.review='In review';l1commit();toast('Optional review saved. Knowledge misses appear in the local queue.');break}
+ case 'qid-group':l1QueueSelection=b.dataset.key;l1CardsSelected.clear();l1render();break;
+ case 'approve-cards':l1approve();break;
+ case 'analytics-view':l1View=b.dataset.value;l1render();break;
+ case 'amboss':{const topic=b.dataset.topic;try{navigator.clipboard?.writeText(topic).catch(()=>{})}catch{}window.open('https://next.amboss.com/us/library/kh0mVf','_blank','noopener');toast('AMBOSS Library opened. Search for '+topic+'. Direct topic search URL is not connected.');break}
+ case 'select-assessment':l1Assessment=id;l1AssessTab='results';l1render();break;
+ case 'add-assessment':l1dialogAssessment();break;
+ case 'save-new-assessment':{const name=$('l1-modal-name').value.trim(),date=$('l1-modal-date').value,kind=$('l1-modal-kind').value;if(!name||!l1validDate(date)){toast('Enter a name and valid date.');return}const a={id:l1id(),date,name:name.slice(0,100),type:'Self-assessment',kind,threshold:null,score:null,domains:{},presentations:{},notes:''};l1State.assessments.push(a);l1Assessment=a.id;l1AssessTab='results';$('detailDialog').close();l1commit();break}
+ case 'save-score':{const a=l1State.assessments.find(x=>x.id===l1Assessment);if(!a)return;const value=$('l1-assess-score').value,n=value===''?null:l1num(value,0,a.kind==='Percent'?100:999);if(value!==''&&(n===null||(a.kind==='COMSAE'&&!Number.isInteger(n)))){toast('Enter a valid score for this assessment.');return}a.score=n;l1commit();toast('Score saved. Manual clearance unchanged.');break}
+ case 'save-assess-details':{const a=l1State.assessments.find(x=>x.id===l1Assessment);if(!a)return;if(a.type!=='Gatekeeper'){const name=$('l1-assess-name').value.trim(),date=$('l1-assess-date').value;if(!name||!l1validDate(date)){toast('Enter a name and valid date.');return}a.name=name.slice(0,100);a.date=date}a.notes=$('l1-assess-notes').value;l1commit();toast('Assessment details saved.');break}
+ case 'remove-assessment':{const a=l1State.assessments.find(x=>x.id===l1Assessment);if(a&&a.type!=='Gatekeeper'){l1State.assessments=l1State.assessments.filter(x=>x.id!==a.id);l1Assessment='benchmark';l1AssessTab='results';l1commit()}break}
+ case 'save-course':l1saveCourse();break;
+ case 'more-weeks':l1ScheduleWeeks+=8;l1render();break;
+ case 'reset-capacity':l1State.overrides={};l1commit();break;
+ case 'add-exam':l1dialogExam();break;
+ case 'edit-exam':l1dialogExam(l1State.exams.find(x=>x.id===id));break;
+ case 'save-exam':{const name=$('l1-modal-name').value.trim(),date=$('l1-modal-date').value;if(!name||!l1validDate(date)){toast('Enter an exam name and valid date.');return}const old=l1State.exams.find(x=>x.id===id);if(old){old.name=name.slice(0,100);old.date=date}else l1State.exams.push({id:l1id(),name:name.slice(0,100),date});$('detailDialog').close();l1commit();toast('Exam date saved.');break}
+ case 'remove-exam':l1State.exams=l1State.exams.filter(x=>x.id!==id);l1commit();break;
+ case 'export-json':l1download('study-hub-level1-preview.json',JSON.stringify(l1State,null,2),'application/json');toast('JSON backup prepared.');break;
+ case 'export-csv':l1download('study-hub-level1-preview.csv',l1csv(),'text/csv');toast('CSV backup prepared.');break;
+ }
+});
+document.addEventListener('input',e=>{
+ const t=e.target;if(t.id==='l1-contingency'){l1State.contingency=t.value;l1save()}
+ if(t.id==='l1-qids'&&current==='level1-blocks'){const pos=t.selectionStart; l1readMiss();l1QidText=t.value;l1refreshReview();const after=$('l1-qids');after.focus();after.setSelectionRange(pos,pos)}
+ if(t.id==='l1-takeaway')l1readMiss();
+ if(t.id==='l1-target-slider'&&current==='level1-schedule'){const newDate=l1add('2027-04-13',Number(t.value));$('l1-target-date').value=newDate;const target=t.closest('.card-white');if(target){const box=target.querySelector('.l1-clearance');if(box){const n=Number(t.value);box.innerHTML='<h3>'+n+' study days</h3><p class="l1-hint">'+(n/7).toFixed(1)+' weeks · '+esc(l1fmt(newDate))+'</p>'}}}
+});
+document.addEventListener('change',e=>{
+ const t=e.target,d=t.dataset||{},id=t.id;
+ if(d.l1Check!==undefined){const key=l1today(),arr=l1State.checks[key]||[],i=Number(d.l1Check);l1State.checks[key]=t.checked?[...new Set([...arr,i])]:arr.filter(x=>x!==i);l1commit();return}
+ if(id==='l1-video'){l1State.videos[l1week(l1today())]=t.checked;l1commit();return}
+ if(id==='l1-bank'){l1readDraft();l1Draft.dosys=t.value==='TrueLearn';$('l1-dosys').checked=l1Draft.dosys;$('l1-dosys').disabled=t.value!=='TrueLearn';return}
+ if(['l1-system','l1-discipline','l1-omm','l1-takeaway'].includes(id)){l1readMiss();return}
+ const filterKeys={'l1-filter-bank':'bank','l1-filter-review':'review','l1-filter-system':'system','l1-filter-search':'search'};
+ if(filterKeys[id]){l1HistoryFilter[filterKeys[id]]=t.value;l1refreshHistory();return}
+ if(d.l1Card){const g=l1QueueGroups().find(x=>x.key===l1QueueSelection);const limit=g?Math.min(10-(l1State.dailyApprovals[l1today()]||0),g.remaining,g.eligible.length):0;if(t.checked){if(l1CardsSelected.size>=limit){t.checked=false;toast('Maximum selection reached.');return}l1CardsSelected.add(d.l1Card)}else l1CardsSelected.delete(d.l1Card);l1render();return}
+ if(d.breakdown){const a=l1State.assessments.find(x=>x.id===l1Assessment);if(a){a[d.breakdown==='Domains'?'domains':'presentations'][d.index]=t.value.slice(0,40);l1save()}return}
+ if(id==='l1-clearance'){l1State.clearance=t.checked;l1commit();return}
+ if(id==='l1-pref-date'||id==='l1-target-date'){if(l1target(t.value))l1commit();else l1render();return}
+ if(id==='l1-booked-date'){if(t.value===''||l1validDate(t.value)){l1State.booked=t.value;l1save()}return}
+ if(d.capacity){l1State.overrides[d.capacity]=t.value;l1save();return}
+ if(d.dueWeek&&!l1State.course.locked){if(t.value===''||l1validDate(t.value)){if(t.value)l1State.course.dueDates[d.dueWeek]=t.value;else delete l1State.course.dueDates[d.dueWeek];l1save()}return}
+ if(id==='l1-target-slider'){l1target(l1add('2027-04-13',Number(t.value)));l1commit();return}
+ const numeric={'l1-total-hours':['reviewHours',1000],'l1-total-qs':['totalPractice',10000],'l1-total-cards':['reviewCards',20000]};
+ if(numeric[id]){const [key,max]=numeric[id],n=l1num(t.value,0,max);if(n!==null){l1State.course[key]=n;l1commit()}else{toast('Enter a valid workload total.');l1render()}return}
+ if(id==='l1-backlog'||id==='l1-threshold'){const n=l1num(t.value,0,100000);if(n!==null&&Number.isInteger(n)){l1State[id==='l1-backlog'?'backlog':'threshold']=n;l1save();toast('Demo guardrail updated.')}else{toast('Enter a valid whole-number backlog.');l1render()}}
+});
+
+  renderRecent();renderCourses();renderPractice();showPage(location.hash.slice(1)||'dashboard',false);
+</script>
+</body>
+</html>

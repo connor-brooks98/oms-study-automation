@@ -1,120 +1,57 @@
+import pytest
+
 from oms_hub.db import Database
-from oms_hub.llm.domain import LLMTask, ProviderName
 from oms_hub.llm.repository import LLMSettingsRepository
+from oms_hub.models import LLMProviderSettingModel
 
 
-def test_repository_seeds_four_providers_and_activates_openai(tmp_path):
+def _repository(tmp_path, model="gpt-5.2"):
     database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
     database.migrate()
-
-    repository = LLMSettingsRepository(
-        database,
-        default_openai_model="gpt-5.2",
-    )
-
-    preferences = repository.list()
-    assert [item.provider for item in preferences] == [
-        ProviderName.OPENAI,
-        ProviderName.GEMINI,
-        ProviderName.ANTHROPIC,
-        ProviderName.OPENROUTER,
-    ]
-    openai_preference = next(
-        item for item in preferences if item.provider is ProviderName.OPENAI
-    )
-    assert openai_preference.active is True
-    assert openai_preference.model == "gpt-5.2"
-    assert sum(item.active for item in preferences) == 1
+    return database, LLMSettingsRepository(database, default_model=model)
 
 
-def test_repository_updates_models_without_changing_active_provider(tmp_path):
+def test_repository_seeds_openai_once_and_keeps_a_saved_model(tmp_path):
+    database, repository = _repository(tmp_path)
+    repository.set_model("gpt-4.1")
+
+    LLMSettingsRepository(database, default_model="gpt-5.2")
+
+    assert repository.get().model == "gpt-4.1"
+    with database.session() as session:
+        assert [row.provider for row in session.query(LLMProviderSettingModel)] == ["openai"]
+
+
+def test_rows_left_by_older_releases_for_other_providers_are_ignored(tmp_path):
     database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
     database.migrate()
-    repository = LLMSettingsRepository(database, default_openai_model="gpt-5.2")
+    with database.session() as session:
+        session.add(LLMProviderSettingModel(provider="gemini", model="gemini-3", active=True))
 
-    updated = repository.set_model(ProviderName.GEMINI, " gemini-3.6-flash ")
+    repository = LLMSettingsRepository(database, default_model="gpt-5.2")
 
-    assert updated.model == "gemini-3.6-flash"
-    preferences = repository.list()
-    assert sum(item.active for item in preferences) == 1
-    assert next(
-        item for item in preferences if item.provider is ProviderName.OPENAI
-    ).active is True
+    assert repository.get().model == "gpt-5.2"
 
 
-def test_repository_can_clear_stale_connection_status(tmp_path):
-    database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
-    database.migrate()
-    repository = LLMSettingsRepository(database, default_openai_model="gpt-5.2")
+def test_test_results_are_recorded_and_cleared_by_a_model_change(tmp_path):
+    _, repository = _repository(tmp_path)
     repository.record_test(
-        ProviderName.OPENAI,
-        state="connected",
-        tested_at="2026-07-26T12:00:00+00:00",
-        provider_request_id="request",
+        state="failed",
+        tested_at="2026-12-07T10:00:00+00:00",
+        diagnostic_source="provider_model",
+        diagnostic_message="OpenAI rejected the selected model",
+        http_status=404,
     )
+    assert repository.get().last_test_state == "failed"
 
-    cleared = repository.clear_test(ProviderName.OPENAI)
+    changed = repository.set_model("gpt-5.2-mini")
 
-    assert cleared.last_test_state is None
-    assert cleared.last_tested_at is None
-    assert cleared.provider_request_id is None
-
-
-def test_assignment_returns_seeded_default_when_table_empty(tmp_path):
-    database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
-    database.create_schema()
-    repository = LLMSettingsRepository(database, default_openai_model="gpt-5.2")
-
-    assignment = repository.assignment(LLMTask.ANKI_CURATION)
-
-    assert assignment.task is LLMTask.ANKI_CURATION
-    assert assignment.provider is ProviderName.OPENAI
-    assert assignment.model == "gpt-5.2"
+    assert changed.last_test_state is None and changed.diagnostic_message is None
 
 
-def test_set_assignment_round_trips(tmp_path):
-    database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
-    database.migrate()
-    repository = LLMSettingsRepository(database, default_openai_model="gpt-5.2")
+@pytest.mark.parametrize("model", ["", "   ", "x" * 201])
+def test_blank_or_overlong_models_are_rejected(tmp_path, model):
+    _, repository = _repository(tmp_path)
 
-    saved = repository.set_assignment(
-        LLMTask.ACCURACY_REVIEW,
-        ProviderName.OPENROUTER,
-        " openai/gpt-4o-mini ",
-    )
-    fetched = repository.assignment(LLMTask.ACCURACY_REVIEW)
-
-    assert saved.provider is ProviderName.OPENROUTER
-    assert saved.model == "openai/gpt-4o-mini"
-    assert fetched == saved
-
-
-def test_quiz_tasks_have_independent_provider_assignments(tmp_path):
-    database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
-    database.migrate()
-    repository = LLMSettingsRepository(database, default_openai_model="gpt-5.2")
-
-    repository.set_assignment(
-        LLMTask.QUIZ_EXTRACTION,
-        ProviderName.OPENROUTER,
-        "deepseek/model",
-    )
-    repository.set_assignment(
-        LLMTask.QUIZ_ANSWER_GENERATION,
-        ProviderName.OPENAI,
-        "gpt-answer",
-    )
-
-    assert repository.assignment(LLMTask.QUIZ_EXTRACTION).model == "deepseek/model"
-    assert repository.assignment(LLMTask.QUIZ_ANSWER_GENERATION).model == "gpt-answer"
-
-
-def test_missing_quiz_assignment_uses_the_openai_default(tmp_path):
-    database = Database(f"sqlite:///{tmp_path / 'hub.db'}")
-    database.create_schema()
-    repository = LLMSettingsRepository(database, default_openai_model="gpt-quiz-default")
-
-    assignment = repository.assignment(LLMTask.QUIZ_EXTRACTION)
-
-    assert assignment.provider is ProviderName.OPENAI
-    assert assignment.model == "gpt-quiz-default"
+    with pytest.raises(ValueError):
+        repository.set_model(model)

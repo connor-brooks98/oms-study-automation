@@ -1,4 +1,4 @@
-"""Create an integrity-checked SQLite online backup for Windows rollout safety."""
+"""Create an integrity-checked SQLite online backup of the Hub database."""
 
 from __future__ import annotations
 

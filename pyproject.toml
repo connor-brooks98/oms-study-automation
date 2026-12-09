@@ -13,6 +13,7 @@ dependencies = [
   "anyio>=4.14,<4.15",
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
+  "icalendar>=6.1,<8",
   "jinja2>=3.1,<4",
   "keyring>=25,<26",
   "openpyxl>=3.1,<4",
@@ -26,6 +27,7 @@ dependencies = [
   "playwright>=1.55,<2",
   "python-pptx>=1.0,<2",
   "python-multipart>=0.0.20,<1",
+  "recurring-ical-events>=3.4,<4",
   "selectolax>=0.3,<1",
   "reportlab>=4.4,<5",
   "sqlalchemy>=2.0,<3",
@@ -56,10 +58,9 @@ dev = [
 [project.scripts]
 oms-hub = "oms_hub.cli:main"
 oms-study-hub = "oms_hub.cli:main"
-oms-anki-agent = "oms_anki_agent.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/oms_hub", "src/oms_anki_agent"]
+packages = ["src/oms_hub"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -68,6 +69,7 @@ filterwarnings = ["error"]
 markers = [
   "performance: deterministic local performance characterization",
   "windows_office: requires Windows with desktop Microsoft Office installed",
+  "mac_converter: requires a real LibreOffice soffice binary",
 ]
 
 [tool.ruff]
@@ -80,4 +82,4 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["oms_hub", "oms_anki_agent"]
+packages = ["oms_hub"]

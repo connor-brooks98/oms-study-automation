@@ -1,0 +1,22 @@
+{
+  "_comment": "Real AnKing tags from the owner's collection (AnkiConnect getTags, read-only, Dec 7 2026: 57,017 tags). Level 1 UWorld QIDs live under #AK_Step1_v12::#UWorld::Step and ::COMLEX; Step 2 UWorld QIDs reuse 41 of those numbers, so only Step 1 counts. The collection has no Level 1 COMBANK/TrueLearn QID tags; the only TrueLearn QIDs are Step 2 COMBANK and COMAT ones.",
+  "confirmed_against_collection": true,
+  "cases": [
+    {"tag": "#AK_Step1_v12::#UWorld::Step::1", "expected": ["uworld", "1"]},
+    {"tag": "#AK_Step1_v12::#UWorld::Step::130596", "expected": ["uworld", "130596"]},
+    {"tag": "#AK_Step1_v12::#UWorld::COMLEX::106228", "expected": ["uworld", "106228"]},
+    {"tag": "#AK_Step1_v12::#UWorld::#UWSA1", "expected": null},
+    {"tag": "#AK_Step1_v12::#UWorld", "expected": null},
+    {"tag": "#AK_Step2_v12::#UWorld::Step::204", "expected": null},
+    {"tag": "#AK_Step2_v12::#UWorld::COMLEX::100001", "expected": null},
+    {"tag": "#AK_Step3_v12::#UWorld::10000", "expected": null},
+    {"tag": "#AK_Step3_v12::#UWorld::CCS::Case1", "expected": null},
+    {"tag": "#AK_Step1_v12::#COMBANK", "expected": null},
+    {"tag": "#AK_Step1_v12::#COMBANK::Assessment_2", "expected": null},
+    {"tag": "#AK_Step2_v12::#COMBANK::130715", "expected": ["truelearn", "130715"]},
+    {"tag": "#AK_Step2_v12::#TrueLearn::COMAT::FM::749781", "expected": ["truelearn", "749781"]},
+    {"tag": "#AK_Step1_v12::#AMBOSS::-0aDiQ", "expected": null},
+    {"tag": "#AK_Other::^EXPN::Uworld", "expected": null},
+    {"tag": "#AK_Step1_v12::#B&B::Cardio", "expected": null}
+  ]
+}

@@ -1,81 +1,90 @@
 {% extends "base.html" %}
 {% block title %}Lectures · Study Hub{% endblock %}
+{% block page_title %}Lecture library{% endblock %}
+{% block page_subtitle %}Find your materials by course, exam and lecture.{% endblock %}
+{% block topbar_actions %}
+<a class="btn-outline" href="/processes">Uploads &amp; processing{% if attention_count %} <span class="status-tag attention">{{ attention_count }}</span>{% endif %}</a>
+{{ super() }}
+{% endblock %}
+{% set status_tones = {"complete": "converted", "processing": "converting", "needs_review": "attention", "failed": "attention", "quarantined": "attention"} %}
 {% block content %}
-<section class="page-shell sh-container dashboard-page">
-  <div class="page-heading sh-header">
-    <div>
-      <p class="eyebrow sh-eyebrow">Study workspace</p>
-      <h1 class="sh-title">Lectures</h1>
-      <p class="page-summary sh-subtitle">Choose a course, exam, and lecture workspace.</p>
-      {% if review_count %}
-      <a class="review-count sh-pill sh-pill--warn" href="/review">{{ review_count }} needs review</a>
-      {% endif %}
+{% set all_rows = [] %}
+{% for course in courses %}{% for exam in course.exams %}{% for row in exam.lectures %}{% set _ = all_rows.append(row) %}{% endfor %}{% endfor %}{% endfor %}
+{% set ready_count = all_rows|selectattr("status", "equalto", "complete")|list|length %}
+{% set attention_rows = all_rows|selectattr("status", "in", ["needs_review", "failed", "quarantined"])|list|length %}
+<div class="hub library-hub">
+  {% if review_count %}
+  <p class="notice">{{ review_count }} item{{ '' if review_count == 1 else 's' }} need a decision before processing can continue. <a class="text-link" href="/processes#decisions">Open Uploads &amp; processing →</a></p>
+  {% endif %}
+
+  <div class="mini-stats">
+    <div class="metric"><span>Lectures</span><strong>{{ all_rows|length }}</strong><span>Across {{ courses|length }} course{{ '' if courses|length == 1 else 's' }}</span></div>
+    <div class="metric"><span>Materials ready</span><strong>{{ ready_count }}</strong><span>Slides PDF and cleaned transcript</span></div>
+    <div class="metric"><span>Needs attention</span><strong>{{ attention_rows }}</strong><span>Failed or waiting for a decision</span></div>
+  </div>
+
+  <section class="card-white" aria-labelledby="courses-title">
+    <div class="card-header">
+      <h2 class="card-title" id="courses-title">Courses</h2>
+      <label class="library-search">
+        <span class="sr-only">Find a lecture</span>
+        <input class="sh-input" id="lecture-search" type="search" placeholder="Find a course, exam or lecture" autocomplete="off" data-lecture-search>
+      </label>
     </div>
-    <div class="heading-actions">
-      <a class="button primary sh-btn sh-btn--primary" href="/uploads">+ Upload materials</a>
-    </div>
-  </div>
+    <p class="hint library-search-status" role="status" aria-live="polite" data-lecture-search-status></p>
 
-  <div class="dashboard-section-heading">
-    <div><h2>Courses</h2><p>{{ courses|length }} course{{ '' if courses|length == 1 else 's' }} · course → exam → lecture</p></div>
-  </div>
-
-  <div class="lecture-search sh-card">
-    <label class="sh-field-label" for="lecture-search">Find a lecture</label>
-    <input class="sh-input" id="lecture-search" type="search" placeholder="Topic, number, course, or exam" autocomplete="off" data-lecture-search>
-    <p class="field-message" role="status" aria-live="polite" data-lecture-search-status></p>
-  </div>
-
-  <div class="course-list">
-    {% for course in courses %}
-    {% set course_id = "course-" ~ loop.index %}
-    {% set course_is_first = loop.first %}
-    <section class="course-group sh-card" data-course="{{ course.name }}" style="--course-hue: {{ course.hue }}; --sh-hue: {{ course.hue }}">
-      <button class="course-toggle" type="button" data-disclosure data-storage-key="course:{{ course.name }}" aria-expanded="{{ 'true' if loop.first else 'false' }}" aria-controls="{{ course_id }}">
-        <span class="chevron sh-disclose" aria-hidden="true">▸</span>
-        <span class="course-dot sh-subject-dot" aria-hidden="true"></span>
-        <span class="course-name">{{ course.name }}</span>
-        <span class="count-pill sh-pill sh-pill--bare">{{ course.lecture_count }} lectures</span>
-      </button>
-      <div class="exam-list" id="{{ course_id }}" {% if not loop.first %}hidden{% endif %}>
-        {% for exam in course.exams %}
-        {% set exam_id = course_id ~ "-exam-" ~ exam.number %}
-        <section class="exam-group" data-exam="{{ exam.number }}">
-          <div class="exam-heading">
-            <button class="exam-toggle" type="button" data-disclosure data-storage-key="exam:{{ course.name }}:{{ exam.number }}" aria-expanded="{{ 'true' if course_is_first and loop.first else 'false' }}" aria-controls="{{ exam_id }}" aria-label="Toggle Exam {{ exam.number }} lectures">
-              <span class="chevron sh-disclose" aria-hidden="true">▸</span>
-            </button>
-            <a class="exam-overview-link" href="/lectures/exams/{{ exam.number }}/passes?subject={{ course.name|urlencode }}">Exam {{ exam.number }}</a>
-            <span class="exam-count">{{ exam.lectures|length }} lectures</span>
-          </div>
-          <div class="lecture-list" id="{{ exam_id }}" {% if not (course_is_first and loop.first) %}hidden{% endif %}>
-            {% for row in exam.lectures %}
-            <a class="lecture-row sh-row" href="/lectures/{{ row.lecture.id }}" data-lecture-row data-search-text="{{ course.name }} exam {{ exam.number }} lecture {{ row.lecture.lecture_number }} {{ row.title }}">
-              <span class="status-dot sh-dot {% if row.status == 'complete' %}sh-dot--ok{% elif row.status == 'processing' %}sh-dot--info{% elif row.status == 'needs_review' %}sh-dot--warn{% elif row.status in ('failed', 'quarantined') %}sh-dot--err{% endif %} status-{{ row.status }}" aria-hidden="true"></span>
-              <span class="lecture-title sh-row__title">{{ row.title }}<small>Study passes {{ row.passes_completed }}/{{ row.passes_total }}</small></span>
-              <span class="status-pill sh-pill {% if row.status == 'complete' %}sh-pill--ok{% elif row.status == 'processing' %}sh-pill--info{% elif row.status == 'needs_review' %}sh-pill--warn{% elif row.status in ('failed', 'quarantined') %}sh-pill--err{% endif %} status-{{ row.status }}">{{ row.status_label }}</span>
-              <span class="file-flags" aria-label="Lecture files">
-                <span class="{{ 'available' if row.has_slides else 'missing' }}">PPTX<span class="sr-only"> {{ 'available' if row.has_slides else 'unavailable' }}</span></span>
-                <span class="{{ 'available' if row.has_transcript else 'missing' }}">TXT<span class="sr-only"> {{ 'available' if row.has_transcript else 'unavailable' }}</span></span>
-              </span>
-              <span class="row-progress" aria-label="Materials processing {{ row.percent }} percent">{{ row.percent }}%</span>
-            </a>
-            {% endfor %}
-          </div>
-        </section>
-        {% endfor %}
+    <div class="course-list">
+      {% for course in courses %}
+      {% set course_id = "course-" ~ loop.index %}
+      {% set course_is_first = loop.first %}
+      <section class="course-group course-panel" data-course="{{ course.name }}" style="--course-hue: {{ course.hue }}">
+        <button class="course-toggle" type="button" data-disclosure data-storage-key="course:{{ course.name }}" aria-expanded="{{ 'true' if loop.first else 'false' }}" aria-controls="{{ course_id }}">
+          <span class="course-dot" aria-hidden="true"></span>
+          <span class="course-name">{{ course.name }}</span>
+          <span class="hint">{{ course.lecture_count }} lecture{{ '' if course.lecture_count == 1 else 's' }}</span>
+          <span class="chevron sh-disclose" aria-hidden="true">›</span>
+        </button>
+        <div class="exam-list course-body" id="{{ course_id }}" {% if not loop.first %}hidden{% endif %}>
+          {% for exam in course.exams %}
+          {% set exam_id = course_id ~ "-exam-" ~ exam.number %}
+          <section class="exam-group" data-exam="{{ exam.number }}">
+            <div class="exam-heading">
+              <button class="exam-toggle" type="button" data-disclosure data-storage-key="exam:{{ course.name }}:{{ exam.number }}" aria-expanded="{{ 'true' if course_is_first and loop.first else 'false' }}" aria-controls="{{ exam_id }}" aria-label="Toggle Exam {{ exam.number }} lectures">
+                <span class="chevron sh-disclose" aria-hidden="true">›</span>
+              </button>
+              <a class="exam-overview-link" href="/lectures/exams/{{ exam.number }}/passes?subject={{ course.name|urlencode }}">Exam {{ exam.number }}</a>
+              <span class="exam-count hint">{{ exam.lectures|length }} lecture{{ '' if exam.lectures|length == 1 else 's' }} · pass overview</span>
+            </div>
+            <div class="lecture-list file-list" id="{{ exam_id }}" {% if not (course_is_first and loop.first) %}hidden{% endif %}>
+              {% for row in exam.lectures %}
+              <a class="lecture-row file-row" href="/lectures/{{ row.lecture.id }}" data-lecture-row data-search-text="{{ course.name }} exam {{ exam.number }} lecture {{ row.lecture.lecture_number }} {{ row.title }}">
+                <span class="file-badge" aria-hidden="true">L{{ "%02d"|format(row.lecture.lecture_number) }}</span>
+                <span class="file-info">
+                  <span class="lecture-title file-name">{{ row.title }}<small>Study passes {{ row.passes_completed }}/{{ row.passes_total }}</small></span>
+                  <span class="artifact-flags file-flags" aria-label="Lecture files">
+                    <span class="{{ 'ready' if row.has_slides else '' }}">Slides {{ 'ready' if row.has_slides else 'missing' }}</span>
+                    <span class="{{ 'ready' if row.has_transcript else '' }}">Transcript {{ 'ready' if row.has_transcript else 'missing' }}</span>
+                    <span class="row-progress" aria-label="Materials processing {{ row.percent }} percent">{{ row.percent }}%</span>
+                  </span>
+                </span>
+                <span class="status-tag {{ status_tones.get(row.status, '') }}">{{ row.status_label }}</span>
+              </a>
+              {% endfor %}
+            </div>
+          </section>
+          {% endfor %}
+        </div>
+      </section>
+      {% else %}
+      <div class="empty-state">
+        <p><strong>Import your lecture tracker</strong></p>
+        <p class="hint">The tracker creates your courses, exams, and lecture checklist.</p>
+        <p><a class="btn-primary" href="/settings">Open settings</a></p>
       </div>
-    </section>
-    {% else %}
-    <section class="empty-state sh-empty">
-      <p class="eyebrow sh-eyebrow">Start here</p>
-      <h2 class="sh-empty__title">Import your lecture tracker</h2>
-      <p class="sh-empty__text">The tracker creates your courses, exams, and lecture checklist.</p>
-      <a class="button primary sh-btn sh-btn--primary" href="/settings">Open settings</a>
-    </section>
-    {% endfor %}
-  </div>
-</section>
+      {% endfor %}
+    </div>
+  </section>
+</div>
 {% endblock %}
 {% block scripts %}
 <script src="/static/dashboard.js?v={{ shell_asset_version }}" defer></script>

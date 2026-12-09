@@ -1,25 +1,154 @@
 {% extends "base.html" %}
-{% block title %}Processes · Study Hub{% endblock %}
+{% from "components/lecture_picker.html" import lecture_picker %}
+{% block title %}Uploads & processing · Study Hub{% endblock %}
+{% block page_title %}Uploads &amp; processing{% endblock %}
+{% block page_subtitle %}Decide on unmatched uploads and replacements, then follow processing.{% endblock %}
+{% block topbar_actions %}
+<a class="btn-outline" href="/lectures">Lecture library</a>
+{{ super() }}
+{% endblock %}
 {% block content %}
-<section class="page-shell sh-container" data-processes>
-  <header class="page-heading sh-header"><div>
-    <p class="sh-eyebrow">Your workspace</p><h1 class="sh-title">Processes</h1>
-    <p class="sh-subtitle">See uploads, transcript cleanup, quiz generation, and imports as they happen.</p>
-  </div><button class="sh-btn sh-btn--secondary" type="button" data-process-refresh>Refresh</button></header>
-  <div class="process-filters">
-    <label class="sh-field-label">Find a process<input class="sh-input" type="search" placeholder="Search lecture, filename, or task" data-process-search></label>
-    <label class="sh-field-label">Show<select class="sh-select" data-process-filter><option value="active">Ongoing and needs attention</option><option value="complete">Completed</option><option value="all">All processes</option></select></label>
-  </div>
-  <p class="field-help">Pause takes effect at a safe stopping point. Restart resumes retained work where possible. Remove stops or hides an event while keeping its files and history.</p>
-  <p data-process-scope hidden></p><a href="/processes" data-process-all hidden>Show all lectures</a>
-  <p role="status" aria-live="polite" data-process-message>Loading processes…</p>
-  <div class="process-grid" data-process-list></div>
-  <p class="card sh-card" data-process-empty hidden>No processes match this view.</p>
-  <noscript><p>Enable JavaScript to view and control processes.</p></noscript>
-</section>
+{% set decision_count = proposed_revisions|length + items|length + import_issues|length + review_lectures|length %}
+<div class="hub uploads-hub">
+  <section class="card-white" id="decisions" aria-labelledby="decisions-title">
+    <div class="card-header">
+      <h2 class="card-title" id="decisions-title">Needs a decision</h2>
+      <span class="status-tag {{ 'attention' if decision_count else 'converted' }}">{% if decision_count %}{{ decision_count }} waiting{% else %}All clear{% endif %}</span>
+    </div>
+    {% if not decision_count %}
+    <p class="empty-state">Nothing needs a decision. Uploads the Hub cannot match, replacement files and tracker rows it could not import appear here.</p>
+    {% endif %}
+
+    {% if proposed_revisions %}
+    <div class="decision-group" id="replacements">
+      <h3 class="section-label">Replacement files</h3>
+      <p class="hint">A newer file arrived for a lecture that already has one. The current file stays in use until you approve.</p>
+      {% for revision in proposed_revisions %}
+      <article class="decision-item review-card" id="replacement-{{ revision.id }}">
+        <div class="decision-copy">
+          <p class="hint">{{ 'Slides' if revision.kind.value == 'slides' else 'Transcript' }} · Revision {{ revision.id }}</p>
+          <h4>{{ proposed_revision_labels.get(revision.id, "Lecture unavailable") }}</h4>
+          {% if revision.state == "promoting" %}
+          <p class="hint">Promotion was interrupted. Resume verified recovery before choosing another action.</p>
+          {% endif %}
+        </div>
+        <div class="action-row">
+          {% if revision.kind.value == "slides" %}
+          <a class="btn-outline" href="/artifacts/{{ revision.id }}/pdf">Preview PDF</a>
+          {% else %}
+          <a class="btn-outline" href="/artifacts/{{ revision.id }}/cleaned">Preview transcript</a>
+          {% endif %}
+          <form method="post" action="/review/replacements/{{ revision.id }}/approve">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <button class="btn-primary" type="submit">{% if revision.state == "promoting" %}Resume recovery{% else %}Approve replacement{% endif %}</button>
+          </form>
+          {% if revision.state != "promoting" %}
+          <form method="post" action="/review/replacements/{{ revision.id }}/keep">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+            <button class="btn-outline" type="submit">Keep current file</button>
+          </form>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if items %}
+    <div class="decision-group" id="unmatched">
+      <h3 class="section-label">Unmatched uploads</h3>
+      <p class="hint">Choose the lecture for each file the Hub could not match confidently.</p>
+      {% for item in items %}
+      <article class="decision-item quarantine-item" data-upload-item="{{ item.id }}">
+        <div class="decision-copy">
+          <p class="hint">{{ 'Slides' if item.kind.value == 'slides' else 'Transcript' }} · {{ item.size_bytes|filesizeformat }}</p>
+          <h4>{{ item.original_filename }}</h4>
+          {% if item.evidence %}
+          <ul class="decision-evidence">{% for evidence in item.evidence %}<li>{{ evidence }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+        {% if item.state.value == 'discarded' %}
+        <p class="hint" role="status" data-delete-status>Removed from uploads; file cleanup pending</p>
+        <div class="action-row"><button class="btn-outline" type="button" data-delete-upload="{{ item.id }}" data-filename="{{ item.original_filename }}" data-cleanup-pending="true" data-lecture-id="{{ item.lecture_id or '' }}">Retry file cleanup</button></div>
+        {% elif item.lecture_id or item.id not in deletable_ids %}
+        <p class="hint">Processing history is retained for recovery.</p>
+        {% if item.lecture_id %}<div class="action-row"><a class="btn-outline" href="/lectures/{{ item.lecture_id }}">Review lecture materials</a></div>{% endif %}
+        {% else %}
+        <form class="decision-assign" method="post" action="/quarantine/{{ item.id }}/assign">
+          {{ lecture_picker('quarantine-lecture-' ~ item.id, 'quarantine-lecture-catalog', required=true) }}
+          <div class="action-row">
+            <button class="btn-primary" type="submit">Assign and process</button>
+            <button class="btn-outline danger" type="button" data-delete-upload="{{ item.id }}" data-filename="{{ item.original_filename }}">Delete upload</button>
+          </div>
+        </form>
+        <p class="hint" role="status" data-delete-status></p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if import_issues %}
+    <div class="decision-group" id="import-issues">
+      <h3 class="section-label">Tracker rows that could not be imported</h3>
+      {% for issue in import_issues %}
+      <article class="decision-item">
+        <div class="decision-copy">
+          <h4>{{ issue.sheet }} row {{ issue.row_number }}</h4>
+          <p class="hint">{{ issue.message }} — {{ issue.raw_values }}</p>
+        </div>
+        <form class="form-grid" method="post" action="/review/import-issues/{{ issue.id }}/resolve">
+          <label class="field">Course <input class="sh-input" name="subject" required></label>
+          <label class="field">Exam <input class="sh-input" name="exam_number" type="number" min="1" required></label>
+          <label class="field">Lecture <input class="sh-input" name="lecture_number" type="number" min="1" required></label>
+          <label class="field">Topic <input class="sh-input" name="topic" required></label>
+          <label class="field">Lecturer <input class="sh-input" name="lecturer"></label>
+          <div class="action-row"><button class="btn-primary" type="submit">Create lecture and resolve</button></div>
+        </form>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if review_lectures %}
+    <div class="decision-group" id="lecture-steps">
+      <h3 class="section-label">Lecture steps waiting for review</h3>
+      <div class="file-list">
+      {% for lecture in review_lectures %}
+        <a class="file-row review-lecture-link" href="/lectures/{{ lecture.id }}" style="--course-hue: {{ lecture_hues.get(lecture.id, 255) }}">
+          <span class="file-badge" aria-hidden="true">L{{ "%02d"|format(lecture.lecture_number) }}</span>
+          <span class="file-info"><span class="file-name">{{ lecture.subject }} Lecture {{ "%02d"|format(lecture.lecture_number) }} — {{ lecture.topic }}</span><span class="file-meta">Exam {{ lecture.exam_number }}</span></span>
+          <span class="status-tag attention">Needs review</span>
+        </a>
+      {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card-white process-section" id="processes" data-processes aria-labelledby="processes-title">
+    <div class="card-header">
+      <h2 class="card-title" id="processes-title">Processes</h2>
+      <button class="btn-outline" type="button" data-process-refresh>Refresh</button>
+    </div>
+    <div class="process-filters">
+      <label class="field">Find a process<input class="sh-input" type="search" placeholder="Search lecture, filename, or task" data-process-search></label>
+      <label class="field">Show<select class="sh-select" data-process-filter><option value="active">Ongoing and needs attention</option><option value="complete">Completed</option><option value="all">All processes</option></select></label>
+    </div>
+    <p class="hint">Pause takes effect at a safe stopping point. Restart resumes retained work where possible. Remove stops or hides an event while keeping its files and history.</p>
+    <p class="hint" data-process-scope hidden></p><a class="text-link" href="/processes" data-process-all hidden>Show all lectures</a>
+    <p class="hint" role="status" aria-live="polite" data-process-message>Loading processes…</p>
+    <div class="process-grid" data-process-list></div>
+    <p class="empty-state" data-process-empty hidden>No processes match this view.</p>
+    <noscript><p>Enable JavaScript to view and control processes.</p></noscript>
+  </section>
+</div>
+<script id="quarantine-lecture-catalog" type="application/json">{{ lecture_catalog|tojson }}</script>
 {% endblock %}
 {% block scripts %}
-<link rel="stylesheet" href="/static/processes.css?v=20260915.1">
-<script src="/static/study_generation.js?v=20260915.2" defer></script>
-<script src="/static/processes.js?v=20261008.1" defer></script>
+<link rel="stylesheet" href="/static/lecture_picker.css?v={{ shell_asset_version }}">
+<link rel="stylesheet" href="/static/processes.css?v={{ shell_asset_version }}">
+<script src="/static/lecture_picker.js?v={{ shell_asset_version }}" defer></script>
+<script src="/static/quarantine.js?v={{ shell_asset_version }}" defer></script>
+<script src="/static/processes.js?v={{ shell_asset_version }}" defer></script>
 {% endblock %}

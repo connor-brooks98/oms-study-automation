@@ -2,10 +2,10 @@ import hashlib
 
 from fastapi.testclient import TestClient
 from selectolax.parser import HTMLParser
-from sqlalchemy import text
 
 from oms_hub.app import create_app
 from oms_hub.config import Settings
+from oms_hub.document_processing.lecture_intake import SLIDE_UPLOAD_SUFFIXES
 from oms_hub.ingestion.domain import StagedUpload, UploadKind
 from oms_hub.models import StudyRevisionModel
 from oms_hub.repositories import LectureInput
@@ -47,9 +47,9 @@ def test_lecture_page_has_material_panels_without_lecture_quiz_workflow(tmp_path
         page.text.index("material-panel-grid") < page.text.index("data-pass-tracker")
         < page.text.index("data-processing-checklist") < page.text.index("metadata-panel")
     )
-    assert document.css_first('nav[aria-label="Primary navigation"] a[href="/studio"]') is not None
-    assert document.css_first('nav[aria-label="Primary navigation"] a[href="/uploads"]') is not None
-    assert "0/11 complete" in page.text
+    assert document.css_first('nav[aria-label="Primary navigation"] a[href="/studio"]') is None
+    assert document.css_first('.topbar a[href="/uploads"]') is not None
+    assert "0/10 complete" in page.text
 
 
 def test_lecture_page_shows_five_pass_ledger_rows_between_expandable_panels(tmp_path):
@@ -151,43 +151,6 @@ def test_lecture_page_renders_reusable_custom_resources_for_other_lectures(tmp_p
     assert [option.attributes.get("value") for option in options].count("Pathoma") == 1
 
 
-def test_lecture_page_renders_migrated_resource_once_selected_with_other_last(tmp_path):
-    app = create_app(
-        Settings(
-            _env_file=None,
-            data_dir=tmp_path,
-            database_url=f"sqlite:///{tmp_path / 'hub.db'}",
-        )
-    )
-    lecture_id = app.state.catalog_repository.upsert_lecture(
-        LectureInput("Neuro", 1, 1, "Seizures", "Faculty", None)
-    )
-    with app.state.database.engine.begin() as connection:
-        connection.execute(text("DROP TABLE lecture_pass_resources"))
-        connection.execute(text("UPDATE schema_version SET version=30 WHERE id=1"))
-        connection.execute(
-            text(
-                "UPDATE lecture_passes SET resource = CASE position "
-                "WHEN 1 THEN 'Boards & Beyond' ELSE 'boards & beyond' END "
-                "WHERE lecture_id = :lecture_id AND position IN (1, 2)"
-            ),
-            {"lecture_id": lecture_id},
-        )
-    app.state.database.migrate()
-
-    document = HTMLParser(TestClient(app).get(f"/lectures/{lecture_id}").text)
-    options = document.css("[data-pass-resource]")[1].css("option")
-    canonical = [
-        option
-        for option in options
-        if option.attributes.get("value") == "Boards & Beyond"
-    ]
-
-    assert len(canonical) == 1
-    assert "selected" in canonical[0].attributes
-    assert options[-1].attributes.get("value") == "Other"
-
-
 def test_lecture_page_links_previous_and_next_within_subject_exam_order(tmp_path):
     app = create_app(
         Settings(
@@ -256,7 +219,6 @@ def test_lecture_page_does_not_mark_a_changed_pdf_as_ready(tmp_path):
                 immutable_source_path=str(changed_pdf),
                 derived_sha256=hashlib.sha256(b"original pdf").hexdigest(),
                 immutable_derived_path=str(changed_pdf),
-                canonical_source_path=str(changed_pdf),
                 canonical_derived_path=str(changed_pdf),
                 state="current",
                 current=True,
@@ -282,7 +244,7 @@ def test_dashboard_has_one_materials_intake(tmp_path):
     page = TestClient(app).get("/lectures")
 
     assert 'href="/uploads"' in page.text
-    assert "+ Upload materials" in page.text
+    assert "Upload materials" in page.text
     assert 'href="/uploads/transcripts"' not in page.text
 
 
@@ -527,8 +489,9 @@ def test_unified_intake_and_legacy_links_offer_both_roles(tmp_path):
         assert response.status_code == 200
         document = HTMLParser(response.text)
         assert document.css_first("h1").text() == "Upload lecture materials"
-        assert document.css_first("input[type=file]").attributes["accept"] == (
-            ".pptx,.pdf,.docx,.txt,.md,.rtf")
+        assert document.css_first("input[type=file]").attributes["accept"] == ",".join(
+            SLIDE_UPLOAD_SUFFIXES
+        )
         assert document.css_first("[data-duplicate-dialog]") is not None
         assert document.css_first("[data-lecture-picker]") is not None
     assert client.get("/uploads?lecture_id=999999").status_code == 404

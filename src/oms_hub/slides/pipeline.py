@@ -9,12 +9,15 @@ from oms_hub.artifact_writes import (
 from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.document_processing.domain import ParsedDocument, SourceSnapshot
-from oms_hub.document_processing.lecture_intake import parse_lecture_source, render_reading_pdf
+from oms_hub.document_processing.lecture_intake import (
+    CONVERTED_LECTURE_SUFFIXES,
+    parse_lecture_source,
+    render_reading_pdf,
+)
 from oms_hub.document_processing.router import ParserMode
 from oms_hub.document_processing.shadow import DocumentShadowEvaluator
 from oms_hub.domain import LectureKey, StepStatus, V2StepName
 from oms_hub.files.atomic import sha256_file, verified_atomic_copy
-from oms_hub.files.handle_relative import hardened_promote_with_rollback
 from oms_hub.files.office import (
     OfficeConversionError,
     OfficeConverter,
@@ -36,7 +39,7 @@ from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.processes import ProcessHeld, checkpoint
 from oms_hub.progress import SLIDE_PIPELINE_STEPS
 from oms_hub.repositories import CatalogRepository
-from oms_hub.routing import build_slide_destinations, expanded_path
+from oms_hub.routing import build_slide_destination, expanded_path
 
 
 class SlidePipeline:
@@ -56,16 +59,7 @@ class SlidePipeline:
         self.writes = artifact_writes or ArtifactWriteCoordinator(database, settings)
         self.converter = converter
         self.promotion = PromotionCoordinator()
-        self.repository = IngestionRepository(
-            database,
-            artifact_v2_root=expanded_path(settings.data_dir) / "artifacts" / "v2",
-            study_root=expanded_path(settings.study_root),
-            icloud_root=(
-                expanded_path(settings.icloud_staging_root)
-                if settings.icloud_staging_root is not None
-                else None
-            ),
-        )
+        self.repository = IngestionRepository(database)
         self.catalog = CatalogRepository(database)
         self.document_evaluator = document_evaluator
         self.last_document: ParsedDocument | None = None
@@ -107,7 +101,7 @@ class SlidePipeline:
                     self._mark_promoted(revision.lecture_id)
                     claim.assert_owned()
                     return self.repository.complete_promoted_revision(revision.id, item_id)
-            destinations = build_slide_destinations(
+            destination = build_slide_destination(
                 self.settings,
                 LectureKey(
                     lecture.subject,
@@ -115,7 +109,7 @@ class SlidePipeline:
                     lecture.lecture_number,
                     lecture.topic,
                 ),
-                source_suffix=revision.immutable_source_path.suffix,
+                self.catalog.group_keys(lecture.id),
             )
             self._set_slide_steps(
                 revision.lecture_id,
@@ -149,9 +143,7 @@ class SlidePipeline:
             revision = self.repository.update_revision_paths(
                 revision.id,
                 derived_sha256=derived_sha256,
-                canonical_source_path=destinations.source,
-                canonical_derived_path=destinations.pdf,
-                icloud_path=destinations.icloud_pdf,
+                canonical_derived_path=destination,
             )
             checkpoint()
             with self.writes.claim(revision.lecture_id, "slide-promotion") as claim:
@@ -175,11 +167,7 @@ class SlidePipeline:
                     )
                 revision = self._promote_revision(
                     revision,
-                    [
-                        (revision.immutable_source_path, destinations.source),
-                        (derived, destinations.pdf),
-                        (derived, destinations.icloud_pdf),
-                    ],
+                    [(derived, destination)],
                     claim,
                 )
                 claim.assert_owned()
@@ -293,7 +281,7 @@ class SlidePipeline:
         if source.suffix.casefold() == ".pdf":
             validate_pdf(source)
             verified_atomic_copy(source, destination)
-        elif source.suffix.casefold() == ".pptx":
+        elif source.suffix.casefold() in {".pptx", *CONVERTED_LECTURE_SUFFIXES}:
             self.converter.convert(source, destination)
         else:
             self.last_document = parse_lecture_source(
@@ -368,11 +356,6 @@ class SlidePipeline:
         derived: Path,
         claim: ArtifactWriteClaim,
     ) -> StudyRevision:
-        if (
-            revision.provenance_kind == "imported_derived"
-            or self.repository.has_imported_derived_audit(revision.id)
-        ):
-            return self._repair_imported_derived_revision(revision, claim)
         self._preserve_source(
             staged,
             revision.immutable_source_path,
@@ -388,9 +371,7 @@ class SlidePipeline:
             revision = self.repository.update_revision_paths(
                 revision.id,
                 derived_sha256=derived_sha256,
-                canonical_source_path=pairs[0][1],
-                canonical_derived_path=pairs[1][1],
-                icloud_path=pairs[2][1],
+                canonical_derived_path=pairs[0][1],
             )
         return self.promotion.promote(
             self._persisted_promotion_pairs(revision, derived),
@@ -398,52 +379,6 @@ class SlidePipeline:
             lambda: revision,
             claim,
         )
-
-    def _repair_imported_derived_revision(
-        self, revision: StudyRevision, claim: ArtifactWriteClaim
-    ) -> StudyRevision:
-        """Repair only from the audited imported archive, never Office."""
-        if (
-            revision.import_id is None
-            or revision.immutable_derived_path is None
-            or not self.repository.imported_derived_audit_matches(
-                revision,
-                allow_repair_destinations=True,
-            )
-        ):
-            raise PromotionSourceError("imported-derived slide audit is incomplete")
-        if revision.derived_sha256 is None:
-            raise PromotionSourceError("imported-derived slide audit is invalid")
-        archived = revision.immutable_derived_path
-        if revision.canonical_derived_path is None or revision.icloud_path is None:
-            raise PromotionSourceError("imported-derived slide destinations are incomplete")
-        claim.assert_owned()
-        if self.settings.icloud_staging_root is None:
-            raise PromotionSourceError("imported-derived slide destinations are incomplete")
-        try:
-            return hardened_promote_with_rollback(
-                [
-                    (
-                        archived,
-                        revision.canonical_derived_path,
-                        expanded_path(self.settings.study_root),
-                        revision.derived_sha256,
-                    ),
-                    (
-                        archived,
-                        revision.icloud_path,
-                        expanded_path(self.settings.icloud_staging_root),
-                        revision.derived_sha256,
-                    ),
-                ],
-                revision.id,
-                lambda: revision,
-                claim.assert_owned,
-            )
-        except OSError as error:
-            raise PromotionRecoveryError(
-                "slide file promotion could not complete"
-            ) from error
 
     def _commit_promotion(self, revision_id: int, claim: ArtifactWriteClaim) -> StudyRevision:
         claim.assert_owned()
@@ -458,17 +393,9 @@ class SlidePipeline:
         revision: StudyRevision,
         derived: Path,
     ) -> list[tuple[Path, Path]]:
-        if (
-            revision.canonical_source_path is None
-            or revision.canonical_derived_path is None
-            or revision.icloud_path is None
-        ):
-            raise ValueError("promoting slide revision has incomplete canonical paths")
-        return [
-            (revision.immutable_source_path, revision.canonical_source_path),
-            (derived, revision.canonical_derived_path),
-            (derived, revision.icloud_path),
-        ]
+        if revision.canonical_derived_path is None:
+            raise ValueError("promoting slide revision has no OMS-II destination")
+        return [(derived, revision.canonical_derived_path)]
 
     def _set_slide_steps(
         self,
@@ -486,10 +413,9 @@ class SlidePipeline:
 
     def _mark_promoted(self, lecture_id: int) -> None:
         details = {
-            V2StepName.SLIDES_VALIDATED: ("Original PowerPoint preserved and checksum verified"),
+            V2StepName.SLIDES_VALIDATED: "Original upload kept in the Hub and checksum verified",
             V2StepName.PDF_CONVERTED: "Converted PDF validated",
-            V2StepName.SLIDES_FILED: "PowerPoint and PDF filed on the NUC",
-            V2StepName.ICLOUD_PDF_STAGED: "PDF staged in iCloud",
+            V2StepName.SLIDES_FILED: "Cleaned PDF filed in the OMS-II lecture folder",
         }
         for step in SLIDE_PIPELINE_STEPS:
             self.catalog.set_step_status(

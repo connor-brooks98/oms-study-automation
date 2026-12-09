@@ -1,23 +1,17 @@
 {% extends "base.html" %}
 {% block title %}{{ subject }} · Exam {{ exam_number }} passes · Study Hub{% endblock %}
+{% block page_title %}Exam {{ exam_number }} passes{% endblock %}
+{% block page_subtitle %}{{ subject }} · {{ lectures|length }} lecture{{ '' if lectures|length == 1 else 's' }} · study target 7 passes{% endblock %}
+{% block topbar_actions %}<a class="btn-outline" href="/lectures">Lecture library</a>{% endblock %}
 {% block content %}
-<article class="page-shell sh-container exam-pass-page" data-exam-page data-subject="{{ subject }}" data-exam-number="{{ exam_number }}" data-exam-date="{{ exam_date or '' }}" data-exam-date-conflict="{{ 'true' if exam_date_conflict else 'false' }}" style="--course-hue: {{ course_hue }}; --sh-hue: {{ course_hue }}">
-  <nav class="breadcrumbs" aria-label="Breadcrumb">
-    <a href="/lectures">Lectures</a><span aria-hidden="true">/</span>
-    <span>{{ subject }}</span><span aria-hidden="true">/</span>
+<article class="hub exam-pass-page" data-exam-page data-subject="{{ subject }}" data-exam-number="{{ exam_number }}" data-exam-date="{{ exam_date or '' }}" data-exam-date-conflict="{{ 'true' if exam_date_conflict else 'false' }}" style="--course-hue: {{ course_hue }}; --sh-hue: {{ course_hue }}">
+  <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+    <a class="text-link" href="/lectures">← Lecture library</a><span aria-hidden="true">/</span>
+    <span><span class="course-dot" aria-hidden="true"></span> {{ subject }}</span><span aria-hidden="true">/</span>
     <span>Exam {{ exam_number }}</span>
   </nav>
 
-  <header class="lecture-heading sh-header exam-pass-heading">
-    <span class="course-rail sh-subject-spine" aria-hidden="true"></span>
-    <div>
-      <h1 class="sh-title">Exam {{ exam_number }} passes</h1>
-      <p class="sh-subtitle">{{ subject }} · {{ lectures|length }} lecture{{ '' if lectures|length == 1 else 's' }}</p>
-    </div>
-    <div class="heading-actions"><span class="sh-pill sh-pill--info">Study target · 7 passes</span><a class="sh-btn sh-btn--secondary" href="/studio?subject={{ subject|urlencode }}&amp;exam={{ exam_number }}&amp;workflow=import">Open question builder</a></div>
-  </header>
-
-  <section class="exam-countdown sh-card" data-exam-countdown aria-labelledby="countdown-heading">
+  <section class="exam-countdown card-white" data-exam-countdown aria-labelledby="countdown-heading">
     <div class="exam-countdown__intro">
       <div class="exam-countdown__title-row">
         <span class="exam-countdown__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5v5l3.5 2"></path></svg></span>
@@ -39,7 +33,7 @@
     </div>
   </section>
 
-  <section class="exam-pass-overview sh-card" data-exam-pass-overview aria-labelledby="exam-progress-heading">
+  <section class="exam-pass-overview card-white" data-exam-pass-overview aria-labelledby="exam-progress-heading">
     <div class="exam-pass-overview__heading">
       <div>
         <p class="mono-label">Exam overview</p>
