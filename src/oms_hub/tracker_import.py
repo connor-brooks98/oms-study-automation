@@ -28,7 +28,10 @@ _ALIASES = {
     "RESP": "Resp",
     "OPP": "OPP",
     "EPC": "EPC",
+    "FMHC": "FMHC",
+    "BEHAVIORAL HEALTH": "Behavioral",
 }
+_DEFAULT_COLUMNS: tuple[int, int | None] = (1, 2)  # title, lecturer: pre-2027 layout
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +62,50 @@ def _normalized_subject(value: str) -> str:
     key = re.sub(r"\s+", " ", value.strip().upper())
     key = re.sub(r"\s*-\s*EXAM$", "", key)
     return _ALIASES.get(key, value.strip().title())
+
+
+def _cell(row: tuple[Any, ...], index: int | None) -> str:
+    if index is None or index >= len(row) or row[index] is None:
+        return ""
+    return str(row[index]).strip()
+
+
+def _lecture_number(value: Any) -> int | None:
+    """Return the lecture number, accepting 3, 3.0 and "3" alike."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _header_columns(row: tuple[Any, ...]) -> tuple[int, int | None]:
+    """Find the title and lecturer columns from a section's ``#`` row.
+
+    The 2027 tracker has no Lecturer column; its title cell reads
+    ``Title | Lecturer`` and column C is "Watched?".
+    """
+    headers = [_cell(row, index).lower() for index in range(len(row))]
+    title = next(
+        (i for i, text in enumerate(headers) if text.startswith("lecture title")),
+        1,
+    )
+    lecturer = next(
+        (i for i, text in enumerate(headers) if text == "lecturer"),
+        None,
+    )
+    return title, lecturer
+
+
+def _split_title(title: str) -> tuple[str, str]:
+    if " | " not in title:
+        return title, ""
+    topic, lecturer = (part.strip() for part in title.rsplit(" | ", 1))
+    return topic, lecturer
 
 
 def _exam_dates(sheet: Any) -> dict[tuple[str, int], str]:
@@ -95,34 +142,26 @@ def parse_tracker(path: Path) -> ParsedTracker:
                 continue
             subject: str | None = None
             exam_number: int | None = None
+            title_column, lecturer_column = _DEFAULT_COLUMNS
             for row_number, row in enumerate(
                 sheet.iter_rows(values_only=True),
                 start=1,
             ):
-                first = str(row[0]).strip() if row and row[0] is not None else ""
-                second = (
-                    str(row[1]).strip()
-                    if len(row) > 1 and row[1] is not None
-                    else ""
-                )
-                third = (
-                    str(row[2]).strip()
-                    if len(row) > 2 and row[2] is not None
-                    else ""
-                )
+                first = _cell(row, 0)
+                second = _cell(row, 1)
                 section = _SECTION.match(first) if not second else None
                 if section:
                     subject = _normalized_subject(section.group("subject"))
                     exam_number = int(section.group("exam"))
+                    title_column, lecturer_column = _DEFAULT_COLUMNS
                     continue
-                if (
-                    not first
-                    or first == "#"
-                    or subject is None
-                    or exam_number is None
-                ):
+                if first == "#":
+                    title_column, lecturer_column = _header_columns(row)
                     continue
-                if not first.isdigit():
+                if not first or subject is None or exam_number is None:
+                    continue
+                lecture_number = _lecture_number(row[0])
+                if lecture_number is None:
                     issues.append(
                         TrackerParseIssue(
                             sheet.title,
@@ -132,7 +171,8 @@ def parse_tracker(path: Path) -> ParsedTracker:
                         )
                     )
                     continue
-                if not second:
+                title = _cell(row, title_column)
+                if not title:
                     issues.append(
                         TrackerParseIssue(
                             sheet.title,
@@ -142,13 +182,19 @@ def parse_tracker(path: Path) -> ParsedTracker:
                         )
                     )
                     continue
+                if lecturer_column is None:
+                    title, lecturer = _split_title(title)
+                else:
+                    lecturer = _cell(row, lecturer_column)
+                if lecturer.upper() == "TBD":
+                    lecturer = ""
                 lectures.append(
                     LectureInput(
                         subject=subject,
                         exam_number=exam_number,
-                        lecture_number=int(first),
-                        topic=second,
-                        lecturer=third,
+                        lecture_number=lecture_number,
+                        topic=title,
+                        lecturer=lecturer,
                         exam_date=exam_dates.get((subject, exam_number)),
                     )
                 )
