@@ -6,7 +6,7 @@
 {% set removed_source = part.removed if part is defined and part else removed_materials %}
 {% set ready = ('pdf' in roles) if is_slides else ('cleaned' in roles) %}
 {% set compact_transcript = ready and not is_slides %}
-{% set button_picker = is_slides and not revision %}
+{% set accept = '.pptx,.ppt,.pps,.ppsx,.pdf,.docx,.doc,.odt' if is_slides else '.txt' %}
 {% set progress = namespace(active=false, failed=false) %}
 {% for step in lecture.steps %}
   {% if (is_slides and (step.name.startswith('slides_') or step.name == 'pdf_converted')) or (not is_slides and step.name.startswith('transcript_')) %}
@@ -26,6 +26,7 @@
     {% if not compact_transcript %}<p class="field-help">{{ 'Lecture slides' if is_slides else 'Cleaned transcript' }} · {% if ready %}Ready to use{% else %}File needs attention{% endif %}</p>{% endif %}</div>
   </div>
   {% endif %}
+  {% if revision %}
   <div class="material-actions{% if compact_transcript %} material-actions--transcript{% endif %}" data-material-actions>
     {% if 'pptx' in roles %}<a class="sh-btn sh-btn--secondary" href="/artifacts/{{ revision.id }}/original" download>Download PPTX</a>{% endif %}
     {% if 'pdf' in roles %}
@@ -54,20 +55,18 @@
     </details>
     {% endif %}
   </div>
+  {% endif %}
   {% if not ready %}
   <form class="material-upload" data-material-upload action="/uploads/{{ kind }}" method="post" enctype="multipart/form-data">
     <input type="hidden" name="lecture_id" value="{{ lecture.id }}">
     <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-    {% if button_picker %}<input type="file" name="files" accept=".pptx,.pdf" aria-label="Choose slides file" data-material-file hidden>{% endif %}
-    <{{ 'div' if button_picker else 'label' }} class="material-dropzone{% if button_picker %} material-dropzone--passive{% endif %}" data-material-dropzone>
+    <input type="file" name="files" accept="{{ accept }}" aria-label="Choose {{ label|lower }} file" data-material-file hidden>
+    <div class="material-dropzone" data-material-dropzone role="button" tabindex="0" aria-label="{{ 'Replace' if revision else 'Add' }} {{ label|lower }}: drop a file here or press to choose one">
       <span class="material-upload-mark" aria-hidden="true">↑</span>
       <strong>{{ 'Replace' if revision else 'Add' }} {{ 'slides' if is_slides else 'transcript' }}</strong>
-      <span>Drop {{ 'a PPTX or PDF' if is_slides else 'a TXT file' }} here{% if not button_picker %}, or choose a file{% endif %}</span>
-      {% if not button_picker %}<input class="sh-file" type="file" name="files" accept="{{ '.pptx,.pdf' if is_slides else '.txt' }}" aria-label="Choose {{ label|lower }} file" data-material-file required>{% endif %}
-      <small>For this lecture only · {{ 'Renamed and prepared as PDF' if is_slides else 'Renamed and cleaned automatically' }}</small>
-    </{{ 'div' if button_picker else 'label' }}>
-    {% if button_picker %}<button class="sh-btn sh-btn--secondary" type="button" data-material-picker>Upload Slides</button>
-    {% else %}<button class="sh-btn sh-btn--secondary" type="submit" data-material-submit>Upload {{ label|lower }}</button>{% endif %}
+      <span>Drop {{ 'slides' if is_slides else 'a transcript' }} here, or click to choose</span>
+      <small>{{ 'PowerPoint, Word or PDF · Saved as a PDF' if is_slides else 'TXT file · Cleaned automatically' }} for this lecture</small>
+    </div>
   </form>
   {% endif %}
   {% if revision and not ready %}

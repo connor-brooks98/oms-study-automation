@@ -441,21 +441,40 @@ def test_ready_transcript_is_compact_with_recoverable_delete_menu(tmp_path):
     assert "clinical_notebook.js" not in document.html
 
 
-def test_empty_slides_bottom_upload_button_is_the_only_picker(tmp_path):
+def test_empty_panels_share_one_buttonless_dropzone(tmp_path):
     from selectolax.parser import HTMLParser
 
-    app, _, lecture, _ = prepared(tmp_path)
-    panel = HTMLParser(TestClient(app).get(f"/lectures/{lecture}").text).css_first(
-        '[data-material-panel][data-kind="slides"]'
+    app = create_app(
+        Settings(
+            _env_file=None,
+            data_dir=tmp_path / "data",
+            study_root=tmp_path / "study",
+            database_url=f"sqlite:///{tmp_path / 'hub.db'}",
+        )
     )
-    dropzone = panel.css_first("[data-material-dropzone]")
-    assert dropzone.tag == "div"
-    assert dropzone.css("input, button, label") == []
-    picker = panel.css_first("[data-material-picker]")
-    assert picker.text(strip=True) == "Upload Slides"
-    assert picker.attributes["type"] == "button"
-    assert "hidden" in panel.css_first("[data-material-file]").attributes
-    assert len(panel.css("[data-material-upload] button")) == 1
+    lecture = app.state.catalog_repository.upsert_lecture(
+        LectureInput("Repro", 1, 1, "Anatomy", "", None)
+    )
+    document = HTMLParser(TestClient(app).get(f"/lectures/{lecture}").text)
+    expected = {
+        "slides": ("Add slides", "Drop slides", ".ppt", ".docx"),
+        "transcripts": ("Add transcript", "Drop a transcript", ".txt", ".txt"),
+    }
+    for kind, (heading, wording, *suffixes) in expected.items():
+        panel = document.css_first(f'[data-material-panel][data-kind="{kind}"]')
+        upload = panel.css_first("[data-material-upload]")
+        assert upload.css("button") == []
+        dropzone = panel.css_first("[data-material-dropzone]")
+        assert dropzone.tag == "div"
+        assert dropzone.attributes["role"] == "button"
+        assert dropzone.attributes["tabindex"] == "0"
+        assert dropzone.css("input, button, label") == []
+        assert dropzone.css_first("strong").text(strip=True) == heading
+        assert f"{wording} here, or click to choose" in dropzone.text()
+        picker = panel.css_first("[data-material-file]")
+        assert "hidden" in picker.attributes
+        for suffix in suffixes:
+            assert suffix in picker.attributes["accept"].split(",")
 
 
 @pytest.mark.parametrize("kind", [UploadKind.SLIDES, UploadKind.TRANSCRIPTS])
@@ -523,7 +542,7 @@ def test_removed_slides_shows_only_normal_empty_uploader(tmp_path):
     panel = HTMLParser(TestClient(app).get(f'/lectures/{lecture}').text).css_first(
         '[data-material-panel][data-kind="slides"]'
     )
-    assert panel.css_first('[data-material-picker]') is not None
+    assert panel.css_first('[data-material-file]') is not None
     assert panel.css_first('[data-material-dropzone]') is not None
     assert panel.css_first('[data-material-removed]') is None
     assert panel.css_first('[data-material-actions] a') is None
