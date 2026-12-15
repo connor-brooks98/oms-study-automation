@@ -38,9 +38,9 @@ def test_lecture_page_has_material_panels_without_lecture_quiz_workflow(tmp_path
         assert panel.attributes["data-lecture-id"] == str(lecture_id)
         assert panel.css_first('input[name="lecture_id"]').attributes["value"] == str(lecture_id)
         assert "multiple" not in panel.css_first('input[type="file"]').attributes
-        assert panel.css_first("[data-material-actions]").text(strip=True) == ""
+        assert panel.css_first("[data-material-actions]") is None
     slides = document.css_first('[data-kind="slides"] input[type="file"]')
-    assert slides.attributes["accept"] == ".pptx,.pdf"
+    assert slides.attributes["accept"] == ".pptx,.ppt,.pps,.ppsx,.pdf,.docx,.doc,.odt"
     transcript = document.css_first('[data-kind="transcripts"] input[type="file"]')
     assert transcript.attributes["accept"] == ".txt"
     assert (

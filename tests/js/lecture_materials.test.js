@@ -8,6 +8,9 @@ const ok = (payload) => ({ ok: true, status: 200, json: async () => payload });
 test("each panel validates one file and requires an exact lecture", () => {
   assert.equal(panels.validateSelection([file("slides.PPTX")], "slides", "200").name, "slides.PPTX");
   assert.equal(panels.validateSelection([file("slides.pdf")], "slides", "200").name, "slides.pdf");
+  for (const name of ["old.ppt", "show.ppsx", "handout.docx", "notes.DOC", "outline.odt"]) {
+    assert.equal(panels.validateSelection([file(name)], "slides", "200").name, name);
+  }
   for (const [files, kind, lecture] of [
     [[file("x.txt")], "slides", "200"], [[file("x.pdf")], "transcripts", "200"],
     [[file("x.txt"), file("y.txt")], "transcripts", "200"], [[file("x.txt")], "transcripts", ""],
@@ -96,6 +99,7 @@ class Node {
   addEventListener(name, handler) { this.listeners[name] = handler; }
   dispatch(name, extra = {}) { return this.listeners[name]?.({ preventDefault() {}, ...extra }); }
   setAttribute(name, value) { this[name] = value; }
+  requestSubmit() {}
 }
 const uiPanel = (kind, lectureId) => {
   const selectors = ["upload", "file", "dropzone", "submit", "status", "recovery", "decision", "confirm", "discard", "refresh", "removed"];
@@ -120,7 +124,7 @@ test("drag/drop and picker keep concurrent panel uploads and failures independen
     if (url.startsWith("/uploads/")) return ok({ batch_id: url.endsWith("slides") ? "slides" : "transcripts" });
     return ok({ lifecycle: "terminal", items: [{ state: "failed", error: "Fixture processing failed" }] });
   });
-  await slides.dropzone.dispatch("drop", { dataTransfer: { files: [file("slides.pdf")] } });
+  await slides.panel.dispatch("drop", { dataTransfer: { files: [file("slides.pdf")] } });
   transcript.file.files = [file("captions.txt")];
   await transcript.file.dispatch("change");
   const activeSlides = slides.upload.dispatch("submit");
@@ -140,7 +144,7 @@ test("drag/drop and picker keep concurrent panel uploads and failures independen
 test("removed response opens only that panel's retained file recovery", async () => {
   const transcript = uiPanel("transcripts", "200");
   panels.initialize({ querySelectorAll: () => [transcript.panel] }, async () => ({ ok: false, status: 409, json: async () => ({ detail: "Restore the retained material" }) }));
-  await transcript.dropzone.dispatch("drop", { dataTransfer: { files: [file("captions.txt")] } });
+  await transcript.panel.dispatch("drop", { dataTransfer: { files: [file("captions.txt")] } });
   await transcript.upload.dispatch("submit");
   assert.equal(transcript.removed.open, true);
   assert.equal(transcript.recovery.hidden, false);
@@ -188,23 +192,27 @@ test("a rejected discard keeps the existing transcript decision recoverable", as
   assert.equal(transcript.status.textContent, "Decision could not be completed");
 });
 
-test("empty slides uses its bottom button to pick and auto-submits a chosen or dropped file", async () => {
-  const slides = uiPanel("slides", "200");
-  const find = slides.panel.querySelector;
-  slides.panel.querySelector = (selector) => selector === "[data-material-picker]" ? slides.submit : find(selector);
+for (const kind of ["slides", "transcripts"]) test(`empty ${kind} box opens the picker and uploads a chosen or dropped file at once`, async () => {
+  const ui = uiPanel(kind, "200");
   let picks = 0, submissions = 0;
-  slides.file.click = () => { picks += 1; };
-  slides.upload.requestSubmit = () => { submissions += 1; };
-  panels.initialize({ querySelectorAll: () => [slides.panel] }, async () => { throw new Error("No upload without a file"); });
-  await slides.submit.dispatch("click");
-  assert.equal(picks, 1);
-  slides.file.files = [file("slides.pdf")];
-  await slides.file.dispatch("change");
+  ui.file.click = () => { picks += 1; };
+  ui.upload.requestSubmit = () => { submissions += 1; };
+  panels.initialize({ querySelectorAll: () => [ui.panel] }, async () => { throw new Error("No upload without a file"); });
+  await ui.dropzone.dispatch("click");
+  await ui.dropzone.dispatch("keydown", { key: "Enter" });
+  await ui.dropzone.dispatch("keydown", { key: " " });
+  await ui.dropzone.dispatch("keydown", { key: "a" });
+  assert.equal(picks, 3);
+  const good = kind === "slides" ? ["slides.pdf", "old.ppt", "handout.docx"] : ["a.txt", "b.txt", "c.txt"];
+  ui.file.files = [file(good[0])];
+  await ui.file.dispatch("change");
   assert.equal(submissions, 1);
-  await slides.dropzone.dispatch("drop", { dataTransfer: { files: [file("new.pptx")] } });
+  await ui.panel.dispatch("drop", { dataTransfer: { files: [file(good[1])] } });
   assert.equal(submissions, 2);
-  await slides.dropzone.dispatch("drop", { dataTransfer: { files: [file("wrong.txt")] } });
+  await ui.panel.dispatch("drop", { dataTransfer: { files: [file(good[2]), file(good[0])] } });
+  await ui.panel.dispatch("drop", { dataTransfer: { files: [file(kind === "slides" ? "wrong.txt" : "wrong.pdf")] } });
   assert.equal(submissions, 2);
+  assert.equal(ui.recovery.hidden, false);
 });
 
 for (const kind of ["slides", "transcripts"]) test(`compact ready ${kind} initializes without an uploader and cancellation never removes`, async () => {
@@ -226,7 +234,7 @@ for (const kind of ["slides", "transcripts"]) test(`compact ready ${kind} initia
     panels.initialize({ querySelectorAll: () => [transcript.panel] }, async () => { requests += 1; });
     await remove.dispatch("submit", { submitter: invoker });
     assert.equal(confirmations, 1);
-    assert.match(confirmationMessage, kind === "slides" ? /retained.*Upload Slides/ : /retained.*Restore/);
+    assert.match(confirmationMessage, kind === "slides" ? /retained.*Drop the file on Slides/ : /retained.*Restore/);
     assert.equal(requests, 0);
   } finally { global.StudyHubShell = previous; }
 });

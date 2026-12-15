@@ -5,8 +5,8 @@
     if (!/^[1-9]\d*$/.test(String(lectureId))) throw new Error("This upload needs an exact lecture.");
     if (files.length !== 1) throw new Error("Choose one file for this panel.");
     const file = files[0];
-    const allowed = kind === "slides" ? /\.(pptx|pdf)$/i : kind === "transcripts" ? /\.txt$/i : null;
-    if (!allowed || !allowed.test(file.name)) throw new Error(kind === "slides" ? "Choose a PPTX or PDF for Slides." : "Choose a TXT file for Transcript.");
+    const allowed = kind === "slides" ? /\.(pptx?|ppsx?|pdf|docx?|odt)$/i : kind === "transcripts" ? /\.txt$/i : null;
+    if (!allowed || !allowed.test(file.name)) throw new Error(kind === "slides" ? "Choose a PowerPoint, Word or PDF file for Slides." : "Choose a TXT file for Transcript.");
     if (!file.size) throw new Error("The selected file is empty.");
     return file;
   };
@@ -103,8 +103,6 @@
       const form = panel.querySelector("[data-material-upload]");
       const input = panel.querySelector("[data-material-file]");
       const zone = panel.querySelector("[data-material-dropzone]");
-      const picker = panel.querySelector("[data-material-picker]");
-      const submit = picker || panel.querySelector("[data-material-submit]");
       const status = panel.querySelector("[data-material-status]");
       const recovery = panel.querySelector("[data-material-recovery]");
       const decision = panel.querySelector("[data-material-decision]");
@@ -115,7 +113,6 @@
       const setBusy = (value) => {
         busy = value;
         if (input) input.disabled = value || Boolean(pending);
-        if (submit) submit.disabled = value || Boolean(pending);
         zone?.setAttribute("aria-disabled", String(value || Boolean(pending)));
         panel.setAttribute("aria-busy", String(value));
         panel.querySelectorAll("form:not([data-material-upload]) button").forEach((button) => { button.disabled = value; });
@@ -156,24 +153,40 @@
         } catch (error) { report(error.message); }
       };
       if (form) {
+        // Choosing or dropping a file uploads it at once; there is no separate button.
         const chooseAndUpload = (files) => {
           if (busy || pending) return;
           choose(files);
-          if (picker && selection) form.requestSubmit();
+          if (selection) form.requestSubmit();
         };
-        picker?.addEventListener("click", () => {
+        const openPicker = () => {
           if (!busy && !pending) { input.value = ""; input.click(); }
+        };
+        zone.addEventListener("click", openPicker);
+        zone.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPicker(); }
         });
         input.addEventListener("change", () => chooseAndUpload(input.files));
-        ["dragenter", "dragover"].forEach((eventName) => zone.addEventListener(eventName, (event) => {
+        // The whole card takes the drop, so a near miss still lands in this lecture.
+        let depth = 0;
+        panel.addEventListener("dragenter", (event) => {
           event.preventDefault();
+          depth += 1;
           if (!busy && !pending) zone.classList.add("is-dragging");
-        }));
-        zone.addEventListener("dragleave", () => zone.classList.remove("is-dragging"));
-        zone.addEventListener("drop", (event) => {
+        });
+        panel.addEventListener("dragover", (event) => {
           event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = busy || pending ? "none" : "copy";
+        });
+        panel.addEventListener("dragleave", () => {
+          depth = Math.max(0, depth - 1);
+          if (!depth) zone.classList.remove("is-dragging");
+        });
+        panel.addEventListener("drop", (event) => {
+          event.preventDefault();
+          depth = 0;
           zone.classList.remove("is-dragging");
-          chooseAndUpload(event.dataTransfer.files);
+          chooseAndUpload(event.dataTransfer?.files || []);
         });
         // Native file validation cannot see a dropped File held in this panel.
         form.noValidate = true;
@@ -236,7 +249,7 @@
           if (actionForm.dataset.materialRemove) {
             const label = actionForm.dataset.materialRemove;
             const message = label === "slides"
-              ? "Remove these slides from the lecture? Original files are retained. Use Upload Slides or drop the file to add slides again."
+              ? "Remove these slides from the lecture? Original files are retained. Drop the file on Slides to add them again."
               : `Remove this ${label} from the lecture? Original files are retained and can be restored using Restore.`;
             const accepted = root.StudyHubShell
               ? await root.StudyHubShell.confirmAction(documentRef, {
@@ -255,7 +268,16 @@
         finally { setBusy(false); }
       }));
     };
-    documentRef.querySelectorAll("[data-material-panel]").forEach(initializePanel);
+    const panels = documentRef.querySelectorAll("[data-material-panel]");
+    panels.forEach(initializePanel);
+    // A file dropped beside a card must not replace this page with the file.
+    if (panels.length && documentRef.addEventListener) {
+      for (const eventName of ["dragover", "drop"]) {
+        documentRef.addEventListener(eventName, (event) => {
+          if (!event.defaultPrevented && event.dataTransfer?.types?.includes?.("Files")) event.preventDefault();
+        });
+      }
+    }
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = { validateSelection, uploadFile, pollBatch, syncSharedMaterialState, initialize };

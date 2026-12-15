@@ -9,13 +9,13 @@
 .material-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .material-actions:empty { display: none; }
 .material-actions .sh-btn { flex: 1 1 auto; white-space: normal; text-align: center; }
-.material-upload { display: grid; gap: 12px; }
+.material-upload { display: grid; flex: 1 1 auto; gap: 12px; }
+.material-panel:not(.ready) { display: flex; flex-direction: column; }
 .material-dropzone { display: flex; min-height: 240px; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface); color: var(--text-2); cursor: pointer; }
 .material-dropzone strong { color: var(--text); font-size: 17px; }
 .material-dropzone small { color: var(--text-2); }
-.material-dropzone:focus-within, .material-dropzone.is-dragging { outline: 2px solid var(--focus); outline-offset: 3px; background: var(--brand-tint); }
+.material-dropzone:focus-visible, .material-dropzone.is-dragging { outline: 2px solid var(--focus); outline-offset: 3px; background: var(--brand-tint); }
 .material-upload-mark { font-size: 26px; color: var(--brand); }
-.material-dropzone .sh-file { width: 100%; max-width: 310px; min-width: 0; }
 .material-panel.ready .material-dropzone { min-height: 130px; padding: 16px; gap: 8px; }
 .material-panel.ready .material-upload-mark { display: none; }
 .material-remove { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--border); padding-top: 16px; }
@@ -34,7 +34,6 @@
   .material-actions .sh-btn { flex-basis: 100%; }
 }
 
-.material-dropzone--passive { cursor: default; }
 .material-actions--transcript { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px; align-items: center; }
 .material-actions--transcript .sh-btn { width: 100%; }
 .material-options { position: relative; }
