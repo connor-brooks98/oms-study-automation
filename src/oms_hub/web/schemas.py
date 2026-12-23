@@ -29,4 +29,6 @@ class LectureApi(BaseModel):
     exam_date: str | None
     scheduled_start_utc: str | None
     campus: str | None
+    # Set on a later hour of a combined lecture: the first hour, which holds the slides.
+    combined_into_id: int | None = None
     steps: list[StepApi]
