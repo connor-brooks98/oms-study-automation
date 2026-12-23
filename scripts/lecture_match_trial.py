@@ -1,9 +1,11 @@
 """Trial of matching a lecture's facts to AnKing notes. Reads Anki; never changes it.
 
+    lecture_match_trial.py refresh
     lecture_match_trial.py customs OUT --query 'deck:LMU_OMS_II::Renal::Exam_3::*' [--limit 200]
     lecture_match_trial.py match FACTS OUT [--kept-tag TAG]
 
-``customs`` turns existing custom notes into facts, to see which ones AnKing already
+``refresh`` builds the lectures' own search copy, with AnKing's Step 1 and Step 2 notes:
+professors also teach what AnKing files under Step 2. ``customs`` turns existing custom notes into facts, to see which ones AnKing already
 covers. ``match`` searches and picks for a facts file: a list of
 ``{"id", "fact", "emphasis", "queries": ["Renal / ...", ...]}``, where every query is a
 different wording of the same fact and the first is the one Gemma reads.
@@ -15,12 +17,26 @@ from pathlib import Path
 from typing import Any
 
 from oms_hub.boards.anki_sync import SafeAnkiConnect
-from oms_hub.boards.card_search import CARD_COPY_NAME, CardSearch, SearchNote, clean_field
+from oms_hub.boards.card_search import CARDS_QUERY, CardSearch, SearchNote, clean_field
+from oms_hub.boards.clock import utc_now
 from oms_hub.boards.local_models import PICK_LIMIT, local_models
 from oms_hub.boards.report_match import ALWAYS_LISTED, CLOSE_SCORE, GREEN_SCORE
 from oms_hub.config import Settings
 
 DEPTH = 50
+# Shown to the final reviewer for each fact, besides Gemma's picks.
+SHOWN = 8
+
+
+def lecture_copy(settings: Settings) -> CardSearch:
+    return CardSearch(
+        settings.data_dir / "anking-lecture-search.db", f"{CARDS_QUERY} OR tag:#AK_Step2_v12::*"
+    )
+
+
+def refresh(args: argparse.Namespace) -> None:
+    settings = Settings()
+    print(lecture_copy(settings).refresh(SafeAnkiConnect(), local_models(settings), utc_now))
 
 
 def customs(args: argparse.Namespace) -> None:
@@ -45,7 +61,7 @@ def match(args: argparse.Namespace) -> None:
     facts = json.loads(args.facts.read_text())
     settings = Settings()
     models = local_models(settings)
-    search = CardSearch(settings.data_dir / CARD_COPY_NAME)
+    search = lecture_copy(settings)
     queries = [(number, query) for number, fact in enumerate(facts) for query in fact["queries"]]
     with models.embedding_server():
         vectors = models.embed_queries([query for _, query in queries])
@@ -78,7 +94,7 @@ def match(args: argparse.Namespace) -> None:
             {
                 **fact,
                 "picks": [_card(*listed[pick]) for pick in picks or []],
-                "next": [_card(*pair) for pair in listed[:3]],
+                "closest": [_card(*pair) for pair in notes[:SHOWN]],
                 "nearest": [note.note_id for note, _ in notes[:DEPTH]],
             }
         )
@@ -121,6 +137,7 @@ def _report(rows: list[dict[str, Any]], kept: set[int]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    commands.add_parser("refresh").set_defaults(run=refresh)
     one = commands.add_parser("customs")
     one.add_argument("out", type=Path)
     one.add_argument("--query", required=True)
