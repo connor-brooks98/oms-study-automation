@@ -214,7 +214,8 @@ not fit and what has no card.
 
 EPC and OPP decks are written from scratch, since AnKing covers neither course: no
 search, no custom card limit, and up to 80 cards for spoken facts instead of 75. A card can name a movement it
-wants as a clip from the prelab video; nothing makes those clips yet.
+wants as a clip. `lecture_cards/clips.py` cuts those from a prelab video as GIFs, with
+`ffmpeg`, but the Hub cannot take in a video yet.
 
 Lectures search their own copy, `anking-lecture-search.db`, which adds the Step 2
 notes. `cards-refresh` updates both copies.

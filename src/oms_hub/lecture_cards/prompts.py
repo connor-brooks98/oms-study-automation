@@ -133,3 +133,29 @@ How a card looks:
 - clip: for a treatment or exam maneuver whose movement is easier to see than to read, name it
   as the prelab video would, such as "Muscle energy, right anterior innominate". Give one
   maneuver one clip, on its best card, and null everywhere else."""
+
+FIND_CLIPS_SYSTEM = f"""Find where a medical school's prelab video shows each wanted movement.
+{_DATA}
+
+You get frames from the whole video in order, each with its second above it, the list of wanted
+movements, and the captions if there are any. Titles on screen, the patient's position, the
+physician's hands and the captions all help.
+
+moments: one entry for each wanted movement, with its text in clip exactly as given.
+- start and end: whole seconds around the part where the movement itself is done, not the talk,
+  the diagnosis or the setup before it. If it is shown more than once, take the clearest.
+- Leave both null when the video does not show it, or shows only a similar technique, another
+  region or the other side. A wrong clip teaches the wrong thing, so when unsure, use null.
+- reason: a few words on what you saw, or on what is missing."""
+
+CLIP_SYSTEM = f"""Choose a short silent loop from a prelab video for the back of a flashcard.
+{_DATA}
+
+You get one wanted movement and frames one second apart, each with its second above it.
+
+moments: exactly one entry, with the wanted text in clip.
+- start and end: whole seconds, 4 to 12 apart, from the final position before the movement to
+  just after it, so that the hands and the direction of force can be seen. Avoid cuts, title
+  slides and stretches where nothing moves.
+- Leave both null if these frames do not clearly show the wanted movement.
+- reason: a few words on what the loop shows."""
