@@ -146,7 +146,8 @@ class CardSearch:
         note_ids = [int(note_id) for note_id in anki.invoke("findNotes", query=self._query)]
         if not note_ids:
             raise EmptyAnki("Anki has no AnKing notes, so the copy was left as it is.")
-        suspended = {int(card) for card in anki.invoke("findCards", query=f"({self._query}) is:suspended")}
+        found = anki.invoke("findCards", query=f"({self._query}) is:suspended")
+        suspended = {int(card) for card in found}
         rows = []
         for start in range(0, len(note_ids), NOTES_INFO_BATCH):
             batch = note_ids[start : start + NOTES_INFO_BATCH]
