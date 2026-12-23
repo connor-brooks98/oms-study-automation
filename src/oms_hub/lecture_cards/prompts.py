@@ -82,6 +82,10 @@ For AnKing notes, leave front empty, back empty and both images null.
 How a custom card looks:
 - front: about 14 words with one blank, {{{{c1::shortest complete answer}}}}. Write about a third
   as a question, with the answer on its own line after <br>. Never give the answer away.
+  Hide what makes the fact worth knowing, never a lone number inside a rule whose other parts
+  stay visible. When a rule can be met in several ways, hide all of them in the one blank, as in
+  "Hypertension is diagnosed by {{{{c1::two raised office readings, or one raised day-long
+  average}}}}". This may make the answer longer.
 - <b> marks the subject (disease, drug, organism, structure or lab), one or two phrases. <u>
   marks the word that sets the question, such as increased, most common, treatment or mechanism.
   <i> is for organism names. Never style a whole sentence, and leave the answer plain.
