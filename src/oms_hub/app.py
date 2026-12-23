@@ -286,7 +286,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.catalog_repository = CatalogRepository(database)
     app.state.boards_service = BoardsService(database, clock=boards_clock)
-    app.state.anki_sender = AnkiSender()
+    app.state.boards_sender = AnkiSender()
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(

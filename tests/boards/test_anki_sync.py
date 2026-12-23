@@ -309,7 +309,7 @@ def _sender(boards, fake, launch=None):
     def sleep(seconds):
         now[0] += seconds
 
-    boards.app.state.anki_sender = AnkiSender(
+    boards.app.state.boards_sender = AnkiSender(
         fake.client(), launch=launch or (lambda: None), sleep=sleep, monotonic=lambda: now[0]
     )
 

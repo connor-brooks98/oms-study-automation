@@ -307,7 +307,7 @@ def decide_queue(request: Request, decision: QueueDecision) -> JSONResponse:
 def send_queue(request: Request, body: QueueSend) -> JSONResponse:
     """Unsuspend the chosen cards now, in the Anki on the computer the Hub runs on."""
     service = _mutation(request)
-    sender = cast(AnkiSender, request.app.state.anki_sender)
+    sender = cast(AnkiSender, request.app.state.boards_sender)
     with _errors():
         ids = body.item_ids or service.waiting_block_items(cast(str, body.block_id))
         return _json(_send_out(sender.send(service, ids)))
