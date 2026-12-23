@@ -5,10 +5,11 @@
     lecture_match_trial.py match FACTS OUT [--kept-tag TAG]
 
 ``refresh`` builds the lectures' own search copy, with AnKing's Step 1 and Step 2 notes:
-professors also teach what AnKing files under Step 2. ``customs`` turns existing custom notes into facts, to see which ones AnKing already
-covers. ``match`` searches and picks for a facts file: a list of
-``{"id", "fact", "emphasis", "queries": ["Renal / ...", ...]}``, where every query is a
-different wording of the same fact and the first is the one Gemma reads.
+professors also teach what AnKing files under Step 2. ``customs`` turns existing custom
+notes into facts, to see which ones AnKing already covers. ``match`` searches and picks for
+a facts file: a list of ``{"id", "fact", "emphasis", "queries": ["Renal / ...", ...]}``,
+where every query is a different wording of the same fact and the first is the one Gemma
+reads.
 """
 
 import argparse
