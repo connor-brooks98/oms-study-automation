@@ -131,8 +131,8 @@ How a card looks:
   List spinal levels or point locations there, one to a line. Leave it empty rather than pad it.
 - image_slide: the slide whose figure helps, or null. image_note is null.
 - clip: for a treatment or exam maneuver whose movement is easier to see than to read, name it
-  as the prelab video would, such as "Muscle energy, right anterior innominate". Give one
-  maneuver one clip, on its best card, and null everywhere else."""
+  as the prelab video would, such as "Muscle energy, right anterior innominate". Every
+  treatment that has a card gets one clip, on its best card. Null everywhere else."""
 
 FIND_CLIPS_SYSTEM = f"""Find where a medical school's prelab video shows each wanted movement.
 {_DATA}
@@ -155,7 +155,7 @@ You get one wanted movement and frames one second apart, each with its second ab
 
 moments: exactly one entry, with the wanted text in clip.
 - start and end: whole seconds, 4 to 12 apart, from the final position before the movement to
-  just after it, so that the hands and the direction of force can be seen. Avoid cuts, title
-  slides and stretches where nothing moves.
+  just after it, so that the hands and the direction of force can be seen. End before the
+  hands let go or the talk goes on. Avoid cuts, title slides and stretches where nothing moves.
 - Leave both null if these frames do not clearly show the wanted movement.
 - reason: a few words on what the loop shows."""
