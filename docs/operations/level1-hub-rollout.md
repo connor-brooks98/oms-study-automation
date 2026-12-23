@@ -26,10 +26,11 @@ This guide assumes the Hub already runs on the mini
   Hub with an API token. Anki and the Hub run on the same mini, so the two
   commands, `oms-hub boards anki-export` and `oms-hub boards anki-pull`,
   write to the Hub's database directly. Nothing new listens on the network.
-- **AnkiConnect is restricted to six read-or-unsuspend actions:** `version`,
-  `findNotes`, `notesInfo`, `findCards`, `areSuspended` and `unsuspend`. Any
-  other action is refused before a request is sent, so the Hub cannot reset
-  intervals, change FSRS settings, add notes or sync.
+- **AnkiConnect is restricted to seven actions:** `version`, `findNotes`,
+  `notesInfo`, `findCards`, `areSuspended`, `unsuspend` and `sync`. Any other
+  action is refused before a request is sent, so the Hub cannot reset
+  intervals, change FSRS settings or add notes. `sync` starts Anki's normal
+  AnkiWeb sync after cards were unsuspended (added December 23, 2026).
 - **The DOSYS week table is provisional.** It holds 15 placeholder weeks
   (40 untimed, then 80 timed, then 120 timed questions) until the syllabus
   is published; correct the table on Schedule & Settings.
@@ -141,24 +142,25 @@ Each run writes one summary line to
 `overdue=12 paused=no synced=2 already_active=1 failed=0`); the export writes
 to `boards-export.out.log`.
 
-### Send to Anki
+### Send to Anki (schema version 47)
 
 **Send to Anki** on the Block Logger (a block's matched cards) and on the Anki
-Queue (the ticked cards, or all of them if none is ticked) opens Anki's Browse
-window on the suspended cards, ready to unsuspend by hand. It does not change
-any card or queue item, so the 10-a-day cap does not apply to it.
+Queue (the ticked cards) unsuspends the cards straight away, wherever the page
+is open. The Hub does it on the mini:
 
-- The page calls AnkiConnect at `127.0.0.1:8765` on **the computer the page is
-  open on**, not on the mini. That computer needs Anki open, the AnkiConnect
-  add-on, and a synced copy of the collection.
-- The first time, Chrome asks to allow access to apps on this device, and Anki
-  asks whether to trust the Hub's address. Choosing Yes in Anki adds the address
-  to AnkiConnect's `webCorsOriginList`, which lets Hub pages use every
-  AnkiConnect action. The Hub's own code calls only `requestPermission` and
-  `guiBrowse` from the page.
-- The page cannot start Anki. If Anki is closed, or the browser refuses the
-  call, the page shows the search (`nid:…`) to paste into Browse instead.
-  **Copy card list** gives the same search.
+- If Anki is closed, the Hub starts it and waits up to 40 seconds. This needs
+  the Hub to run in the logged-in desktop session, as its LaunchAgent does.
+- Only suspended cards change. An explicit send is not held to the daily cap or
+  the overdue pause; those still limit **Approve selected** and the background job.
+- Anki then syncs to AnkiWeb. Anki on another computer shows the cards after it
+  syncs too. If Anki needs a full one-way sync, it asks on the mini's screen.
+- Cards that could not be handled stay approved, and `boards-pull` retries them.
+- A queue item with a `card_id` unsuspends only that card. Without one, every
+  card on the note is unsuspended.
+
+`POST /api/boards/queue/send` takes `{"item_ids": [...]}` or `{"block_id": "..."}`.
+The upgrade from version 46 adds the `card_id` column in place. Back up `hub.db`
+first, as in step 1: older code refuses a version 47 database.
 
 ## 7. Acceptance (spec §8)
 

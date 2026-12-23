@@ -185,6 +185,8 @@ class AnkiQueueItemModel(Base):
         ForeignKey("boards_missed_question.id", ondelete="SET NULL"), nullable=True
     )
     note_id: Mapped[int]
+    # Schema v47. Set: only this card is unsuspended. Null: every card on the note.
+    card_id: Mapped[int | None] = mapped_column(nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), default="pending_approval", server_default=text("'pending_approval'")
     )

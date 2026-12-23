@@ -288,6 +288,30 @@ class QueueOut(BaseModel):
     last_mac_overdue_count: int
 
 
+class QueueSend(_Strict):
+    """Queue items to unsuspend now, or every waiting match of one block."""
+
+    item_ids: list[str] | None = Field(default=None, min_length=1, max_length=500)
+    block_id: str | None = None
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if (self.item_ids is None) == (self.block_id is None):
+            raise ValueError("send item_ids or block_id, not both")
+        return self
+
+
+class SendOut(BaseModel):
+    anki_open: bool
+    cards_unsuspended: int
+    # Matches (queue items) whose cards were all active already.
+    already_active: int
+    # Still approved: the 15-minute job tries these again.
+    waiting: int
+    sync_started: bool
+    message: str
+
+
 class QueueDecision(_Strict):
     approve_ids: list[str] = Field(default_factory=list, max_length=500)
     skip_ids: list[str] = Field(default_factory=list, max_length=500)

@@ -10,12 +10,14 @@ import pytest
 from oms_hub.boards.anki_sync import (
     ANKING_QUERIES,
     OVERDUE_QUERY,
+    AnkiSender,
     SafeAnkiConnect,
     card_preview,
     export_anking_index,
     parse_anking_qid_tag,
     pull_approved_queue,
 )
+from oms_hub.boards.models import AnkiQueueItemModel
 from oms_hub.boards.schemas import AnkingIndexRow
 from tests.boards.conftest import block_payload
 
@@ -57,7 +59,11 @@ class FakeAnki:
             query = params["query"]
             if query == OVERDUE_QUERY:
                 return list(range(self.overdue))
-            return self.cards.get(int(query.removeprefix("nid:")), [])
+            note, _, card = query.removeprefix("nid:").partition(" cid:")
+            cards = self.cards.get(int(note), [])
+            return [c for c in cards if not card or c == int(card)]
+        if action == "sync":
+            return None
         if action == "areSuspended":
             return [card in self.suspended for card in params["cards"]]
         if action == "unsuspend":
@@ -97,7 +103,7 @@ def test_card_preview_strips_html_and_shortens():
 def test_safe_anki_refuses_disallowed_actions():
     fake = FakeAnki()
     anki = fake.client()
-    for action in ("forgetCards", "setEaseFactors", "setDueDate", "suspend", "deleteNotes", "sync"):
+    for action in ("forgetCards", "setEaseFactors", "setDueDate", "suspend", "deleteNotes"):
         with pytest.raises(ValueError, match="not allowed"):
             anki.invoke(action, cards=[1])
     assert fake.calls == []
@@ -217,7 +223,8 @@ def test_pull_marks_already_active_and_unsuspends_suspended(boards):
     assert statuses[22] == ("already_active", None)
     assert statuses[33] == ("approved", "This note is no longer in Anki.")
     assert boards.get("/api/boards/settings").json()["last_mac_overdue_count"] == 49
-    assert set(fake.actions()) <= {"version", "findCards", "areSuspended", "unsuspend"}
+    assert set(fake.actions()) <= {"version", "findCards", "areSuspended", "unsuspend", "sync"}
+    assert fake.actions()[-1] == "sync"
 
 
 def test_pull_records_only_processed_items_when_anki_drops_midway(boards):
@@ -285,3 +292,118 @@ def test_export_with_anki_closed_says_so_and_keeps_the_index(boards, monkeypatch
     assert cli.boards_anki_export(argparse.Namespace()) == 1
     assert "Anki is not open" in capsys.readouterr().err
     assert boards.service.anking_index_size() == 1
+
+
+def _pending_ids(boards):
+    return [
+        item["id"]
+        for group in boards.get("/api/boards/queue").json()["groups"]
+        for item in group["items"]
+    ]
+
+
+def _sender(boards, fake, launch=None):
+    """The Hub's sender with a fake Anki and a clock that only sleeping advances."""
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    boards.app.state.anki_sender = AnkiSender(
+        fake.client(), launch=launch or (lambda: None), sleep=sleep, monotonic=lambda: now[0]
+    )
+
+
+def _send(boards, **body):
+    response = boards.post("/api/boards/queue/send", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _block_with_matches(boards, note_ids):
+    """Like ``_approved``, but the cards are still waiting for approval."""
+    boards.patch("/api/boards/settings", json={"daily_card_cap": 0})
+    _approved(boards, note_ids)
+    return boards.get("/api/boards/blocks").json()["items"][0]["id"]
+
+
+def test_send_block_unsuspends_now_past_the_cap_and_pause_then_syncs(boards):
+    block_id = _block_with_matches(boards, [11, 22])
+    fake = FakeAnki(overdue=80)  # the background job would pause
+    fake.cards = {11: [111, 112], 22: [221]}
+    fake.suspended = {111, 112}
+    _sender(boards, fake)
+
+    result = _send(boards, block_id=block_id)
+
+    assert fake.suspended == set()
+    assert fake.actions()[-1] == "sync"
+    assert result["cards_unsuspended"] == 2 and result["already_active"] == 1
+    assert result["waiting"] == 0 and result["sync_started"] is True
+    assert "2 cards unsuspended" in result["message"]
+    assert _statuses(boards) == {11: ("synced", None), 22: ("already_active", None)}
+
+    calls = len(fake.calls)
+    assert "Nothing left to send" in _send(boards, block_id=block_id)["message"]
+    assert len(fake.calls) == calls
+
+
+def test_send_one_card_leaves_the_rest_of_its_note_suspended(boards):
+    _block_with_matches(boards, [11])
+    (item_id,) = _pending_ids(boards)
+    with boards.database.session() as session:
+        session.get(AnkiQueueItemModel, item_id).card_id = 112
+    fake = FakeAnki()
+    fake.cards = {11: [111, 112]}
+    fake.suspended = {111, 112}
+    _sender(boards, fake)
+
+    assert _send(boards, item_ids=[item_id])["cards_unsuspended"] == 1
+    assert fake.suspended == {111}
+
+
+def test_send_starts_a_closed_anki(boards):
+    block_id = _block_with_matches(boards, [11])
+    fake = FakeAnki(closed=True)
+    fake.cards = {11: [111]}
+    fake.suspended = {111}
+    launches = []
+
+    def launch():
+        launches.append(1)
+        fake.closed = False
+
+    _sender(boards, fake, launch)
+
+    assert _send(boards, block_id=block_id)["cards_unsuspended"] == 1
+    assert launches == [1]
+
+
+def test_send_keeps_the_cards_when_anki_never_opens(boards):
+    block_id = _block_with_matches(boards, [11])
+    fake = FakeAnki(closed=True)
+    fake.cards = {11: [111]}
+    fake.suspended = {111}
+    _sender(boards, fake)
+
+    result = _send(boards, block_id=block_id)
+
+    assert result["anki_open"] is False and result["waiting"] == 1
+    assert _statuses(boards) == {11: ("approved", None)}
+    fake.closed = False
+    assert len(pull_approved_queue(boards.service, fake.client()).synced) == 1
+
+
+def test_send_refuses_skipped_unknown_and_ambiguous_requests(boards):
+    _block_with_matches(boards, [11])
+    ids = _pending_ids(boards)
+    boards.post("/api/boards/queue/approve", json={"approve_ids": [], "skip_ids": ids})
+    _sender(boards, FakeAnki())
+
+    def status(body):
+        return boards.post("/api/boards/queue/send", json=body).status_code
+
+    assert status({"item_ids": ids}) == 409
+    assert status({"item_ids": ["nope"]}) == 404
+    assert status({}) == 422
+    assert status({"item_ids": ids, "block_id": "b"}) == 422

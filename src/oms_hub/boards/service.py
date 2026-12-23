@@ -398,7 +398,9 @@ class BoardsService:
         ).all()
         for note_id in note_ids:
             already = session.scalar(
-                select(AnkiQueueItemModel.id).where(AnkiQueueItemModel.note_id == note_id)
+                select(AnkiQueueItemModel.id).where(
+                    AnkiQueueItemModel.note_id == note_id, AnkiQueueItemModel.card_id.is_(None)
+                )
             )
             if already is None:
                 session.add(
@@ -582,6 +584,57 @@ class BoardsService:
             for item_id in decision.skip_ids:
                 items[item_id].status = "skipped"
         return self.queue()
+
+    def approve_for_send(self, item_ids: Sequence[str]) -> list[str]:
+        """Approve cards the owner is sending now; returns the ids still to unsuspend.
+
+        An explicit send is not held to the daily cap. Cards Anki already handled
+        are left out, so a repeated click is harmless.
+        """
+        wanted = list(dict.fromkeys(item_ids))
+        with self._database.session() as session:
+            items = {
+                item.id: item
+                for item in session.scalars(
+                    select(AnkiQueueItemModel).where(AnkiQueueItemModel.id.in_(wanted))
+                )
+            }
+            missing = [item_id for item_id in wanted if item_id not in items]
+            if missing:
+                raise BoardsNotFound(", ".join(missing))
+            if any(items[item_id].status == "skipped" for item_id in wanted):
+                raise BoardsConflict("Some cards were already skipped. Reload.")
+            stamp = self._stamp()
+            for item_id in wanted:
+                if items[item_id].status == "pending_approval":
+                    items[item_id].status = "approved"
+                    items[item_id].approved_at = stamp
+            return [item_id for item_id in wanted if items[item_id].status == "approved"]
+
+    def waiting_block_items(self, block_id: str) -> list[str]:
+        """Queue items not yet in Anki for the notes a block's missed QIDs match."""
+        with self._database.session() as session:
+            self._live_block(session, block_id)
+            notes = (
+                select(AnkingQidIndexModel.note_id)
+                .join(
+                    MissedQuestionModel,
+                    (MissedQuestionModel.provider == AnkingQidIndexModel.provider)
+                    & (MissedQuestionModel.raw_qid == AnkingQidIndexModel.raw_qid),
+                )
+                .where(MissedQuestionModel.block_id == block_id)
+            )
+            return list(
+                session.scalars(
+                    select(AnkiQueueItemModel.id)
+                    .where(
+                        AnkiQueueItemModel.note_id.in_(notes),
+                        AnkiQueueItemModel.card_id.is_(None),
+                        AnkiQueueItemModel.status.in_(("pending_approval", "approved")),
+                    )
+                    .order_by(AnkiQueueItemModel.created_at, AnkiQueueItemModel.id)
+                )
+            )
 
     def _approved_today(self, session: Session) -> int:
         start, end = self._eastern_day_bounds()
@@ -988,15 +1041,20 @@ class BoardsService:
 
     # -- local Anki sync --------------------------------------------------
 
-    def approved_queue_items(self) -> list[tuple[str, int]]:
-        """``(item id, note id)`` for approved cards not yet in Anki, oldest approval first."""
+    def approved_queue_items(self) -> list[tuple[str, int, int | None]]:
+        """``(item id, note id, card id)`` for approved cards not yet in Anki, oldest first.
+
+        No card id means every card on the note.
+        """
         with self._database.session() as session:
             rows = session.execute(
-                select(AnkiQueueItemModel.id, AnkiQueueItemModel.note_id)
+                select(
+                    AnkiQueueItemModel.id, AnkiQueueItemModel.note_id, AnkiQueueItemModel.card_id
+                )
                 .where(AnkiQueueItemModel.status == "approved")
                 .order_by(AnkiQueueItemModel.approved_at, AnkiQueueItemModel.id)
             ).all()
-            return [(item_id, note_id) for item_id, note_id in rows]
+            return [(item_id, note_id, card_id) for item_id, note_id, card_id in rows]
 
     def record_pull_result(
         self,

@@ -49,10 +49,10 @@ def _migrate(path: Path) -> None:
         database.close()
 
 
-def test_fresh_database_is_created_at_v46_with_only_kept_tables(tmp_path):
+def test_fresh_database_is_created_at_v47_with_only_kept_tables(tmp_path):
     path = tmp_path / "hub.db"
     _migrate(path)
-    assert _version(path) == LATEST_SCHEMA_VERSION == 46
+    assert _version(path) == LATEST_SCHEMA_VERSION == 47
     assert _tables(path) == set(kept_tables())
     with _connect(path) as connection:
         resources = connection.execute("SELECT name FROM lecture_pass_resources ORDER BY id")
@@ -69,7 +69,7 @@ def test_migrating_twice_is_a_no_op(tmp_path):
 
     _migrate(path)
 
-    assert _version(path) == 46
+    assert _version(path) == 47
     assert _tables(path) == tables
     with _connect(path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM lecture_pass_resources").fetchone() == (
@@ -77,7 +77,7 @@ def test_migrating_twice_is_a_no_op(tmp_path):
         )
 
 
-@pytest.mark.parametrize("version", [41, 42, 47])
+@pytest.mark.parametrize("version", [41, 42, 48])
 def test_other_schema_versions_are_refused_without_changes(tmp_path, version):
     path = tmp_path / "hub.db"
     _migrate(path)

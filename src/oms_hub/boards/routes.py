@@ -26,6 +26,7 @@ from oms_hub.boards.analytics import (
     tier_for,
 )
 from oms_hub.boards.analytics_store import load_facts
+from oms_hub.boards.anki_sync import AnkiSender, PullResult
 from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.blueprint import load_blueprint
 from oms_hub.boards.charts import score_line, stacked_bars
@@ -49,6 +50,8 @@ from oms_hub.boards.schemas import (
     Provider,
     QidPaste,
     QueueDecision,
+    QueueSend,
+    SendOut,
     SettingsPatch,
     SystemTag,
     WeekPatch,
@@ -298,6 +301,51 @@ def decide_queue(request: Request, decision: QueueDecision) -> JSONResponse:
             return _json(service.decide_queue(decision))
     except CapExceeded as error:
         return _json({"detail": str(error), "remaining_today": error.remaining}, 409)
+
+
+@router.post("/api/boards/queue/send")
+def send_queue(request: Request, body: QueueSend) -> JSONResponse:
+    """Unsuspend the chosen cards now, in the Anki on the computer the Hub runs on."""
+    service = _mutation(request)
+    sender = cast(AnkiSender, request.app.state.anki_sender)
+    with _errors():
+        ids = body.item_ids or service.waiting_block_items(cast(str, body.block_id))
+        return _json(_send_out(sender.send(service, ids)))
+
+
+def _send_out(result: PullResult) -> SendOut:
+    cards, active, waiting = result.cards_unsuspended, len(result.already_active), result.waiting
+    if not result.asked:
+        message = "Nothing left to send: these cards were already sent or skipped."
+    elif not result.anki_open:
+        message = (
+            "Anki didn't open on the mini. Your choices are saved, and the cards will be "
+            "unsuspended after it's open."
+        )
+    else:
+        parts = []
+        if cards:
+            parts.append(f"{cards} card{'' if cards == 1 else 's'} unsuspended on the mini.")
+        if active:
+            parts.append(f"{active} match{'' if active == 1 else 'es'} already active.")
+        if waiting:
+            parts.append(
+                f"{waiting} match{'' if waiting == 1 else 'es'} not done yet; "
+                "the Hub keeps trying every 15 minutes while Anki is open."
+            )
+        if result.sync_started:
+            parts.append("Now sync Anki on your other computer to get them there.")
+        elif cards:
+            parts.append("Anki on the mini didn't start its sync, so sync it there first.")
+        message = " ".join(parts)
+    return SendOut(
+        anki_open=result.anki_open,
+        cards_unsuspended=cards,
+        already_active=active,
+        waiting=waiting,
+        sync_started=result.sync_started,
+        message=message,
+    )
 
 
 @router.get("/api/boards/today")

@@ -10,6 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from oms_hub import __version__
+from oms_hub.boards.anki_sync import AnkiSender
 from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.clock import utc_now as boards_clock
 from oms_hub.boards.routes import router as boards_router
@@ -141,8 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "base-uri 'none'; "
-                # AnkiConnect on the viewer's own computer, for "Send to Anki".
-                "connect-src 'self' http://127.0.0.1:8765; "
+                "connect-src 'self'; "
                 "font-src 'self' https://fonts.gstatic.com; "
                 "form-action 'self'; "
                 "frame-ancestors 'none'; "
@@ -286,6 +286,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.catalog_repository = CatalogRepository(database)
     app.state.boards_service = BoardsService(database, clock=boards_clock)
+    app.state.anki_sender = AnkiSender()
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(

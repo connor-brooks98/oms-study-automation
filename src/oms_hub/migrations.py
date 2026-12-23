@@ -1,14 +1,16 @@
-"""Schema v46: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
+"""Schema v47: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
 
 Accepted starting points:
 
 * an empty database, which is created at the current version;
-* a v43 database, which gains the Level 1 Hub tables and their seed (v44), then v45 and v46;
+* a v43 database, which gains the Level 1 Hub tables and their seed (v44), then v45 to v47;
 * a v44 database, which gains the assessment and related-suggestion tables, the
-  blueprint columns on missed questions and the new seed rows in place (v45), then v46;
+  blueprint columns on missed questions and the new seed rows in place (v45), then v46
+  and v47;
 * a v45 database, which gains the dedicated day-plan table, the removed and
-  dismissed columns on school events and the new seed rows in place (v46);
-* a database already at v46, which is validated and left unchanged.
+  dismissed columns on school events and the new seed rows in place (v46), then v47;
+* a v46 database, whose Anki queue items gain an optional card ID in place (v47);
+* a database already at v47, which is validated and left unchanged.
 
 Anything else is refused. The Mac mini Hub starts from an empty database: the
 NUC's v42 data is not carried over (owner, Dec 7 2026: "those dont need to be
@@ -26,6 +28,7 @@ from sqlalchemy.schema import CreateColumn
 
 from oms_hub.boards.models import (
     BOARDS_MODELS,
+    AnkiQueueItemModel,
     AssessmentModel,
     DedicatedDayOverrideModel,
     MissedQuestionModel,
@@ -42,10 +45,11 @@ from oms_hub.models import (
 if TYPE_CHECKING:
     from oms_hub.db import Database
 
-LATEST_SCHEMA_VERSION = 46
+LATEST_SCHEMA_VERSION = 47
 _LEVEL1_BASE_VERSION = 43
 _LEVEL1_MVP1_VERSION = 44
 _LEVEL1_MVP2_VERSION = 45
+_LEVEL1_MVP3_VERSION = 46
 
 # v45 additions: new tables, and new missed-question columns with their CHECK names.
 _V45_MODELS = (AssessmentModel, RelatedSuggestionModel)
@@ -83,6 +87,7 @@ def migrate_database(database: Database) -> None:
         _LEVEL1_BASE_VERSION,
         _LEVEL1_MVP1_VERSION,
         _LEVEL1_MVP2_VERSION,
+        _LEVEL1_MVP3_VERSION,
         LATEST_SCHEMA_VERSION,
     ):
         raise MigrationRefused(
@@ -98,6 +103,9 @@ def migrate_database(database: Database) -> None:
             version = _LEVEL1_MVP2_VERSION
         if version == _LEVEL1_MVP2_VERSION:
             _upgrade_v45_to_v46(database)
+            version = _LEVEL1_MVP3_VERSION
+        if version == _LEVEL1_MVP3_VERSION:
+            _upgrade_v46_to_v47(database)
     _validate_current(database)
 
 
@@ -182,6 +190,17 @@ def _upgrade_v45_to_v46(database: Database) -> None:
                 column = _column_ddl(connection, events, name, check)
                 connection.execute(text(f"ALTER TABLE {events.name} ADD COLUMN {column}"))
     seed_boards(database)
+    _record_version(database, _LEVEL1_MVP3_VERSION)
+
+
+def _upgrade_v46_to_v47(database: Database) -> None:
+    """v46 → v47 in place: an Anki queue item may name one card instead of its whole note."""
+    items = Base.metadata.tables[AnkiQueueItemModel.__tablename__]
+    with database.engine.begin() as connection:
+        present = {column["name"] for column in inspect(connection).get_columns(items.name)}
+        if "card_id" not in present:
+            column = _column_ddl(connection, items, "card_id", None)
+            connection.execute(text(f"ALTER TABLE {items.name} ADD COLUMN {column}"))
     _record_version(database, LATEST_SCHEMA_VERSION)
 
 

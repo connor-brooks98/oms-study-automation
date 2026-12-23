@@ -111,47 +111,6 @@
     ? error.message
     : `${notDone}: the Hub could not be reached. Try again.`);
 
-  // ---- Send to Anki --------------------------------------------------------
-  // The page talks to AnkiConnect on the computer it is open on, not the Hub's
-  // mini, so the browser window opens where the owner is. It only opens a
-  // search; the owner unsuspends the cards in Anki.
-  const ANKI_CONNECT_URL = "http://127.0.0.1:8765";
-
-  const ankiSearch = (noteIds) => `nid:${[...new Set(noteIds)].join(",")}`;
-
-  const ankiCall = async (fetchImpl, action, params = {}) => {
-    let body;
-    try {
-      // No Content-Type header: AnkiConnect reads the body as JSON anyway, and
-      // the request needs no CORS preflight. Chrome lets an https page call a
-      // loopback http address only when targetAddressSpace says so.
-      const response = await fetchImpl(ANKI_CONNECT_URL, {
-        method: "POST",
-        body: JSON.stringify({ action, version: 6, params }),
-        targetAddressSpace: "loopback",
-      });
-      body = await response.json();
-    } catch {
-      throw new Error("Anki didn't answer on this computer. Open Anki (with the AnkiConnect add-on), allow this site if your browser asks, then try again. Or use the search below in Anki's Browse window.");
-    }
-    if (body.error) throw new Error(`Anki said: ${body.error}`);
-    return body.result;
-  };
-
-  const sendToAnki = async (fetchImpl, noteIds) => {
-    const search = ankiSearch(noteIds);
-    const access = await ankiCall(fetchImpl, "requestPermission");
-    if (access.permission !== "granted") throw new Error("Anki was not given permission. Try again and choose Yes in the Anki window.");
-    if (access.requireApikey) throw new Error("AnkiConnect needs an API key on this computer, which the Hub does not send. Use the search below in Anki's Browse window.");
-    const suspended = await ankiCall(fetchImpl, "guiBrowse", { query: `${search} is:suspended` });
-    if (suspended.length) {
-      return `${suspended.length} suspended card${suspended.length === 1 ? "" : "s"} open in Anki. Select all (⌘A), then Toggle Suspend (⌘J).`;
-    }
-    const all = await ankiCall(fetchImpl, "guiBrowse", { query: search });
-    if (all.length) return `Nothing to unsuspend: ${all.length === 1 ? "the card is" : `all ${all.length} cards are`} already active.`;
-    throw new Error("This Anki collection has none of these cards. Sync Anki, then try again.");
-  };
-
   // The Targets form also edits the exam date, which reshapes the plan grid.
   const targetDateChanged = (input) => Boolean(input) && input.value !== input.defaultValue;
 
@@ -402,34 +361,25 @@
       });
     }
 
-    const wireAnkiSend = (button, status, noteIds) => button?.addEventListener("click", async () => {
-      const ids = noteIds();
+    // Send to Anki: the Hub unsuspends the cards on the mini and starts a sync.
+    const sendToAnki = async (button, status, body) => {
       button.disabled = true;
-      showStatus(status, "Opening Anki… (Anki may ask you to allow Study Hub the first time)");
+      showStatus(status, "Sending to Anki on the mini… This can take a minute if Anki is closed.");
       try {
-        showStatus(status, await sendToAnki(fetchImpl, ids), "ok");
+        const result = await send(documentRef, fetchImpl, "POST", "/api/boards/queue/send", body);
+        showStatus(status, result.message, result.waiting ? "error" : "ok");
+        return true;
       } catch (error) {
-        showStatus(status, `${error.message} ${ankiSearch(ids)}`, "error");
+        showStatus(status, failureText(error, "Not confirmed"), "error");
+        return false;
       } finally {
         button.disabled = false;
       }
-    });
-
-    const ankiPanel = documentRef.querySelector("#l1-anki-send");
-    if (ankiPanel) {
-      const status = ankiPanel.querySelector(".l1-status");
-      const noteIds = () => ankiPanel.dataset.l1NoteIds.split(",");
-      wireAnkiSend(ankiPanel.querySelector("[data-l1-anki-send]"), status, noteIds);
-      ankiPanel.querySelector("[data-l1-anki-copy]").addEventListener("click", async () => {
-        const search = ankiSearch(noteIds());
-        try {
-          await root.navigator.clipboard.writeText(search);
-          showStatus(status, "Copied. Paste it into the search bar of Anki's Browse window.", "ok");
-        } catch {
-          showStatus(status, search);
-        }
-      });
-    }
+    };
+    const sendBlock = documentRef.querySelector("[data-l1-send-block]");
+    sendBlock?.addEventListener("click", () => sendToAnki(
+      sendBlock, documentRef.querySelector("#l1-send-status"), { block_id: sendBlock.dataset.l1SendBlock },
+    ));
 
     for (const row of documentRef.querySelectorAll("form[data-l1-missed]")) {
       row.addEventListener("submit", async (event) => {
@@ -556,10 +506,13 @@
           showStatus(status, error.message, "error");
         }
       };
-      wireAnkiSend(documentRef.querySelector("[data-l1-queue-anki]"), status, () => {
-        const boxes = [...queue.querySelectorAll("input[data-l1-card]")];
-        const ticked = boxes.filter((box) => box.checked);
-        return (ticked.length ? ticked : boxes).map((box) => box.dataset.l1Note);
+      const sendButton = documentRef.querySelector("[data-l1-send]");
+      sendButton?.addEventListener("click", async () => {
+        const ids = checked();
+        if (!ids.length) { showStatus(status, "Tick the cards first.", "error"); return; }
+        if (!await sendToAnki(sendButton, status, { item_ids: ids })) return;
+        // Keep the result on screen; the sent cards just leave the list.
+        for (const box of queue.querySelectorAll("input[data-l1-card]:checked")) box.closest(".l1-card-row").remove();
       });
       documentRef.querySelector("[data-l1-approve]")?.addEventListener("click", () => decide("approve"));
       documentRef.querySelector("[data-l1-skip]")?.addEventListener("click", () => decide("skip"));
@@ -732,7 +685,7 @@
   };
 
   const api = {
-    ankiSearch, assessmentPayload, blockIdFor, bookedDatePayload, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, failureText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, sendToAnki, targetDateChanged, unitForType,
+    assessmentPayload, blockIdFor, bookedDatePayload, checklistKey, navigate, completedAtFor, completedAtForForm, complianceTone, csrfToken, errorText, failureText, formatPct, initialize, missedBlueprint, newBlockId, overridePayload, pacingPayload, parseQids, targetDateChanged, unitForType,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {

@@ -1,14 +1,19 @@
 """Local AnkiConnect commands: ``oms-hub boards anki-export`` and ``anki-pull``.
 
 The Hub and Anki share the Mac mini, so these call ``BoardsService`` in-process
-and talk to AnkiConnect on loopback only. They can read notes and cards and
-unsuspend cards; nothing else. Review history, intervals and FSRS state are
+and talk to AnkiConnect on loopback only. ``AnkiSender`` does the same for the
+site's "Send to Anki". They can read notes and cards, unsuspend cards and start
+an AnkiWeb sync; nothing else. Review history, intervals and FSRS state are
 never touched.
 """
 
 import html
+import logging
 import re
-from collections.abc import Iterable
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
@@ -18,9 +23,11 @@ import httpx
 from oms_hub.boards.schemas import AnkingIndexRow
 from oms_hub.boards.service import BoardsService
 
+logger = logging.getLogger(__name__)
+
 ANKI_CONNECT_URL = "http://127.0.0.1:8765"
 ALLOWED_ACTIONS = frozenset(
-    {"version", "findNotes", "notesInfo", "findCards", "areSuspended", "unsuspend"}
+    {"version", "findNotes", "notesInfo", "findCards", "areSuspended", "unsuspend", "sync"}
 )
 # Spec §6. ``tag:x`` also matches x's children in Anki.
 ANKING_QUERIES = (
@@ -33,6 +40,9 @@ UWORLD_DECK_PREFIX = "#ak_step1_v12::"
 OVERDUE_QUERY = "is:due -is:new prop:due<0"
 NOTES_INFO_BATCH = 500
 PREVIEW_CHARS = 120
+# Together under the 100 s Cloudflare allows a request.
+LAUNCH_SECONDS = 40.0
+SEND_SECONDS = 60.0
 
 _QID = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 _HTML_TAG = re.compile(r"<[^>]+>")
@@ -48,7 +58,7 @@ class AnkiError(RuntimeError):
 
 
 class SafeAnkiConnect:
-    """AnkiConnect limited to read actions and ``unsuspend``."""
+    """AnkiConnect limited to read actions, ``unsuspend`` and ``sync``."""
 
     def __init__(self, url: str = ANKI_CONNECT_URL, client: httpx.Client | None = None) -> None:
         self._url = url
@@ -151,6 +161,14 @@ class PullResult:
     already_active: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
     interrupted: str | None = None
+    sync_started: bool = False
+    cards_unsuspended: int = 0
+    # Queue items a send tried to handle; the rest of them stay approved.
+    asked: int = 0
+
+    @property
+    def waiting(self) -> int:
+        return self.asked - len(self.synced) - len(self.already_active)
 
     @property
     def exit_code(self) -> int:
@@ -171,6 +189,54 @@ class PullResult:
         return " ".join(parts)
 
 
+def _unsuspend_items(
+    anki: SafeAnkiConnect,
+    items: Iterable[tuple[str, int, int | None]],
+    result: PullResult,
+    keep_going: Callable[[], bool] = lambda: True,
+) -> None:
+    """Unsuspend each item's suspended cards; raises only if AnkiConnect drops."""
+    for item_id, note_id, card_id in items:
+        if not keep_going():
+            return
+        # The note id stays in the search, so a wrong card id cannot reach another note.
+        query = f"nid:{note_id}" if card_id is None else f"nid:{note_id} cid:{card_id}"
+        try:
+            cards = [int(card) for card in anki.invoke("findCards", query=query)]
+            if not cards:
+                gone = "note" if card_id is None else "card"
+                result.failed.append((item_id, f"This {gone} is no longer in Anki."))
+                continue
+            suspended = anki.invoke("areSuspended", cards=cards)
+            if not isinstance(suspended, list) or len(suspended) != len(cards):
+                raise AnkiError("areSuspended did not answer for every card")
+            to_unsuspend = [
+                card for card, is_suspended in zip(cards, suspended, strict=True) if is_suspended
+            ]
+            if to_unsuspend:
+                anki.invoke("unsuspend", cards=to_unsuspend)
+                result.synced.append(item_id)
+                result.cards_unsuspended += len(to_unsuspend)
+            else:
+                result.already_active.append(item_id)
+        except AnkiError as error:
+            result.failed.append((item_id, str(error)))
+
+
+def _start_ankiweb_sync(anki: SafeAnkiConnect, result: PullResult) -> None:
+    """Ask Anki to sync, so its other computers get the cards. Never fails the run.
+
+    Anki itself asks on screen if a full one-way sync is ever needed.
+    """
+    if not result.synced:
+        return
+    try:
+        anki.invoke("sync")
+        result.sync_started = True
+    except (AnkiError, AnkiUnavailable):
+        logger.warning("Anki did not start an AnkiWeb sync", exc_info=True)
+
+
 def pull_approved_queue(service: BoardsService, anki: SafeAnkiConnect) -> PullResult:
     """Unsuspend approved AnKing cards, unless Anki's overdue backlog pauses the queue.
 
@@ -189,31 +255,82 @@ def pull_approved_queue(service: BoardsService, anki: SafeAnkiConnect) -> PullRe
         if result.overdue_count >= threshold:
             result.paused = True
             return result
-        for item_id, note_id in service.approved_queue_items():
-            try:
-                cards = [int(card) for card in anki.invoke("findCards", query=f"nid:{note_id}")]
-                if not cards:
-                    result.failed.append((item_id, "This note is no longer in Anki."))
-                    continue
-                suspended = anki.invoke("areSuspended", cards=cards)
-                if not isinstance(suspended, list) or len(suspended) != len(cards):
-                    raise AnkiError("areSuspended did not answer for every card")
-                to_unsuspend = [
-                    card
-                    for card, is_suspended in zip(cards, suspended, strict=True)
-                    if is_suspended
-                ]
-                if to_unsuspend:
-                    anki.invoke("unsuspend", cards=to_unsuspend)
-                    result.synced.append(item_id)
-                else:
-                    result.already_active.append(item_id)
-            except AnkiError as error:
-                result.failed.append((item_id, str(error)))
+        _unsuspend_items(anki, service.approved_queue_items(), result)
     except AnkiUnavailable as error:
         result.interrupted = str(error)
     finally:
         service.record_pull_result(
             result.synced, result.already_active, result.failed, result.overdue_count
         )
+    _start_ankiweb_sync(anki, result)
     return result
+
+
+def open_anki() -> None:
+    """Start Anki on this Mac, behind the other windows."""
+    try:
+        subprocess.run(["/usr/bin/open", "-g", "-a", "Anki"], check=False, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("Anki could not be started", exc_info=True)
+
+
+class AnkiSender:
+    """Send to Anki: unsuspend chosen queue items now, on the computer the Hub runs on."""
+
+    def __init__(
+        self,
+        anki: SafeAnkiConnect | None = None,
+        launch: Callable[[], None] = open_anki,
+        sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._anki = anki or SafeAnkiConnect()
+        self._launch = launch
+        self._sleep = sleep
+        self._monotonic = monotonic
+        self._lock = threading.Lock()
+
+    def send(self, service: BoardsService, item_ids: Iterable[str]) -> PullResult:
+        """Approve the items, then unsuspend them. What Anki misses stays approved.
+
+        The overdue pause applies to the background job, not to this explicit request.
+        """
+        with self._lock:
+            chosen = set(service.approve_for_send(list(item_ids)))
+            result = PullResult(asked=len(chosen))
+            if not chosen:
+                return result
+            deadline = self._monotonic() + SEND_SECONDS
+            overdue = self._wait_for_anki()
+            if overdue is None:
+                result.anki_open = False
+                return result
+            result.overdue_count = overdue
+            items = [item for item in service.approved_queue_items() if item[0] in chosen]
+            try:
+                _unsuspend_items(self._anki, items, result, lambda: self._monotonic() < deadline)
+            except AnkiUnavailable as error:
+                result.interrupted = str(error)
+            finally:
+                service.record_pull_result(
+                    result.synced, result.already_active, result.failed, result.overdue_count
+                )
+            _start_ankiweb_sync(self._anki, result)
+            return result
+
+    def _wait_for_anki(self) -> int | None:
+        """The overdue count once Anki's collection answers, starting Anki if it is closed."""
+        give_up = self._monotonic() + LAUNCH_SECONDS
+        launched = False
+        while True:
+            try:
+                return len(self._anki.invoke("findCards", query=OVERDUE_QUERY))
+            except AnkiUnavailable:
+                if not launched:
+                    self._launch()
+                    launched = True
+            except AnkiError:
+                pass  # open, but still loading its collection
+            if self._monotonic() >= give_up:
+                return None
+            self._sleep(1.0)

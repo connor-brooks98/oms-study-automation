@@ -146,7 +146,7 @@ def test_fresh_database_seeds_default_config(hub_db):
     assert dict(DEFAULT_CONFIG) == rows
 
 
-def test_v43_database_upgrades_to_v46_and_seeds(hub_db):
+def test_v43_database_upgrades_to_v47_and_seeds(hub_db):
     with _connect(hub_db) as connection:
         connection.execute("PRAGMA foreign_keys=OFF")
         for table in BOARDS_TABLES:
@@ -156,7 +156,7 @@ def test_v43_database_upgrades_to_v46_and_seeds(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (47,)
         tables = {
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -281,8 +281,8 @@ def _assessments(path: Path) -> list[tuple]:
         ).fetchall()
 
 
-def test_fresh_database_is_v46_with_assessments_seeded(hub_db):
-    assert LATEST_SCHEMA_VERSION == 46
+def test_fresh_database_is_v47_with_assessments_seeded(hub_db):
+    assert LATEST_SCHEMA_VERSION == 47
     assert _assessments(hub_db) == [
         (
             "TrueLearn Midterm",
@@ -452,7 +452,7 @@ def test_v44_database_upgrades_in_place_keeping_blocks_misses_and_queue(tmp_path
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (47,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -653,9 +653,9 @@ def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
 
 
-def test_fresh_database_is_v46_with_plan_table(hub_db):
+def test_fresh_database_is_v47_with_plan_table(hub_db):
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (47,)
         assert _columns(connection, "boards_dedicated_day_plan") == {
             "plan_date",
             "capacity_flag",
@@ -728,7 +728,7 @@ def _v45_snapshot(connection: sqlite3.Connection) -> dict[str, list[tuple]]:
     }
 
 
-def test_v45_database_upgrades_in_place_to_v46(tmp_path):
+def test_v45_database_upgrades_in_place_to_current(tmp_path):
     path = tmp_path / "v45.db"
     _create_v45(path)
     with _connect(path) as connection:
@@ -738,7 +738,7 @@ def test_v45_database_upgrades_in_place_to_v46(tmp_path):
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (47,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -760,7 +760,7 @@ def test_v45_database_upgrades_in_place_to_v46(tmp_path):
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (46,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (47,)
         assert _v45_snapshot(connection) == before
         assert dict(connection.execute("SELECT key, value FROM boards_schedule_config")) == config
         assert connection.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall() == schema
