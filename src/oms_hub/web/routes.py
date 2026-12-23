@@ -485,6 +485,7 @@ def lecture_api(request: Request) -> list[LectureApi]:
             exam_date=lecture.exam_date,
             scheduled_start_utc=lecture.scheduled_start_utc,
             campus=lecture.campus,
+            combined_into_id=lecture.combined_into_id,
             steps=[
                 StepApi(
                     name=step.name,

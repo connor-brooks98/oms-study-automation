@@ -23,6 +23,9 @@ from oms_hub.models import (
 
 logger = logging.getLogger(__name__)
 
+# The Hub's MCP server reads this from a step to leave removed material alone.
+REMOVED_DETAIL = "Material removed from lecture; files retained"
+
 
 def revision_readiness_problem(revision: StudyRevision | None) -> str | None:
     """Why a lecture's filed material cannot be used yet, or None when it can."""
@@ -186,7 +189,7 @@ class LectureMaterials:
             step.detail = (
                 "Retained material restored"
                 if restore
-                else "Material removed from lecture; files retained"
+                else REMOVED_DETAIL
             )
 
     def _check_restore(self, revision: StudyRevision) -> None:

@@ -191,6 +191,16 @@ def boards_calendar_sync(args: argparse.Namespace) -> int:
     return 0
 
 
+def mcp_serve(args: argparse.Namespace) -> int:
+    """Let an assistant on this computer list lectures and upload files, over stdio."""
+    del args
+    from oms_hub.hub_mcp import HubClient, build_server
+
+    with HubClient(f"http://127.0.0.1:{Settings().dashboard_port}") as hub:
+        build_server(hub).run("stdio")
+    return 0
+
+
 def serve(args: argparse.Namespace) -> int:
     """Run the Hub in the foreground; launchd's KeepAlive restarts it if it exits."""
     del args
@@ -291,6 +301,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     server = commands.add_parser("serve")
     server.set_defaults(handler=serve)
+
+    mcp = commands.add_parser("mcp", help="MCP server for an assistant on this computer")
+    mcp.set_defaults(handler=mcp_serve)
 
     worker = commands.add_parser("worker-once")
     worker.set_defaults(handler=worker_once)

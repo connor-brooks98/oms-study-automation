@@ -17,6 +17,7 @@ dependencies = [
   "jinja2>=3.1,<4",
   "keyring>=25,<26",
   "openpyxl>=3.1,<4",
+  "mcp>=1.30,<2",
   "msoffcrypto-tool>=6,<7",
   "numpy>=2,<3",
   "Pillow>=11,<13",
