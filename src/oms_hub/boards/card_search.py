@@ -27,7 +27,7 @@ from oms_hub.boards.local_models import EMBED_BATCH, LocalModels
 # In the Hub's data folder.
 CARD_COPY_NAME = "anking-search.db"
 CARDS_QUERY = "tag:#AK_Step1_v12::*"
-SUSPENDED_QUERY = f"{CARDS_QUERY} is:suspended"
+SUSPENDED_QUERY = f"({CARDS_QUERY}) is:suspended"
 EXTRA_CHARS = 1200
 FIRST_AID_CHARS = 300
 _CLOZE = re.compile(r"\{\{c(\d+)::(.*?)(?:::[^{}]*?)?\}\}", re.S)
@@ -115,8 +115,9 @@ def card_labels(raw_text: str, count: int) -> list[str]:
 
 
 class CardSearch:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, query: str = CARDS_QUERY) -> None:
         self._path = path
+        self._query = query
 
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
@@ -142,10 +143,10 @@ class CardSearch:
         Everything is read from Anki before anything is written, and vectors are
         saved a batch at a time, so an interrupted run loses little work.
         """
-        note_ids = [int(note_id) for note_id in anki.invoke("findNotes", query=CARDS_QUERY)]
+        note_ids = [int(note_id) for note_id in anki.invoke("findNotes", query=self._query)]
         if not note_ids:
-            raise EmptyAnki("Anki has no AnKing Step 1 notes, so the copy was left as it is.")
-        suspended = {int(card) for card in anki.invoke("findCards", query=SUSPENDED_QUERY)}
+            raise EmptyAnki("Anki has no AnKing notes, so the copy was left as it is.")
+        suspended = {int(card) for card in anki.invoke("findCards", query=f"({self._query}) is:suspended")}
         rows = []
         for start in range(0, len(note_ids), NOTES_INFO_BATCH):
             batch = note_ids[start : start + NOTES_INFO_BATCH]
