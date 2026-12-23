@@ -50,7 +50,7 @@ LECTURE_CARDS_QUERY = f"{CARDS_QUERY} OR tag:#AK_Step2_v12::*"
 SHOWN_NOTES = 12
 INTERRUPTED = "Building was interrupted. Try again."
 # AnKing has nothing for these courses, so their decks are written from scratch.
-CUSTOM_COURSES = {"EPC", "OPP"}
+CUSTOM_COURSES = re.compile(r"(?:EPC|OPP)\b", re.I)
 WHY = {
     Strength.SPOKEN_AND_MARKED: "The professor stressed it out loud",
     Strength.SPOKEN: "The professor stressed it out loud",
@@ -185,7 +185,7 @@ class LectureCardService:
         if any(transcript is None for transcript in transcripts):
             return "Upload the transcript first."
         course = self._catalog.lecture_group(lecture_id)[0].subject
-        if course not in CUSTOM_COURSES and self._search.refreshed_at() is None:
+        if not CUSTOM_COURSES.match(course) and self._search.refreshed_at() is None:
             return "The searchable copy of your AnKing cards has not been built yet."
         return None
 
@@ -225,7 +225,7 @@ class LectureCardService:
             self._active.discard(lecture_id)
 
     def _build(self, lecture: _Lecture) -> DeckOut:
-        all_custom = lecture.course in CUSTOM_COURSES
+        all_custom = CUSTOM_COURSES.match(lecture.course) is not None
         slides = read_slides(lecture.slides)
         pictures = contact_sheets(lecture.pdf)
         material = _material(lecture, slides)
@@ -233,7 +233,7 @@ class LectureCardService:
         found = self._claude.ask(FACTS_MODEL, FACTS_SYSTEM, material, FactList, pictures)
         goals = {goal.id: goal.text for goal in found.objectives}
         material += "\n\n<objectives>\n" + _lines(goals) + "\n</objectives>"
-        facts = checked(found.facts, goals, slides.marked, spoken)
+        facts = checked(found.facts, goals, slides.marked, spoken, slides.text)
         notes: dict[str, list[SearchNote]] = {}
         if not all_custom:
             self._search_for(facts, notes)
@@ -245,7 +245,9 @@ class LectureCardService:
             Check,
             pictures,
         )
-        changed = checked([*check.corrected, *check.missed], goals, slides.marked, spoken)
+        changed = checked(
+            [*check.corrected, *check.missed], goals, slides.marked, spoken, slides.text, facts
+        )
         facts |= changed
         again = {
             entry.id: facts[entry.id].model_copy(update={"queries": entry.queries[:2]})

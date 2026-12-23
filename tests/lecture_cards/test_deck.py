@@ -79,10 +79,24 @@ def test_cues_and_marks_that_are_not_in_the_lecture_are_dropped():
         {"1"},
         {"RED": "beta-blockers | other"},
         ["So, I would star THIS."],
+        "",
     )
     assert (found["f1"].spoken, found["f1"].mark) == (real.spoken, real.mark)
     assert (found["f2"].spoken, found["f2"].mark) == (None, None)
     assert found["f3"].objective is None
+
+
+def test_a_cue_only_printed_on_a_slide_is_a_stamp():
+    said = fact("f1", **SPOKEN)
+    printed = fact("f1", spoken="Know this for the practical")
+    slides = "## Slide 1\nKnow this for the practical"
+
+    def check(one, earlier=None):
+        return checked([one], {}, {}, ["I would star this"], slides, earlier)["f1"]
+
+    assert (check(printed).spoken, check(printed).mark.kind) == (None, "STAMP")
+    assert check(printed, {"f1": said}).spoken == said.spoken
+    assert check(fact("f1"), {"f1": said}).spoken is None
 
 
 def test_only_spoken_facts_pass_sixty_and_nothing_passes_seventy_five():

@@ -110,18 +110,30 @@ def checked(
     objectives: Collection[str],
     marked: Mapping[str, str],
     lecture: Sequence[str],
+    slides: str,
+    earlier: Mapping[str, Fact] | None = None,
 ) -> dict[str, Fact]:
-    """The facts by id, without any cue or mark that is not really in the lecture."""
+    """The facts by id, without any cue or mark that is not really in the lecture.
+
+    A cue that is only printed on the ``slides`` counts as a stamp. A correction that
+    brings such a cue keeps the real one of the ``earlier`` fact.
+    """
     kept: dict[str, Fact] = {}
     for fact in facts:
         mark = fact.mark
         if mark and mark.kind != "STAMP" and not quoted_in(mark.text, [marked.get(mark.kind, "")]):
             mark = None
+        spoken = fact.spoken if quoted_in(fact.spoken or "", lecture) else None
+        if fact.spoken and not spoken:
+            if earlier and fact.id in earlier:
+                spoken = earlier[fact.id].spoken
+            if mark is None and quoted_in(fact.spoken, [slides]):
+                mark = Mark(kind="STAMP", text=fact.spoken)
         kept[fact.id] = fact.model_copy(
             update={
                 "objective": fact.objective if fact.objective in objectives else None,
                 "mark": mark,
-                "spoken": fact.spoken if quoted_in(fact.spoken or "", lecture) else None,
+                "spoken": spoken,
                 "queries": [text for text in fact.queries if text.strip()][:2] or [fact.fact],
             }
         )

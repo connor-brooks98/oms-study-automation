@@ -118,9 +118,9 @@ only minor facts are left. Fewer good cards beat a full deck.
 - Never test logistics, or an incidental percentage.
 
 How a card looks:
-- front: one full sentence with a blank, or a direct question, then <br><br> and a short blanked
-  answer. About 14 words. It must make sense alone, so keep needed position, side, timing and
-  setting in view. Never give the answer away.
+- front: about half are one full sentence with a blank in it. The others are a direct question,
+  then <br><br> and a short blanked answer. About 14 words. It must make sense alone, so keep
+  needed position, side, timing and setting in view. Never give the answer away.
 - {{{{c1::answer}}}} hides the smallest complete answer: a term, a short phrase, or a number with
   its unit. Use one blank by default. Use c2 or c3 only for closely related answers that each
   work as their own card. Give the parts of one rule the same number, up to four short blanks.

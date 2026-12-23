@@ -165,10 +165,11 @@ def test_a_combined_lecture_needs_and_uses_both_transcripts(hub, tmp_path):
     assert (state.deck.soft_limit, state.deck.hard_limit) == (120, 150)
 
 
-def test_opp_and_epc_decks_are_written_without_anking(hub, monkeypatch):
+@pytest.mark.parametrize("course", ["OPP", "Epc Iv"])
+def test_opp_and_epc_decks_are_written_without_anking(hub, monkeypatch, course):
     app, ids, claude, _ = hub
     with app.state.database.session() as session:
-        session.get(LectureModel, ids[0]).subject = "OPP"
+        session.get(LectureModel, ids[0]).subject = course
     monkeypatch.setattr(app.state.lecture_cards, "_search", None)
     drafts = [
         choice("f1").model_copy(update={"clip": "Rib raising", "image_note": 2}),
