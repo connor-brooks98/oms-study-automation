@@ -19,10 +19,16 @@
     <p class="l1-hint">In TrueLearn, open the finished test and download its report. Study Hub keeps only the topics you missed, not the questions or the PDF.</p>
     <p class="l1-hint">AnKing cards last copied for searching: {{ cards_refreshed }}</p>
   </section>
+  <section class="card-white" aria-labelledby="l1-practice-title">
+    <h2 id="l1-practice-title">Practice topics</h2>
+    <p class="l1-hint">Made-up topics for judging the matching. Mark each card as a good match or not. Your marks are used to improve the picks, and nothing here goes to Anki.</p>
+    <button type="button" class="btn-outline" data-l1-practice>Open practice topics</button>
+    <p class="l1-status" id="l1-practice-status" role="status" aria-live="polite"></p>
+  </section>
   <section class="card-white" aria-labelledby="l1-reports-title">
     <h2 id="l1-reports-title">Reports</h2>
     {% for report in reports %}
-    <div class="l1-kv"><span><a class="text-link" href="/boards/reports/{{ report.id }}">{{ report.title }}</a><span class="l1-hint">{% if report.completed_on %} · {{ report.completed_on }}{% endif %} · {{ report.miss_count }} missed of {{ report.question_count }}</span></span>{% if report.status == "matching" %}{{ l1.pill("Finding cards", "blue") }}{% elif report.status == "failed" %}{{ l1.pill("Needs a retry", "amber") }}{% else %}{{ l1.pill("Ready", "green") }}{% endif %}</div>
+    <div class="l1-kv"><span><a class="text-link" href="/boards/reports/{{ report.id }}">{{ report.title }}</a><span class="l1-hint">{% if report.completed_on %} · {{ report.completed_on }}{% endif %} · {% if report.kind == "practice" %}{{ report.question_count }} topics{% else %}{{ report.miss_count }} missed of {{ report.question_count }}{% endif %}</span></span>{% if report.status == "matching" %}{{ l1.pill("Finding cards", "blue") }}{% elif report.status == "failed" %}{{ l1.pill("Needs a retry", "amber") }}{% else %}{{ l1.pill("Ready", "green") }}{% endif %}</div>
     {% else %}
     <p class="empty-state">No reports yet.</p>
     {% endfor %}

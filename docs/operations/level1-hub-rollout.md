@@ -169,6 +169,12 @@ of each missed question and lists matching suspended AnKing cards as green,
 orange or red. Nothing is ticked, queued or unsuspended until the owner chooses
 cards and presses **Send to Anki**. Question stems and the PDF are not stored.
 
+Sending a card saves its note as a good match for that topic, and **Not a match**
+saves the opposite. **Practice topics** on the same page lists cards for made-up
+topics to judge; it never sends anything. Only decisions marked `practice` in
+`boards_match_decision` may be used to tune or train the matching, because
+TrueLearn's terms do not allow using its content for that.
+
 Matching runs on the mini with two local models, through llama.cpp's
 `llama-server`. Set these in `.env`:
 

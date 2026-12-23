@@ -4,8 +4,9 @@ from sqlalchemy import select
 
 from oms_hub.boards.card_search import CardSearch, SearchCard, SearchNote
 from oms_hub.boards.models import AnkiQueueItemModel
+from oms_hub.boards.practice_topics import PRACTICE_TOPICS
 from oms_hub.boards.report_match import Candidate, ReportService, choose
-from oms_hub.boards.report_models import TrueLearnReportModel
+from oms_hub.boards.report_models import MatchDecisionModel, TrueLearnReportModel
 from tests.boards.fake_models import FakeModels
 from tests.boards.test_card_search import NOW, CollectionAnki
 from tests.boards.truelearn_pdf import report_pdf
@@ -43,9 +44,9 @@ def test_green_needs_both_the_score_and_gemma():
 
 
 def test_a_missed_question_gets_two_green_cards_or_one_best_note_of_three():
-    assert _levels(TOPIC, [_candidate(n, 0.9) for n in range(1, 6)]) == ["green"] * 2 + [
-        "orange"
-    ] * 3
+    assert (
+        _levels(TOPIC, [_candidate(n, 0.9) for n in range(1, 6)]) == ["green"] * 2 + ["orange"] * 3
+    )
     # The best note may bring three cards, and is then the only one.
     assert _levels(TOPIC, [_candidate(1, 0.9, cards=3), _candidate(2, 0.8)]) == ["green", "orange"]
     # A second note may not go past two, and four cards never fit; a later single card still does.
@@ -193,6 +194,70 @@ def test_sending_unsuspends_exactly_the_chosen_cards(reports):
     sent = [box.attributes["value"] for box in page.css("input[data-l1-report-card][disabled]")]
     assert sent == ["11", "32"]
     assert reports.post(url, json={"card_ids": [11]}).json()["item_ids"] == []
+
+
+def _decisions(client):
+    with client.database.session() as session:
+        return [
+            (row.kind, row.topic, row.note_id, row.decision)
+            for row in session.scalars(
+                select(MatchDecisionModel).order_by(MatchDecisionModel.note_id)
+            )
+        ]
+
+
+def _decide(client, match, decision):
+    return client.post(
+        f"/api/boards/report-matches/{match.id}/decision", json={"decision": decision}
+    )
+
+
+def test_sending_and_rejecting_are_both_saved_and_survive_a_new_search(reports):
+    report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
+    reports.post(f"/api/boards/reports/{report_id}/queue", json={"card_ids": [11]})
+    [miss] = reports.reports.detail(report_id).misses
+    assert _decide(reports, miss.matches[1], "bad").status_code == 200
+    saved = [("truelearn", TOPIC, 1, "good"), ("truelearn", TOPIC, 2, "bad")]
+    assert _decisions(reports) == saved
+
+    reports.reports.reword(miss.id, TOPIC)
+    [miss] = reports.reports.detail(report_id).misses
+    assert [match.decision for match in miss.matches] == ["good", "bad", None, None]
+    pressed = _page(reports, f"/boards/reports/{report_id}").css("[aria-pressed=true]")
+    assert [button.text() for button in pressed] == ["Not a match"]
+
+    _decide(reports, miss.matches[1], None)
+    assert _decisions(reports) == saved[:1]
+    assert _decide(reports, miss.matches[1], "maybe").status_code == 422
+    assert (
+        reports.post(
+            "/api/boards/report-matches/nope/decision", json={"decision": "good"}
+        ).status_code
+        == 404
+    )
+
+
+def test_a_card_under_two_questions_is_not_saved_as_good_for_either(reports):
+    rows = [("Incorrect", f"{TOPIC} / Diagnose"), ("Incorrect", "Pericarditis / Exam / Diagnose")]
+    report_id = _upload(reports, report_pdf(rows)).json()["id"]
+    reports.post(f"/api/boards/reports/{report_id}/queue", json={"card_ids": [11]})
+    assert _decisions(reports) == []
+
+
+def test_practice_topics_are_judged_apart_and_never_sent(reports):
+    report_id = reports.post("/api/boards/practice-topics").json()["id"]
+    assert reports.post("/api/boards/practice-topics").json()["id"] == report_id
+    report = reports.reports.detail(report_id)
+    assert [miss.query for miss in report.misses] == list(PRACTICE_TOPICS)
+
+    page = _page(reports, f"/boards/reports/{report_id}")
+    assert not page.css("input[data-l1-report-card], [data-l1-report-send]")
+    assert "Practice topics" in _page(reports, "/boards/reports").text()
+    refused = reports.post(f"/api/boards/reports/{report_id}/queue", json={"card_ids": [11]})
+    assert refused.status_code == 409 and _queue(reports) == []
+
+    _decide(reports, report.misses[0].matches[0], "good")
+    assert _decisions(reports) == [("practice", PRACTICE_TOPICS[0], 1, "good")]
 
 
 def test_a_second_question_does_not_repeat_a_green_card(reports):

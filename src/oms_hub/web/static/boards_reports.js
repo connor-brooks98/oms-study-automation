@@ -53,6 +53,10 @@
     return request(documentRef, fetchImpl, "POST", "/api/boards/queue/send", { item_ids: queued.item_ids });
   };
 
+  const saveDecision = (documentRef, fetchImpl, matchId, decision) => request(
+    documentRef, fetchImpl, "POST", `/api/boards/report-matches/${encodeURIComponent(matchId)}/decision`, { decision },
+  );
+
   const initialize = (documentRef, {
     fetchImpl = root.fetch?.bind(root), location = root.location, setTimer = root.setTimeout?.bind(root),
   } = {}) => {
@@ -72,6 +76,19 @@
       }
     });
 
+    const practice = documentRef.querySelector("[data-l1-practice]");
+    practice?.addEventListener("click", async () => {
+      const status = documentRef.querySelector("#l1-practice-status");
+      practice.disabled = true;
+      try {
+        const saved = await request(documentRef, fetchImpl, "POST", "/api/boards/practice-topics");
+        location.assign(`/boards/reports/${encodeURIComponent(saved.id)}`);
+      } catch (error) {
+        practice.disabled = false;
+        showStatus(status, error.message, "error");
+      }
+    });
+
     const report = documentRef.querySelector("#l1-report");
     if (!report) return;
     const reportId = report.dataset.report;
@@ -80,13 +97,14 @@
     const sendButton = documentRef.querySelector("[data-l1-report-send]");
     const refresh = () => {
       const count = chosenCards(boxes).length;
+      if (!sendButton) return; // Practice topics have nothing to send.
       sendButton.disabled = !count;
       sendButton.textContent = sendLabel(count);
     };
     for (const box of boxes) box.addEventListener("change", refresh);
     refresh();
 
-    documentRef.querySelector("[data-l1-greens]").addEventListener("click", () => {
+    documentRef.querySelector("[data-l1-greens]")?.addEventListener("click", () => {
       let greens = 0;
       for (const box of boxes) {
         if (box.dataset.l1ReportCard !== "green" || box.disabled) continue;
@@ -97,7 +115,7 @@
       refresh();
     });
 
-    sendButton.addEventListener("click", async () => {
+    sendButton?.addEventListener("click", async () => {
       const chosen = chosenCards(boxes);
       sendButton.disabled = true;
       showStatus(status, "Sending to Anki on the mini… This can take a minute if Anki is closed.");
@@ -114,6 +132,24 @@
       }
       refresh();
     });
+
+    for (const group of documentRef.querySelectorAll("[data-l1-match]")) {
+      const buttons = [...group.querySelectorAll("[data-l1-decision]")];
+      for (const button of buttons) {
+        button.addEventListener("click", async () => {
+          const decision = button.getAttribute("aria-pressed") === "true" ? null : button.dataset.l1Decision;
+          for (const each of buttons) each.disabled = true;
+          try {
+            await saveDecision(documentRef, fetchImpl, group.dataset.l1Match, decision);
+            for (const each of buttons) each.setAttribute("aria-pressed", String(each.dataset.l1Decision === decision));
+            showStatus(status, "");
+          } catch (error) {
+            showStatus(status, `Not saved: ${error.message}`, "error");
+          }
+          for (const each of buttons) each.disabled = false;
+        });
+      }
+    }
 
     documentRef.querySelector("[data-l1-report-retry]")?.addEventListener("click", async (event) => {
       event.target.disabled = true;
@@ -154,7 +190,7 @@
     }
   };
 
-  const api = { chosenCards, initialize, sendCards, sendLabel };
+  const api = { chosenCards, initialize, saveDecision, sendCards, sendLabel };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", () => initialize(root.document), { once: true });
