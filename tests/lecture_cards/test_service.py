@@ -7,7 +7,9 @@ from pptx import Presentation
 
 from oms_hub.boards.clock import utc_now
 from oms_hub.ingestion.domain import UploadKind
+from oms_hub.lecture_cards import service
 from oms_hub.lecture_cards.claude_cli import ClaudeError
+from oms_hub.lecture_cards.clips import Clip, ClipError
 from oms_hub.lecture_cards.facts import Check, FactList, Mark, Objective, Picks, SearchAgain
 from oms_hub.lecture_cards.models import LectureDeckModel
 from oms_hub.lecture_cards.service import INTERRUPTED, LectureCardService, card_html
@@ -182,6 +184,78 @@ def test_opp_and_epc_decks_are_written_without_anking(hub, monkeypatch, course):
     assert "- note" not in claude.asked[-1][1]
 
 
+@pytest.fixture
+def cut(hub, monkeypatch):
+    """An OPP deck whose card asks for a clip; clips are cut by a stand-in."""
+    app, ids, claude, _ = hub
+    with app.state.database.session() as session:
+        session.get(LectureModel, ids[0]).subject = "OPP IV"
+    draft = choice("f1").model_copy(update={"clip": "Rib raising"})
+    claude.answers[Picks] = Picks(choices=[draft])
+    asked = []
+
+    def make(video, wanted, claude, folder, name):
+        asked.append((video.name, list(wanted), name))
+        if video.name == "bad.mp4":
+            raise ClipError("The video could not be read.")
+        folder.mkdir(parents=True, exist_ok=True)
+        file = f"{name}_{len(asked)}.gif"
+        (folder / file).write_bytes(b"GIF89a")
+        return [Clip(clip=text, file=file, start=1, end=5, reason="seen") for text in wanted]
+
+    monkeypatch.setattr(service, "make_clips", make)
+    return asked
+
+
+def _save_video(app, lecture_id, name):
+    folder = app.state.lecture_cards.video_folder(lecture_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(b"video")
+
+
+def test_a_saved_prelab_video_becomes_gifs_on_the_page(hub, cut):
+    app, ids, claude, jobs = hub
+    client = TestClient(app, base_url="http://127.0.0.1")
+    page, api = f"/lectures/{ids[0]}/cards", f"/api/lectures/{ids[0]}/clips"
+    _build(hub)
+    text = client.get(page).text
+    assert "Save the prelab video in" in text and "GIF wanted: Rib raising" in text
+    headers = {"X-CSRF-Token": client.cookies["study_hub_csrf"]}
+    assert client.post(api).status_code == 403
+    assert client.post(api, headers=headers).status_code == 409
+    assert cut == []
+
+    _save_video(app, ids[0], "Any name.MP4")
+    calls = len(claude.asked)
+    assert client.post(api, headers=headers).status_code == 202
+    jobs.pop()()
+    assert len(claude.asked) == calls
+    assert len(cut) == 1 and cut[0][:2] == ("Any name.MP4", ["Rib raising"])
+    assert cut[0][2].startswith("lmu_opp_iv_exam")
+    [made] = app.state.lecture_cards.state(ids[0]).deck.clips
+    url = f"/lectures/{ids[0]}/clips/{made.file}"
+    assert f'src="{url}"' in client.get(page).text
+    answer = client.get(url)
+    assert (answer.content, answer.headers["content-type"]) == (b"GIF89a", "image/gif")
+    assert client.get(f"/lectures/{ids[0]}/clips/other.gif").status_code == 404
+    assert not app.state.lecture_cards.state(ids[0]).outdated
+
+    # Building again uses the video by itself and drops the GIF it replaces.
+    [again] = _build(hub).deck.clips
+    folder = app.state.settings.data_dir / "lecture-clips" / str(ids[0])
+    assert [path.name for path in folder.iterdir()] == [again.file] != [made.file]
+
+
+def test_an_unreadable_video_keeps_the_deck_and_the_next_video_is_tried(hub, cut):
+    app, ids, _, _ = hub
+    _save_video(app, ids[0], "bad.mp4")
+    state = _build(hub)
+    assert (state.status, state.deck.custom_cards, state.deck.clips) == ("ready", 1, [])
+    assert state.deck.clips_error == "bad.mp4: The video could not be read."
+    _save_video(app, ids[0], "good.mp4")
+    assert len(_build(hub).deck.clips) == 1
+
+
 def test_a_new_transcript_marks_the_deck_outdated(hub):
     from oms_hub.models import StudyRevisionModel
 
@@ -206,7 +280,7 @@ def test_the_page_builds_and_shows_the_deck_safely(hub):
     assert client.post(api, headers=headers).json() == {"status": "building"}
     assert client.post(api, headers=headers).status_code == 202
     assert len(jobs) == 1
-    assert "Building the deck" in client.get(url).text
+    assert "Working on the deck" in client.get(url).text
     jobs.pop()()
 
     assert client.get(api).json() == {"status": "ready"}

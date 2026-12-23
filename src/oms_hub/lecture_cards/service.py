@@ -20,6 +20,7 @@ from oms_hub.db import Database
 from oms_hub.ingestion.domain import StudyRevision, UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.lecture_cards.claude_cli import Claude, ClaudeError
+from oms_hub.lecture_cards.clips import Clip, ClipError, make_clips
 from oms_hub.lecture_cards.deck import Deck, Item, Limits, build
 from oms_hub.lecture_cards.facts import (
     Check,
@@ -40,7 +41,9 @@ from oms_hub.lecture_cards.prompts import (
     WRITE_SYSTEM,
 )
 from oms_hub.lecture_cards.source import Slides, contact_sheets, cue_snippets, read_slides
+from oms_hub.lecture_groups import lecture_key
 from oms_hub.repositories import CatalogRepository
+from oms_hub.routing import lecture_folder
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,7 @@ logger = logging.getLogger(__name__)
 LECTURE_COPY_NAME = "anking-lecture-search.db"
 LECTURE_CARDS_QUERY = f"{CARDS_QUERY} OR tag:#AK_Step2_v12::*"
 SHOWN_NOTES = 12
+VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
 INTERRUPTED = "Building was interrupted. Try again."
 # AnKing has nothing for these courses, so their decks are written from scratch.
 CUSTOM_COURSES = re.compile(r"(?:EPC|OPP)\b", re.I)
@@ -95,6 +99,16 @@ class DeckOut(BaseModel):
     no_card: list[str]
     objectives_without_card: list[str]
     conflicts: list[str]
+    # What became of each clip the cards ask for, once a prelab video has been looked at.
+    clips: list[Clip] = []
+    clips_error: str = ""
+
+    @property
+    def clips_wanted(self) -> list[str]:
+        return list(dict.fromkeys(card.clip for card in self.kept if card.clip))
+
+    def clip(self, wanted: str) -> Clip | None:
+        return next((clip for clip in self.clips if clip.clip == wanted), None)
 
     @property
     def notes(self) -> list[CardOut]:
@@ -146,6 +160,7 @@ class LectureCardService:
         submit: Callable[[Callable[[], None]], object],
     ) -> None:
         self._database = database
+        self._settings = settings
         self._artifacts = ArtifactService(database, settings)
         self._ingestion = IngestionRepository(database)
         self._catalog = CatalogRepository(database)
@@ -189,12 +204,47 @@ class LectureCardService:
             return "The searchable copy of your AnKing cards has not been built yet."
         return None
 
+    def video_folder(self, lecture_id: int) -> Path:
+        """The lecture's own iCloud folder, where its prelab video is saved."""
+        keys = [lecture_key(hour) for hour in self._catalog.lecture_group(lecture_id)]
+        return lecture_folder(self._settings, keys[0], keys)
+
+    def videos(self, lecture_id: int) -> list[Path]:
+        try:
+            return sorted(
+                path
+                for path in self.video_folder(lecture_id).iterdir()
+                if path.suffix.casefold() in VIDEO_SUFFIXES and not path.name.startswith(".")
+            )
+        except OSError:
+            return []
+
+    def clip_path(self, lecture_id: int, file: str) -> Path | None:
+        """A GIF on this lecture's deck; any other name gives None."""
+        state = self.state(lecture_id)
+        if state is None or state.deck is None or file not in {c.file for c in state.deck.clips}:
+            return None
+        path = self._clip_folder(lecture_id) / file
+        return path if path.is_file() else None
+
     # -- building -----------------------------------------------------------
 
     def start(self, lecture_id: int) -> None:
         problem = self.problem(lecture_id)
         if problem:
             raise DeckNotReady(problem)
+        self._begin(lecture_id, self._run, sources=self._sources(lecture_id))
+
+    def start_clips(self, lecture_id: int) -> None:
+        """Cut the GIFs for a deck that was built before its prelab video arrived."""
+        state = self.state(lecture_id)
+        if state is None or state.deck is None or not state.deck.clips_wanted:
+            raise DeckNotReady("No card in this deck asks for a GIF.")
+        if not self.videos(lecture_id):
+            raise DeckNotReady("Save the prelab video in the lecture's folder first.")
+        self._begin(lecture_id, self._run_clips)
+
+    def _begin(self, lecture_id: int, run: Callable[[int], None], **values: str) -> None:
         with self._lock:
             if lecture_id in self._active:
                 return
@@ -205,16 +255,16 @@ class LectureCardService:
                 status="building",
                 error=None,
                 started_at=to_utc_iso(self._clock()),
-                sources=self._sources(lecture_id),
+                **values,
             )
-            self._submit(lambda: self._run(lecture_id))
+            self._submit(lambda: run(lecture_id))
         except BaseException:
             self._active.discard(lecture_id)
             raise
 
     def _run(self, lecture_id: int) -> None:
         try:
-            deck = self._build(self._lecture(lecture_id))
+            deck = self._with_clips(lecture_id, self._build(self._lecture(lecture_id)))
             self._save(lecture_id, status="ready", error=None, deck=deck.model_dump_json())
         except (ClaudeError, LocalModelError, CardCopyMissing, ArtifactError) as error:
             self._save(lecture_id, status="failed", error=str(error)[:300])
@@ -223,6 +273,47 @@ class LectureCardService:
             self._save(lecture_id, status="failed", error="The deck could not be built. Try again.")
         finally:
             self._active.discard(lecture_id)
+
+    def _run_clips(self, lecture_id: int) -> None:
+        try:
+            state = self.state(lecture_id)
+            assert state is not None and state.deck is not None
+            deck = self._with_clips(lecture_id, state.deck)
+            self._save(lecture_id, status="ready", error=None, deck=deck.model_dump_json())
+        except Exception:
+            logger.exception("Cutting the GIFs for lecture %s failed", lecture_id)
+            self._save(lecture_id, status="failed", error="The GIFs could not be made. Try again.")
+        finally:
+            self._active.discard(lecture_id)
+
+    def _with_clips(self, lecture_id: int, deck: DeckOut) -> DeckOut:
+        """The deck with its GIFs. A video that cannot be used never costs the deck itself."""
+        videos = self.videos(lecture_id)
+        if not deck.clips_wanted or not videos:
+            return deck
+        lecture = self._catalog.lecture_group(lecture_id)[0]
+        course = "_".join(re.findall(r"[a-z0-9]+", lecture.subject.casefold()))
+        name = f"lmu_{course}_exam{lecture.exam_number}_lec{lecture.lecture_number:02d}"
+        folder = self._clip_folder(lecture_id)
+        found: dict[str, Clip] = {}
+        problem = ""
+        for video in videos:
+            left = [text for text in deck.clips_wanted if text not in found or not found[text].file]
+            try:
+                made = make_clips(video, left, self._claude, folder, name)
+            except (ClaudeError, ClipError) as error:
+                problem = f"{video.name}: {error}"
+                continue
+            found |= {clip.clip: clip for clip in made}
+        if not found:
+            return deck.model_copy(update={"clips_error": problem})
+        for old in folder.glob("*.gif"):
+            if old.name not in {clip.file for clip in found.values()}:
+                old.unlink()
+        return deck.model_copy(update={"clips": list(found.values()), "clips_error": problem})
+
+    def _clip_folder(self, lecture_id: int) -> Path:
+        return self._settings.data_dir / "lecture-clips" / str(lecture_id)
 
     def _build(self, lecture: _Lecture) -> DeckOut:
         all_custom = CUSTOM_COURSES.match(lecture.course) is not None

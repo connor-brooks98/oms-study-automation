@@ -1,9 +1,10 @@
 """The lecture's Anki deck page. It shows the deck; nothing is sent to Anki."""
 
+from collections.abc import Callable
 from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from oms_hub.lecture_cards.service import DeckNotReady, LectureCardService
 from oms_hub.lecture_groups import lecture_key
@@ -38,6 +39,8 @@ def deck_page(request: Request, lecture_id: int) -> Response:
             ),
             "state": service.state(lecture_id),
             "problem": service.problem(lecture_id),
+            "videos": service.videos(lecture_id),
+            "video_folder": service.video_folder(lecture_id),
         },
         headers=_NO_STORE,
     )
@@ -51,14 +54,31 @@ def deck_status(request: Request, lecture_id: int) -> JSONResponse:
     return JSONResponse({"status": state.status}, headers=_NO_STORE)
 
 
+@router.get("/lectures/{lecture_id}/clips/{file}")
+def clip(request: Request, lecture_id: int, file: str) -> FileResponse:
+    path = _cards(request).clip_path(lecture_id, file)
+    if path is None:
+        raise HTTPException(404, "GIF not found.")
+    return FileResponse(path, media_type="image/gif", headers=_NO_STORE)
+
+
 @router.post("/api/lectures/{lecture_id}/cards")
 def build_deck(request: Request, lecture_id: int) -> JSONResponse:
+    return _start(request, lecture_id, _cards(request).start)
+
+
+@router.post("/api/lectures/{lecture_id}/clips")
+def cut_clips(request: Request, lecture_id: int) -> JSONResponse:
+    return _start(request, lecture_id, _cards(request).start_clips)
+
+
+def _start(request: Request, lecture_id: int, start: Callable[[int], None]) -> JSONResponse:
     require_form_csrf(request, None)
     lecture = request.app.state.catalog_repository.get_lecture(lecture_id)
     if lecture is None:
         raise HTTPException(404, "Lecture not found.")
     try:
-        _cards(request).start(lecture.combined_into_id or lecture.id)
+        start(lecture.combined_into_id or lecture.id)
     except DeckNotReady as error:
         raise HTTPException(409, str(error)) from error
     return JSONResponse({"status": "building"}, status_code=202, headers=_NO_STORE)

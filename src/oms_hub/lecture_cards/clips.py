@@ -4,6 +4,7 @@ Claude never sees the video itself. It looks at frames taken every few seconds t
 each movement, then at frames one second apart to choose where the loop starts and ends.
 """
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -128,15 +129,17 @@ def _cut(
     if end - start < SHORTEST:
         return missing
     slug = "_".join(re.findall(r"[a-z0-9]+", text.casefold())[:8])
-    # The times make each name unique, and a different cut gets a different name.
-    file = f"{name}_{slug}_{start}_{end}.gif"
+    made = folder / "new.gif"
     _run(
         *("-ss", str(start), "-t", str(end - start), "-i", str(video), "-an"),
         "-vf",
         f"fps={GIF_RATE},scale={GIF_WIDTH}:-2:flags=lanczos,split[a][b];"
         f"[a]palettegen=max_colors={GIF_COLORS}[p];[b][p]paletteuse=dither=bayer",
-        *("-loop", "0", str(folder / file)),
+        *("-loop", "0", str(made)),
     )
+    # Anki keeps every picture in one folder, so a different cut needs a different name.
+    file = f"{name}_{slug}_{hashlib.sha256(made.read_bytes()).hexdigest()[:8]}.gif"
+    made.replace(folder / file)
     return Clip(clip=text, file=file, start=start, end=end, reason=moment.reason)
 
 

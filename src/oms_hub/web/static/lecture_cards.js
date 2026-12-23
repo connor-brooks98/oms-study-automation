@@ -18,13 +18,13 @@
     if (!page) return;
     const url = `/api/lectures/${encodeURIComponent(page.dataset.lecture)}/cards`;
 
-    documentRef.querySelector("[data-build-deck]")?.addEventListener("click", async (event) => {
+    const startOn = (selector, target) => documentRef.querySelector(selector)?.addEventListener("click", async (event) => {
       const button = event.target;
-      const status = documentRef.querySelector(".l1-status");
+      const status = button.closest("section").querySelector(".l1-status");
       button.disabled = true;
       status.textContent = "Starting…";
       try {
-        const response = await fetchImpl(url, {
+        const response = await fetchImpl(target, {
           method: "POST", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
         });
         if (!response.ok) {
@@ -37,6 +37,8 @@
         status.textContent = `Not started: ${error.message}`;
       }
     });
+    startOn("[data-build-deck]", url);
+    startOn("[data-make-clips]", url.replace(/cards$/, "clips"));
 
     if (page.dataset.status !== "building") return;
     const poll = async () => {

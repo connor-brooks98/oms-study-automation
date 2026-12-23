@@ -14,10 +14,20 @@ Hub on `127.0.0.1`, and opens no port.
 It cannot replace, confirm, remove or delete anything. Slides or transcripts the
 owner removed in Study Hub are not uploaded again.
 
+## Panopto transcripts
+
+`integrations/school-scout/panopto-transcripts/SKILL.md` tells School Scout how to
+download a transcript with Panopto's own button and upload it here. To install it, copy
+that folder into the School Scout profile's `skills` folder. Each uploaded transcript is
+cleaned with the model chosen in Settings, as one uploaded by hand is.
+
+LMU has video downloads turned off in Panopto, so nothing here fetches videos. The owner
+saves a prelab video in the lecture's OMS-II folder instead.
+
 ## Connect Hermes
 
 Needs local access in the Hub (`allow_local_access`, on by default). Add this to
-`~/.hermes/config.yaml` on the mini, then restart Hermes:
+`~/.hermes/profiles/school-scout/config.yaml` on the mini, then restart Hermes:
 
 ```yaml
 mcp_servers:

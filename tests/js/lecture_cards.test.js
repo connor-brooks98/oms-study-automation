@@ -3,13 +3,17 @@ const assert = require("node:assert/strict");
 const { initialize } = require("../../src/oms_hub/web/static/lecture_cards.js");
 
 const setup = (status, responses) => {
-  let click;
-  const button = { disabled: false, addEventListener: (_, handler) => { click = handler; } };
   const line = { textContent: "" };
+  const makeButton = () => ({
+    disabled: false, closest: () => ({ querySelector: () => line }),
+    addEventListener(_, handler) { this.click = () => handler({ target: this }); },
+  });
+  const button = makeButton();
+  const gifs = makeButton();
   const page = { dataset: { lecture: "7", status } };
   const documentRef = {
     cookie: "study_hub_csrf=tok%3D",
-    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, ".l1-status": line })[selector],
+    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, "[data-make-clips]": gifs })[selector],
   };
   const seen = { calls: [], reloads: 0, timers: [] };
   initialize(documentRef, {
@@ -22,7 +26,7 @@ const setup = (status, responses) => {
     location: { reload: () => { seen.reloads += 1; } },
     setTimer: (handler) => seen.timers.push(handler),
   });
-  return { ...seen, seen, button, line, click: () => click({ target: button }) };
+  return { ...seen, seen, button, line, click: () => button.click(), clickGifs: () => gifs.click() };
 };
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
@@ -32,6 +36,13 @@ test("the button starts a build and reloads", async () => {
   assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/cards", "tok="]]);
   assert.equal(page.seen.reloads, 1);
   assert.equal(page.seen.timers.length, 0);
+});
+
+test("the GIF button asks for clips only", async () => {
+  const page = setup("ready", [reply({ status: "building" }, 202)]);
+  await page.clickGifs();
+  assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/clips", "tok="]]);
+  assert.equal(page.seen.reloads, 1);
 });
 
 test("a refusal is shown and the button works again", async () => {

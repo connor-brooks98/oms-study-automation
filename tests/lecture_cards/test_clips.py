@@ -1,3 +1,4 @@
+import re
 import subprocess
 
 import pymupdf
@@ -45,10 +46,9 @@ def test_a_clip_is_found_then_cut_to_a_short_loop(video, tmp_path):
     )
     wanted = ["Lumbar HVLA, side-lying", "Rib raising", "Lumbar HVLA, side-lying"]
     made = make_clips(video, wanted, claude, tmp_path / "out", NAME, captions="now thrust")
-    assert [(clip.file, clip.start, clip.end) for clip in made] == [
-        (f"{NAME}_lumbar_hvla_side_lying_21_33.gif", 21, 33),
-        (None, None, None),
-    ]
+    assert [(clip.start, clip.end) for clip in made] == [(21, 33), (None, None)]
+    assert re.fullmatch(rf"{NAME}_lumbar_hvla_side_lying_[0-9a-f]{{8}}\.gif", made[0].file)
+    assert [path.name for path in (tmp_path / "out").iterdir()] == [made[0].file]
     assert "now thrust" in claude.asked[0][0]
     with pymupdf.open(tmp_path / "out" / made[0].file) as gif:
         picture = gif[0].get_pixmap()
