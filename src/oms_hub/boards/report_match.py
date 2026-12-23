@@ -2,9 +2,10 @@
 
 A card is green only when the meaning search scores it at least ``GREEN_SCORE``
 and Gemma says it teaches the tested point. One missed detail must not bring in
-a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question, and
-a topic that names only a subject gets no green at all. Nothing is unsuspended
-here: chosen cards join the Anki queue, and sending is the queue's job.
+a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question, or the
+best match alone with up to ``CARDS_IN_BEST_NOTE``. A topic that names only a
+subject gets no green at all. Nothing is unsuspended here: chosen cards join the
+Anki queue, and sending is the queue's job.
 """
 
 import json
@@ -33,6 +34,8 @@ logger = logging.getLogger(__name__)
 # tuned on. Check it on new reports before letting anything skip approval.
 GREEN_SCORE = 0.60
 CARDS_PER_MISS = 2
+# The best match is often one note with three cards. It may be green on its own.
+CARDS_IN_BEST_NOTE = 3
 NEAREST = 25
 # Gemma always reads this many of the closest notes, and any other scoring GREEN_SCORE.
 ALWAYS_JUDGED = 8
@@ -109,13 +112,17 @@ def choose(
     ``listed`` maps notes already green under another question to its number.
     """
     listed = listed or {}
-    room = CARDS_PER_MISS
+    used = 0
+    best = True
     choices = []
     for candidate in candidates:
         close = candidate.score >= GREEN_SCORE
         teaches = candidate.verdict == "directly_teaches"
         cards = len(suspended_cards(candidate.note))
         note_id = candidate.note.note_id
+        limit = CARDS_IN_BEST_NOTE if best else CARDS_PER_MISS
+        if close and teaches:
+            best = False
         if not cards:
             # Nothing to add; say so only for a real match.
             if close and teaches:
@@ -126,11 +133,11 @@ def choose(
                 level, reason = "orange", "The topic is broad, so this may not be what you missed"
             elif note_id in listed:
                 level, reason = "orange", f"Already listed under question {listed[note_id]}"
-            elif cards > room:
-                level, reason = "orange", f"Over the limit of {CARDS_PER_MISS} cards per question"
+            elif used + cards > limit:
+                level, reason = "orange", "Over the card limit for one question"
             else:
                 level, reason = "green", "Close match that teaches this point"
-                room -= cards
+                used += cards
         elif teaches:
             level, reason = "orange", "Teaches this point, but a looser match"
         elif close and candidate.verdict is None:

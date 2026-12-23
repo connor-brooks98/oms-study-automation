@@ -42,12 +42,15 @@ def test_green_needs_both_the_score_and_gemma():
     ) == ["green", "orange", "orange", "orange", "red", "red"]
 
 
-def test_a_missed_question_never_gets_more_than_two_green_cards():
+def test_a_missed_question_gets_two_green_cards_or_one_best_note_of_three():
     assert _levels(TOPIC, [_candidate(n, 0.9) for n in range(1, 6)]) == ["green"] * 2 + [
         "orange"
     ] * 3
-    # A note is all or nothing: three cards do not fit, a later single card still does.
-    assert _levels(TOPIC, [_candidate(1, 0.9, cards=3), _candidate(2, 0.8)]) == ["orange", "green"]
+    # The best note may bring three cards, and is then the only one.
+    assert _levels(TOPIC, [_candidate(1, 0.9, cards=3), _candidate(2, 0.8)]) == ["green", "orange"]
+    # A second note may not go past two, and four cards never fit; a later single card still does.
+    assert _levels(TOPIC, [_candidate(1, 0.9), _candidate(2, 0.8, cards=2)]) == ["green", "orange"]
+    assert _levels(TOPIC, [_candidate(1, 0.9, cards=4), _candidate(2, 0.8)]) == ["orange", "green"]
 
 
 def test_broad_topics_and_repeats_are_never_green():
