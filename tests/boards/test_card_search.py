@@ -157,14 +157,19 @@ def test_an_interrupted_embedding_run_picks_up_where_it_stopped(search, anki, mo
     assert _refresh(search, anki, models).embedded == 2
 
 
-def test_judge_accepts_only_the_three_verdicts(models):
-    models.verdict = lambda prompt: "related" if "Digoxin" in prompt else "maybe"
-    assert models.client().judge([("t", "Digoxin", "x" * 900), ("t", "Other", "")]) == [
-        "related",
-        None,
+@pytest.mark.parametrize(
+    ("answer", "picks"),
+    [("B,A", [1, 0]), ("B,B", [1]), ("A,J", [0]), ("none", []), ("maybe", None), ("", None)],
+)
+def test_gemma_picks_from_the_cards_it_was_shown(models, answer, picks):
+    models.pick = lambda prompt: answer
+    cards = [("Digoxin", "x" * 900), ("Other", "")]
+    assert models.client().pick_cards([("t / p", cards)]) == [picks]
+    assert models.compared == [
+        "Topic: t / p\n\nA. Card: Digoxin\nExtra notes: "
+        + "x" * 200
+        + "\n\nB. Card: Other\nExtra notes: none"
     ]
-    assert "x" * 500 + "x" not in "".join(models.judged)
-    assert "Extra notes: none" in "".join(models.judged)
 
 
 @pytest.mark.parametrize(

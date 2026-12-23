@@ -5,9 +5,9 @@ loopback; Settings refuses any other address. A server that is already running
 is used as is. Otherwise, when Settings names a model file, one is started for
 the work and stopped afterwards, so Gemma's memory is free the rest of the time.
 
-The prompts, truncation and server flags are those of the December 2026 trial.
-The 0.60 score cutoff (``report_match.GREEN_SCORE``) only means something with
-them: changing any of it, or the model files, needs the trial run again.
+The prompts, truncation and server flags are those of the December 2026 trials.
+The score cutoff (``report_match.GREEN_SCORE``) only means something with them:
+changing any of it, or the model files, needs the trial run again.
 """
 
 import subprocess
@@ -16,7 +16,7 @@ from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,29 +26,23 @@ from numpy.typing import NDArray
 if TYPE_CHECKING:
     from oms_hub.config import Settings
 
-Verdict = Literal["directly_teaches", "related", "off_topic"]
-VERDICTS: tuple[Verdict, ...] = ("directly_teaches", "related", "off_topic")
-
 EMBED_BATCH = 64
 JUDGE_PARALLEL = 4
-JUDGE_EXTRA_CHARS = 500
+PICK_LIMIT = 10
+PICK_EXTRA_CHARS = 200
 START_TIMEOUT_SECONDS = 120.0
 EMBED_FLAGS = ("--embedding", "-np", "16", "-c", "32768", "-b", "2048", "-ub", "2048")
 JUDGE_FLAGS = ("-np", str(JUDGE_PARALLEL), "-c", "16384", "-cram", "0", "--reasoning", "off")
 
-JUDGE_PROMPT = (
-    "You check whether an Anki flashcard matches a missed board-exam question. You get the "
-    "question's topic (sometimes 'subject / tested point') and one card. Choose one verdict.\n"
-    "directly_teaches: the card's main fact is the tested point itself, so learning it would "
-    "help answer a question on exactly that topic. If the topic is only a broad disease name, a "
-    "card about that disease's own cause, presentation, diagnosis, complications or treatment "
-    "counts.\n"
-    "related: same disease area or organ, but the main fact is a different point.\n"
-    "off_topic: a different condition or subject.\n"
-    "Be strict. If unsure between two, choose the lower one.\n"
-    "Reply with only one of these: directly_teaches, related, off_topic."
+PICK_PROMPT = (
+    "You match Anki flashcards to one missed board-exam question. The topic is written "
+    "'subject / tested point'. Compare the cards with each other. Pick the cards whose main "
+    "fact is the tested point itself: best first, two at most. A card about the same disease "
+    "that teaches a different fact is not a pick. If no card teaches the tested point, answer "
+    "none. Reply with only the letters, or none."
 )
-_GRAMMAR = 'root ::= "directly_teaches" | "related" | "off_topic"'
+_LETTERS = "ABCDEFGHIJ"
+_GRAMMAR = 'root ::= "none" | l | l "," l\nl ::= [A-J]'
 
 
 class LocalModelError(RuntimeError):
@@ -99,44 +93,56 @@ class LocalModels:
     def embed_queries(self, texts: Sequence[str]) -> NDArray[np.float32]:
         return self._embed([f"task: search result | query: {text}" for text in texts])
 
-    def judge(self, pairs: Sequence[tuple[str, str, str]]) -> list[Verdict | None]:
-        """One verdict per ``(topic, card text, card extra)``; ``None`` if it was unusable."""
-        with ThreadPoolExecutor(JUDGE_PARALLEL) as pool:
-            return list(pool.map(self._verdict, pairs))
+    def pick_cards(
+        self, questions: Sequence[tuple[str, Sequence[tuple[str, str]]]]
+    ) -> list[list[int] | None]:
+        """Gemma's choice for each ``(topic, [(card text, card extra), ...])``.
 
-    def _verdict(self, pair: tuple[str, str, str]) -> Verdict | None:
-        topic, text, extra = pair
+        Seeing the cards together lets it tell the tested point from its
+        neighbours. Each answer holds up to two positions in that topic's list,
+        best first; ``None`` means the answer was unusable.
+        """
+        with ThreadPoolExecutor(JUDGE_PARALLEL) as pool:
+            return list(pool.map(self._pick, questions))
+
+    def _pick(self, question: tuple[str, Sequence[tuple[str, str]]]) -> list[int] | None:
+        topic, cards = question
+        listed = "\n\n".join(
+            f"{letter}. Card: {text}\nExtra notes: {extra[:PICK_EXTRA_CHARS] or 'none'}"
+            for letter, (text, extra) in zip(_LETTERS, cards, strict=False)
+        )
         body = self._request(
             "POST",
             f"{self._judge_url}/v1/chat/completions",
             {
                 "messages": [
-                    {"role": "system", "content": JUDGE_PROMPT},
-                    {
-                        "role": "user",
-                        "content": f"Topic: {topic}\n\nCard: {text}\n"
-                        f"Extra notes: {extra[:JUDGE_EXTRA_CHARS] or 'none'}",
-                    },
+                    {"role": "system", "content": PICK_PROMPT},
+                    {"role": "user", "content": f"Topic: {topic}\n\n{listed}"},
                 ],
                 "temperature": 0,
-                "max_tokens": 40,
+                "max_tokens": 10,
                 "chat_template_kwargs": {"enable_thinking": False},
                 "grammar": _GRAMMAR,
             },
         )
         try:
-            answer = body["choices"][0]["message"]["content"]
+            answer = str(body["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError) as error:
             raise LocalModelError("Gemma's server gave an unexpected reply.") from error
-        return cast(Verdict, answer) if answer in VERDICTS else None
+        if answer == "none":
+            return []
+        letters = list(dict.fromkeys(answer.split(",")))
+        if any(len(letter) != 1 or letter not in _LETTERS for letter in letters):
+            return None
+        # The grammar allows every letter, even past the end of a short list.
+        picks = [_LETTERS.index(letter) for letter in letters]
+        return [pick for pick in picks if pick < len(cards)]
 
     def _embed(self, texts: list[str]) -> NDArray[np.float32]:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), EMBED_BATCH):
             batch = texts[start : start + EMBED_BATCH]
-            body = self._request(
-                "POST", f"{self._embedding_url}/v1/embeddings", {"input": batch}
-            )
+            body = self._request("POST", f"{self._embedding_url}/v1/embeddings", {"input": batch})
             try:
                 rows = sorted(body["data"], key=lambda item: item["index"])
                 vectors.extend(row["embedding"] for row in rows)

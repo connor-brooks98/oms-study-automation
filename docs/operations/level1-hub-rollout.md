@@ -186,7 +186,7 @@ OMS_HUB_JUDGE_MODEL_PATH=/path/to/gemma-4-E4B_q4_0-it.gguf
 
 The Hub starts each model only while it is needed, on 127.0.0.1 ports 18931 and
 18932 (`OMS_HUB_EMBEDDING_URL`, `OMS_HUB_JUDGE_URL`). Other addresses are
-refused. The 0.60 cutoff for green belongs to these two files: test it again
+refused. The 0.53 cutoff for green belongs to these two files: test it again
 before using other models. A new embedding model also needs a full
 `cards-refresh`.
 

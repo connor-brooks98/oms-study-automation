@@ -15,48 +15,52 @@ TOPIC = "Pericarditis / Pain After MI"
 ROWS = [("Correct", "Gout / Crystals / Other"), ("Incorrect", f"{TOPIC} / Diagnose")]
 
 
-def _candidate(note_id, score, verdict="directly_teaches", cards=1, active=False):
+def _candidate(note_id, score, pick=None, cards=1, active=False, checked=True):
     note = SearchNote(
         note_id,
         f"note {note_id}",
         "",
         tuple(SearchCard(note_id * 10 + n, "x", not active) for n in range(cards)),
     )
-    return Candidate(note, score, verdict)
+    return Candidate(note, score, pick, checked)
 
 
 def _levels(query, candidates, listed=None):
-    return [choice.level for choice in choose(query, candidates, listed)]
+    return [
+        (choice.candidate.note.note_id, choice.level)
+        for choice in choose(query, candidates, listed)
+    ]
 
 
 def test_green_needs_both_the_score_and_gemma():
     assert _levels(
         TOPIC,
         [
-            _candidate(1, 0.60),
-            _candidate(2, 0.599),
-            _candidate(3, 0.7, "related"),
-            _candidate(4, 0.7, None),
-            _candidate(5, 0.7, "off_topic"),
-            _candidate(6, 0.5, "related"),
+            _candidate(1, 0.9),
+            _candidate(2, 0.59),
+            _candidate(3, 0.53, pick=0),
+            _candidate(4, 0.529, pick=1),
         ],
-    ) == ["green", "orange", "orange", "orange", "red", "red"]
+    ) == [(3, "green"), (4, "orange"), (1, "orange"), (2, "red")]
+    [unchecked] = choose(TOPIC, [_candidate(1, 0.9, checked=False)])
+    assert unchecked.reason == "Close match that Gemma could not check"
 
 
 def test_a_missed_question_gets_two_green_cards_or_one_best_note_of_three():
-    assert (
-        _levels(TOPIC, [_candidate(n, 0.9) for n in range(1, 6)]) == ["green"] * 2 + ["orange"] * 3
-    )
-    # The best note may bring three cards, and is then the only one.
-    assert _levels(TOPIC, [_candidate(1, 0.9, cards=3), _candidate(2, 0.8)]) == ["green", "orange"]
-    # A second note may not go past two, and four cards never fit; a later single card still does.
-    assert _levels(TOPIC, [_candidate(1, 0.9), _candidate(2, 0.8, cards=2)]) == ["green", "orange"]
-    assert _levels(TOPIC, [_candidate(1, 0.9, cards=4), _candidate(2, 0.8)]) == ["orange", "green"]
+    def levels(first, second):
+        pair = [_candidate(1, 0.9, pick=0, cards=first), _candidate(2, 0.8, pick=1, cards=second)]
+        return [level for _, level in _levels(TOPIC, pair)]
+
+    assert levels(1, 1) == ["green", "green"]
+    assert levels(1, 2) == ["green", "orange"]
+    assert levels(3, 1) == ["green", "orange"]
+    # The best note is too big, so a lesser one does not take its place.
+    assert levels(4, 1) == ["orange", "orange"]
 
 
 def test_broad_topics_and_repeats_are_never_green():
-    assert _levels("Atherosclerosis", [_candidate(1, 0.9)]) == ["orange"]
-    [repeat] = choose(TOPIC, [_candidate(1, 0.9)], {1: 4})
+    assert _levels("Atherosclerosis", [_candidate(1, 0.9, pick=0)]) == [(1, "orange")]
+    [repeat] = choose(TOPIC, [_candidate(1, 0.9, pick=0)], {1: 4})
     assert (repeat.level, repeat.reason) == ("orange", "Already listed under question 4")
 
 
@@ -64,17 +68,12 @@ def test_active_notes_use_no_room_and_poor_active_matches_are_left_out():
     choices = choose(
         TOPIC,
         [
-            _candidate(1, 0.9, active=True),
-            _candidate(2, 0.8, "related", active=True),
-            _candidate(3, 0.7),
-            _candidate(4, 0.65),
+            _candidate(1, 0.9, pick=0, active=True),
+            _candidate(2, 0.8, active=True),
+            _candidate(3, 0.7, pick=1, cards=3),
         ],
     )
-    assert [(c.candidate.note.note_id, c.level) for c in choices] == [
-        (1, "green"),
-        (3, "green"),
-        (4, "green"),
-    ]
+    assert [(c.candidate.note.note_id, c.level) for c in choices] == [(1, "green"), (3, "green")]
     assert choices[0].reason == "Already active in Anki"
 
 
@@ -83,7 +82,6 @@ def models():
     fake = FakeModels()
     for keyword, score in (("sharp", 0.8), ("rub", 0.7), ("many", 0.65), ("gout", 0.1)):
         fake.score_of(keyword, score)
-    fake.verdict = lambda prompt: "off_topic" if "gout" in prompt else "directly_teaches"
     return fake
 
 

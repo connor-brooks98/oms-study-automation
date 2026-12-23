@@ -12,10 +12,10 @@ from oms_hub.boards.local_models import LocalModels
 class FakeModels:
     def __init__(self) -> None:
         self.angles: dict[str, float] = {}  # keyword -> angle in degrees from the queries
-        self.verdict: Callable[[str], str] = lambda prompt: "directly_teaches"
+        self.pick: Callable[[str], str] = lambda prompt: "A,B"
         self.model = "embeddinggemma-300M-Q8_0.gguf"
         self.embedded: list[str] = []
-        self.judged: list[str] = []
+        self.compared: list[str] = []
         self.down: set[int] = set()
 
     def client(self) -> LocalModels:
@@ -45,10 +45,8 @@ class FakeModels:
             ]
             return httpx.Response(200, json={"data": rows[::-1]})
         prompt = body["messages"][1]["content"]
-        self.judged.append(prompt)
-        return httpx.Response(
-            200, json={"choices": [{"message": {"content": self.verdict(prompt)}}]}
-        )
+        self.compared.append(prompt)
+        return httpx.Response(200, json={"choices": [{"message": {"content": self.pick(prompt)}}]})
 
     def _vector(self, text: str) -> list[float]:
         if text.startswith("task: search result | query: "):

@@ -1,9 +1,9 @@
 """Match a TrueLearn report's missed topics to suspended AnKing cards, for approval.
 
-A card is green only when the meaning search scores it at least ``GREEN_SCORE``
-and Gemma says it teaches the tested point. One missed detail must not bring in
-a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question, or the
-best match alone with up to ``CARDS_IN_BEST_NOTE``. A topic that names only a
+A card is green only when Gemma, comparing the closest notes side by side, picks it
+and the meaning search scores it at least ``GREEN_SCORE``. One missed detail must not
+bring in a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question,
+or the best match alone with up to ``CARDS_IN_BEST_NOTE``. A topic that names only a
 subject gets no green at all. Nothing is unsuspended here: chosen cards join the
 Anki queue, and sending is the queue's job.
 """
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from oms_hub.boards.anki_sync import PREVIEW_CHARS
 from oms_hub.boards.card_search import CardCopyMissing, CardSearch, SearchCard, SearchNote
 from oms_hub.boards.clock import to_utc_iso
-from oms_hub.boards.local_models import LocalModelError, LocalModels, Verdict
+from oms_hub.boards.local_models import PICK_LIMIT, LocalModelError, LocalModels
 from oms_hub.boards.models import AnkiQueueItemModel
 from oms_hub.boards.practice_topics import PRACTICE_TOPICS
 from oms_hub.boards.report_models import (
@@ -37,15 +37,15 @@ from oms_hub.boards.truelearn_report import TrueLearnReport, is_broad, search_te
 
 logger = logging.getLogger(__name__)
 
-# From the December 2026 trial (see local_models.py), on the same 16 topics it was
-# tuned on. Check it on new reports before letting anything skip approval.
-GREEN_SCORE = 0.60
+# From the December 2026 trials on made-up topics: on 70 that were not used for tuning,
+# 67 of 76 green notes taught the tested point. Test any change on fresh topics.
+GREEN_SCORE = 0.53
 CARDS_PER_MISS = 2
 # The best match is often one note with three cards. It may be green on its own.
 CARDS_IN_BEST_NOTE = 3
-NEAREST = 25
-# Gemma always reads this many of the closest notes, and any other scoring GREEN_SCORE.
-ALWAYS_JUDGED = 8
+# Gemma compares the closest eight notes, and two more if they score CLOSE_SCORE.
+CLOSE_SCORE = 0.60
+ALWAYS_LISTED = 8
 INTERRUPTED = "Matching was interrupted. Try again."
 
 
@@ -53,7 +53,9 @@ INTERRUPTED = "Matching was interrupted. Try again."
 class Candidate:
     note: SearchNote
     score: float
-    verdict: Verdict | None
+    # Gemma's order of preference from 0, or None if it passed the note over.
+    pick: int | None
+    checked: bool = True
 
 
 @dataclass(frozen=True)
@@ -117,45 +119,48 @@ def suspended_cards(note: SearchNote) -> list[SearchCard]:
 def choose(
     query: str, candidates: Sequence[Candidate], listed: dict[int, int] | None = None
 ) -> list[Choice]:
-    """Give each candidate, best first, a level and the reason for it.
+    """Give each candidate a level and the reason for it: Gemma's picks first, then by score.
 
     ``listed`` maps notes already green under another question to its number.
     """
     listed = listed or {}
+    picked = sorted((c for c in candidates if c.pick is not None), key=lambda c: c.pick or 0)
     used = 0
-    best = True
+    limit = CARDS_IN_BEST_NOTE
     choices = []
-    for candidate in candidates:
+    for candidate in picked:
         close = candidate.score >= GREEN_SCORE
-        teaches = candidate.verdict == "directly_teaches"
         cards = len(suspended_cards(candidate.note))
         note_id = candidate.note.note_id
-        limit = CARDS_IN_BEST_NOTE if best else CARDS_PER_MISS
-        if close and teaches:
-            best = False
         if not cards:
             # Nothing to add; say so only for a real match.
-            if close and teaches:
+            if close:
                 choices.append(Choice(candidate, "green", "Already active in Anki"))
             continue
-        if close and teaches:
-            if is_broad(query):
-                level, reason = "orange", "The topic is broad, so this may not be what you missed"
-            elif note_id in listed:
-                level, reason = "orange", f"Already listed under question {listed[note_id]}"
-            elif used + cards > limit:
-                level, reason = "orange", "Over the card limit for one question"
-            else:
-                level, reason = "green", "Close match that teaches this point"
-                used += cards
-        elif teaches:
-            level, reason = "orange", "Teaches this point, but a looser match"
-        elif close and candidate.verdict is None:
-            level, reason = "orange", "Close match that Gemma could not check"
-        elif close and candidate.verdict == "related":
-            level, reason = "orange", "Close match, but may teach a different point"
+        if is_broad(query):
+            level, reason = "orange", "The topic is broad, so this may not be what you missed"
+        elif not close:
+            level, reason = "orange", "The best card found, but a loose match"
+        elif note_id in listed:
+            level, reason = "orange", f"Already listed under question {listed[note_id]}"
+        elif used + cards > limit:
+            level, reason = "orange", "Over the card limit for one question"
+            # The best note is too big to add for you, so a lesser one is not added instead.
+            limit = limit if used else 0
         else:
+            level, reason = "green", "Best match for this point"
+            used += cards
+            limit = CARDS_PER_MISS
+        choices.append(Choice(candidate, level, reason))
+    for candidate in candidates:
+        if candidate.pick is not None or not suspended_cards(candidate.note):
+            continue
+        if candidate.score < CLOSE_SCORE:
             level, reason = "red", "Probably not what you missed"
+        elif not candidate.checked:
+            level, reason = "orange", "Close match that Gemma could not check"
+        else:
+            level, reason = "orange", "Close match, but may teach a different point"
         choices.append(Choice(candidate, level, reason))
     return choices
 
@@ -369,7 +374,7 @@ class ReportService:
             )
             session.add(row)
         row.decision = decision
-        row.score, row.verdict = match.score, match.verdict
+        row.score, row.pick = match.score, match.pick
         row.card_preview = match.card_preview
         row.decided_at = self._stamp()
         session.flush()
@@ -485,28 +490,29 @@ class ReportService:
         # One server at a time, so the two models are never in memory together.
         with self._models.embedding_server():
             vectors = self._models.embed_queries(queries)
-            found = self._search.nearest(vectors, self._models.embedding_name(), NEAREST)
-        judged = [
+            found = self._search.nearest(vectors, self._models.embedding_name(), PICK_LIMIT)
+        offered = [
             [
                 (note, score)
                 for rank, (note, score) in enumerate(notes)
-                if rank < ALWAYS_JUDGED or score >= GREEN_SCORE
+                if rank < ALWAYS_LISTED or score >= CLOSE_SCORE
             ]
             for notes in found
         ]
         with self._models.judge_server():
-            verdicts = iter(
-                self._models.judge(
-                    [
-                        (query, note.text, note.extra)
-                        for query, notes in zip(queries, judged, strict=True)
-                        for note, _ in notes
-                    ]
-                )
+            answers = self._models.pick_cards(
+                [
+                    (query, [(note.text, note.extra) for note, _ in notes])
+                    for query, notes in zip(queries, offered, strict=True)
+                ]
             )
         with self._database.session() as session:
-            for (miss_id, query), notes in zip(work, judged, strict=True):
-                candidates = [Candidate(note, score, next(verdicts)) for note, score in notes]
+            for (miss_id, query), notes, picks in zip(work, offered, answers, strict=True):
+                order = {position: pick for pick, position in enumerate(picks or [])}
+                candidates = [
+                    Candidate(note, score, order.get(position), checked=picks is not None)
+                    for position, (note, score) in enumerate(notes)
+                ]
                 self._store(session, report_id, miss_id, query, candidates)
 
     def _store(
@@ -539,7 +545,7 @@ class ReportService:
                     note_id=note.note_id,
                     rank=rank,
                     score=choice.candidate.score,
-                    verdict=choice.candidate.verdict,
+                    pick=choice.candidate.pick,
                     level=choice.level,
                     reason=choice.reason,
                     card_preview=note.text[: PREVIEW_CHARS * 2],

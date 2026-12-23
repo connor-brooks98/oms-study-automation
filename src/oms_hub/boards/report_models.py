@@ -59,7 +59,11 @@ class ReportMissModel(Base):
 
 
 class ReportMatchModel(Base):
-    """An AnKing note offered for a miss. ``cards`` is JSON: ``[[card id, label], ...]``."""
+    """An AnKing note offered for a miss.
+
+    ``cards`` is JSON: ``[[card id, label], ...]``. ``pick`` is Gemma's order of
+    preference from 0, or null if it passed the note over.
+    """
 
     __tablename__ = "boards_report_match"
     __table_args__ = (
@@ -73,7 +77,7 @@ class ReportMatchModel(Base):
     note_id: Mapped[int]
     rank: Mapped[int]
     score: Mapped[float]
-    verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    pick: Mapped[int | None] = mapped_column(nullable=True)
     level: Mapped[str] = mapped_column(String(6))
     reason: Mapped[str] = mapped_column(String(120))
     card_preview: Mapped[str] = mapped_column(String(300))
@@ -100,7 +104,7 @@ class MatchDecisionModel(Base):
     note_id: Mapped[int]
     decision: Mapped[str] = mapped_column(String(4))
     score: Mapped[float]
-    verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    pick: Mapped[int | None] = mapped_column(nullable=True)
     card_preview: Mapped[str] = mapped_column(String(300))
     decided_at: Mapped[str] = mapped_column(String(20))
 
