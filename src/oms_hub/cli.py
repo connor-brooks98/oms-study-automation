@@ -23,6 +23,7 @@ from oms_hub.boards.related import suggest_related
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
 from oms_hub.db import Database
+from oms_hub.lecture_cards.service import lecture_card_search
 from oms_hub.repositories import CatalogRepository
 from oms_hub.routing import expanded_path
 from oms_hub.security.secret_store import KeyringSecretStore, SecretStore
@@ -67,19 +68,28 @@ def boards_anki_export(args: argparse.Namespace) -> int:
 
 
 def boards_cards_refresh(args: argparse.Namespace) -> int:
-    """Nightly: copy the AnKing notes from Anki so reports can be matched without it."""
+    """Nightly: copy the AnKing notes from Anki so matching works without it.
+
+    Reports search Step 1 notes only; lectures have their own copy with Step 2 as well.
+    """
     del args
     settings = Settings()
-    search = CardSearch(settings.data_dir / CARD_COPY_NAME)
+    copies = {
+        "reports": CardSearch(settings.data_dir / CARD_COPY_NAME),
+        "lectures": lecture_card_search(settings),
+    }
     try:
-        result = search.refresh(SafeAnkiConnect(), local_models(settings), utc_now)
+        for name, search in copies.items():
+            result = search.refresh(SafeAnkiConnect(), local_models(settings), utc_now)
+            print(
+                f"{name}: notes={result.notes} embedded={result.embedded} removed={result.removed}"
+            )
     except AnkiUnavailable as error:
         print(f"Anki is not open; the card copy is unchanged ({error}).", file=sys.stderr)
         return 1
     except (AnkiError, LocalModelError, EmptyAnki) as error:
         print(f"The card copy was not finished: {error}", file=sys.stderr)
         return 1
-    print(f"notes={result.notes} embedded={result.embedded} removed={result.removed}")
     return 0
 
 

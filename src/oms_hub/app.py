@@ -1,5 +1,6 @@
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -33,6 +34,9 @@ from oms_hub.ingestion.service import (
 )
 from oms_hub.ingestion.staging import StagingService
 from oms_hub.ingestion.worker import IngestionWorker
+from oms_hub.lecture_cards.claude_cli import ClaudeCli
+from oms_hub.lecture_cards.routes import router as lecture_cards_router
+from oms_hub.lecture_cards.service import LectureCardService, lecture_card_search
 from oms_hub.llm.openai import OpenAIProvider
 from oms_hub.llm.repository import LLMSettingsRepository
 from oms_hub.llm.service import LLMService
@@ -291,11 +295,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.catalog_repository = CatalogRepository(database)
     app.state.boards_service = BoardsService(database, clock=boards_clock)
     app.state.boards_sender = AnkiSender()
+    # One worker for both: two matches at once would fight over the local model servers.
+    matching = ThreadPoolExecutor(1, "card-matching")
     app.state.report_service = ReportService(
         app.state.boards_service,
         CardSearch(resolved.data_dir / CARD_COPY_NAME),
         local_models(resolved),
         lambda item_ids: app.state.boards_sender.send(app.state.boards_service, item_ids),
+        submit=matching.submit,
+    )
+    app.state.lecture_cards = LectureCardService(
+        database,
+        resolved,
+        lecture_card_search(resolved),
+        local_models(resolved),
+        ClaudeCli(resolved.claude_path),
+        clock=boards_clock,
+        submit=matching.submit,
     )
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
@@ -349,6 +365,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         name="static",
     )
     app.include_router(router)
+    app.include_router(lecture_cards_router)
     app.include_router(artifact_router)
     app.include_router(material_router)
     app.include_router(process_router)

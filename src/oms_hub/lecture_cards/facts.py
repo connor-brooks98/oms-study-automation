@@ -1,0 +1,121 @@
+"""What Claude returns, and how strongly each fact asks for a card."""
+
+from collections.abc import Collection, Mapping, Sequence
+from enum import IntEnum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from oms_hub.lecture_cards.source import quoted_in
+
+# A fact counts as repeated when the professor comes back to it in this many places.
+REPEATED_PLACES = 3
+
+
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Objective(Answer):
+    id: str
+    text: str
+
+
+class Mark(Answer):
+    kind: Literal["RED", "HIGHLIGHT", "BOLD", "UNDERLINE", "STAMP"]
+    text: str
+
+
+class Fact(Answer):
+    id: str
+    fact: str
+    slides: list[int]
+    objective: str | None
+    direct: bool
+    spoken: str | None
+    mark: Mark | None
+    repeated: list[str]
+    not_needed: str | None
+    queries: list[str]
+
+
+class FactList(Answer):
+    objectives: list[Objective]
+    facts: list[Fact]
+    conflicts: list[str]
+
+
+class SearchAgain(Answer):
+    id: str
+    queries: list[str]
+
+
+class Check(Answer):
+    """Opus's look over Sonnet's list: corrected or missed facts, and new searches."""
+
+    corrected: list[Fact]
+    missed: list[Fact]
+    search_again: list[SearchAgain]
+
+
+class Choice(Answer):
+    """An AnKing note, or a custom card when ``note`` is null."""
+
+    facts: list[str]
+    note: int | None
+    front: str
+    back: list[str]
+    image_note: int | None
+    image_slide: int | None = Field(description="Slide number, or null")
+
+
+class Picks(Answer):
+    choices: list[Choice]
+
+
+class Strength(IntEnum):
+    NONE = 0
+    OBJECTIVE = 1
+    MARKED = 2
+    MARKED_AND_OBJECTIVE = 3
+    SPOKEN = 4
+    SPOKEN_AND_MARKED = 5
+
+
+def strength(fact: Fact, heavy: Collection[str]) -> Strength:
+    if fact.not_needed:
+        return Strength.NONE
+    direct = fact.direct and fact.objective is not None
+    # A stamp is a picture that no check here can see, so it needs the objective too.
+    counts_alone = fact.mark is not None and fact.mark.kind not in {*heavy, "STAMP"}
+    marked = (fact.mark is not None and (direct or counts_alone)) or len(
+        set(fact.repeated)
+    ) >= REPEATED_PLACES
+    if fact.spoken:
+        return Strength.SPOKEN_AND_MARKED if marked else Strength.SPOKEN
+    if marked:
+        return Strength.MARKED_AND_OBJECTIVE if direct else Strength.MARKED
+    return Strength.OBJECTIVE if direct else Strength.NONE
+
+
+def checked(
+    facts: Sequence[Fact],
+    objectives: Collection[str],
+    marked: Mapping[str, str],
+    lecture: Sequence[str],
+) -> dict[str, Fact]:
+    """The facts by id, without any cue or mark that is not really in the lecture."""
+    kept: dict[str, Fact] = {}
+    for fact in facts:
+        mark = fact.mark
+        if mark and mark.kind != "STAMP" and not quoted_in(mark.text, [marked.get(mark.kind, "")]):
+            mark = None
+        kept[fact.id] = fact.model_copy(
+            update={
+                "objective": fact.objective if fact.objective in objectives else None,
+                "mark": mark,
+                "spoken": fact.spoken if quoted_in(fact.spoken or "", lecture) else None,
+                "queries": [text for text in fact.queries if text.strip()][:2] or [fact.fact],
+            }
+        )
+    return kept

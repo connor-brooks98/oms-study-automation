@@ -42,6 +42,8 @@ BOARDS_TABLES = {
 V45_TABLES = {"boards_assessment", "boards_related_suggestion"}
 V46_TABLES = {"boards_dedicated_day_plan"}
 V48_TABLES = {"boards_truelearn_report", "boards_report_miss", "boards_report_match"}
+V49_TABLES = {"lecture_card_deck"}
+LATER_TABLES = V46_TABLES | V48_TABLES | V49_TABLES
 NEW_V46_CONFIG = {
     "dedicated_start_date": "2027-04-13",
     "review_min_per_q": "3.0",
@@ -147,7 +149,7 @@ def test_fresh_database_seeds_default_config(hub_db):
     assert dict(DEFAULT_CONFIG) == rows
 
 
-def test_v43_database_upgrades_to_v48_and_seeds(hub_db):
+def test_v43_database_upgrades_to_v49_and_seeds(hub_db):
     with _connect(hub_db) as connection:
         connection.execute("PRAGMA foreign_keys=OFF")
         for table in BOARDS_TABLES:
@@ -157,7 +159,7 @@ def test_v43_database_upgrades_to_v48_and_seeds(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (48,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
         tables = {
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -282,8 +284,8 @@ def _assessments(path: Path) -> list[tuple]:
         ).fetchall()
 
 
-def test_fresh_database_is_v48_with_assessments_seeded(hub_db):
-    assert LATEST_SCHEMA_VERSION == 48
+def test_fresh_database_is_v49_with_assessments_seeded(hub_db):
+    assert LATEST_SCHEMA_VERSION == 49
     assert _assessments(hub_db) == [
         (
             "TrueLearn Midterm",
@@ -359,7 +361,7 @@ def _v45_metadata() -> MetaData:
     metadata = MetaData()
     _v45_event_table(metadata)
     for name, table in Base.metadata.tables.items():
-        if name not in V46_TABLES | V48_TABLES and name not in metadata.tables:
+        if name not in LATER_TABLES and name not in metadata.tables:
             table.to_metadata(metadata)
     return metadata
 
@@ -393,7 +395,7 @@ def _v44_metadata() -> MetaData:
         ),
     )
     for name, table in Base.metadata.tables.items():
-        if name not in V45_TABLES | V46_TABLES | V48_TABLES and name not in metadata.tables:
+        if name not in V45_TABLES | LATER_TABLES and name not in metadata.tables:
             table.to_metadata(metadata)
     return metadata
 
@@ -453,7 +455,7 @@ def test_v44_database_upgrades_in_place_keeping_blocks_misses_and_queue(tmp_path
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (48,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -654,9 +656,9 @@ def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
 
 
-def test_fresh_database_is_v48_with_plan_table(hub_db):
+def test_fresh_database_is_v49_with_plan_table(hub_db):
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (48,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
         assert _columns(connection, "boards_dedicated_day_plan") == {
             "plan_date",
             "capacity_flag",
@@ -739,7 +741,7 @@ def test_v45_database_upgrades_in_place_to_current(tmp_path):
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (48,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -761,7 +763,7 @@ def test_v45_database_upgrades_in_place_to_current(tmp_path):
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (48,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
         assert _v45_snapshot(connection) == before
         assert dict(connection.execute("SELECT key, value FROM boards_schedule_config")) == config
         assert connection.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall() == schema
@@ -822,7 +824,7 @@ def test_plan_override_constraints_reject_bad_values(hub_db, overrides):
 def test_v47_database_gains_the_report_tables(hub_db):
     with _connect(hub_db) as connection:
         connection.execute("PRAGMA foreign_keys=OFF")
-        for table in V48_TABLES:
+        for table in V48_TABLES | V49_TABLES:
             connection.execute(f"DROP TABLE {table}")
         connection.execute(
             "INSERT INTO boards_anki_queue_item (id, note_id, card_id, created_at)"
@@ -833,8 +835,20 @@ def test_v47_database_gains_the_report_tables(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (48,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
         assert connection.execute("SELECT id, card_id FROM boards_anki_queue_item").fetchall() == [
             ("q1", 11)
         ]
         assert connection.execute("SELECT COUNT(*) FROM boards_report_match").fetchone() == (0,)
+
+
+def test_v48_database_gains_the_lecture_deck_table(hub_db):
+    with _connect(hub_db) as connection:
+        connection.execute("DROP TABLE lecture_card_deck")
+        connection.execute("UPDATE schema_version SET version=48 WHERE id=1")
+
+    _migrate(hub_db)
+
+    with _connect(hub_db) as connection:
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (49,)
+        assert connection.execute("SELECT COUNT(*) FROM lecture_card_deck").fetchone() == (0,)

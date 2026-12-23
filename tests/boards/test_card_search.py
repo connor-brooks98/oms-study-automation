@@ -11,7 +11,6 @@ from pydantic import ValidationError
 from oms_hub.boards.anki_sync import AnkiUnavailable
 from oms_hub.boards.card_search import (
     CARDS_QUERY,
-    SUSPENDED_QUERY,
     CardCopyMissing,
     CardSearch,
     EmptyAnki,
@@ -44,9 +43,9 @@ class CollectionAnki(FakeAnki):
             self.suspended |= set(cards)
 
     def answer(self, action: str, params: dict):
-        if action == "findNotes" and params["query"] == CARDS_QUERY:
+        if action == "findNotes" and params["query"].startswith(CARDS_QUERY):
             return list(self.notes)
-        if action == "findCards" and params["query"] == SUSPENDED_QUERY:
+        if action == "findCards" and params["query"].endswith(") is:suspended"):
             return sorted(self.suspended)
         return super().answer(action, params)
 
@@ -265,7 +264,9 @@ def test_cards_refresh_command_reports_what_it_did(tmp_path, anki, models, monke
     monkeypatch.setattr(cli, "SafeAnkiConnect", anki.client)
     monkeypatch.setattr(cli, "local_models", lambda _: models.client())
     assert cli.boards_cards_refresh(argparse.Namespace()) == 0
-    assert capsys.readouterr().out == "notes=2 embedded=2 removed=0\n"
+    assert capsys.readouterr().out == (
+        "reports: notes=2 embedded=2 removed=0\nlectures: notes=2 embedded=2 removed=0\n"
+    )
     anki.closed = True
     assert cli.boards_cards_refresh(argparse.Namespace()) == 1
     assert "Anki is not open" in capsys.readouterr().err

@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     embedding_model_path: Path | None = None
     judge_model_path: Path | None = None
 
+    # Lecture decks (lecture_cards/claude_cli.py) ask Claude through this command and its
+    # own sign-in. No deck can be built while it is empty.
+    claude_path: Path | None = None
+
     @field_validator("embedding_url", "judge_url")
     @classmethod
     def local_model_on_this_computer(cls, value: str) -> str:
@@ -92,7 +96,9 @@ class Settings(BaseSettings):
             raise ValueError("a local model URL must be http://127.0.0.1:<port>")
         return value.rstrip("/")
 
-    @field_validator("llama_server_path", "embedding_model_path", "judge_model_path")
+    @field_validator(
+        "llama_server_path", "embedding_model_path", "judge_model_path", "claude_path"
+    )
     @classmethod
     def expand_model_path(cls, value: Path | None) -> Path | None:
         return value.expanduser() if value else None

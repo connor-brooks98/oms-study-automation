@@ -1,0 +1,50 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { initialize } = require("../../src/oms_hub/web/static/lecture_cards.js");
+
+const setup = (status, responses) => {
+  let click;
+  const button = { disabled: false, addEventListener: (_, handler) => { click = handler; } };
+  const line = { textContent: "" };
+  const page = { dataset: { lecture: "7", status } };
+  const documentRef = {
+    cookie: "study_hub_csrf=tok%3D",
+    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, ".l1-status": line })[selector],
+  };
+  const seen = { calls: [], reloads: 0, timers: [] };
+  initialize(documentRef, {
+    fetchImpl: async (url, options) => {
+      seen.calls.push([options.method || "GET", url, options.headers?.["X-CSRF-Token"]]);
+      const next = responses.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    location: { reload: () => { seen.reloads += 1; } },
+    setTimer: (handler) => seen.timers.push(handler),
+  });
+  return { ...seen, seen, button, line, click: () => click({ target: button }) };
+};
+const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+
+test("the button starts a build and reloads", async () => {
+  const page = setup("", [reply({ status: "building" }, 202)]);
+  await page.click();
+  assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/cards", "tok="]]);
+  assert.equal(page.seen.reloads, 1);
+  assert.equal(page.seen.timers.length, 0);
+});
+
+test("a refusal is shown and the button works again", async () => {
+  const page = setup("", [reply({ detail: "Upload the slides first." }, 409)]);
+  await page.click();
+  assert.match(page.line.textContent, /Upload the slides first/);
+  assert.equal(page.button.disabled, false);
+  assert.equal(page.seen.reloads, 0);
+});
+
+test("a building page keeps asking, through errors, until the build ends", async () => {
+  const page = setup("building", [new Error("offline"), reply({ status: "building" }), reply({ status: "failed" })]);
+  for (let turn = 0; turn < 3; turn += 1) await page.seen.timers[turn]();
+  assert.equal(page.seen.timers.length, 3);
+  assert.equal(page.seen.reloads, 1);
+});

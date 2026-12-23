@@ -197,8 +197,33 @@ deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstu
 ```
 
 The launch agent refreshes the copy at 03:30 each night. If Anki is closed then,
-the last copy stays in use. `boards-cards.out.log` gets one line per run, for
-example `notes=25951 embedded=12 removed=0`.
+the last copies stay in use. `boards-cards.out.log` gets one line per copy, for
+example `reports: notes=25951 embedded=12 removed=0`.
+
+### Lecture Anki decks (schema version 49)
+
+**Anki deck for this lecture**, on a lecture's page, builds a proposed deck from
+the slides and transcripts of every hour. It writes nothing to Anki. Claude
+Sonnet lists the facts, the embedding model above finds the closest notes, and
+Claude Opus checks the list and chooses. Code then applies the owner's rules
+(December 23, 2026, in `lecture_cards/deck.py`): facts stressed out loud first,
+then marked ones, then those that answer an objective; 60 cards with custom ones
+included, or up to 75 for spoken facts; 10 custom cards, or up to 15 for spoken
+facts. A double lecture gets that room for each hour. The page also lists what did
+not fit and what has no card.
+
+Lectures search their own copy, `anking-lecture-search.db`, which adds the Step 2
+notes. `cards-refresh` updates both copies.
+
+Claude is asked through the `claude` command, with the sign-in it already has:
+
+```bash
+OMS_HUB_CLAUDE_PATH=/opt/homebrew/bin/claude
+```
+
+Each call sends the slides, their pictures and the transcript to Claude. Keep
+`--setting-sources ""` in `claude_cli.py`: without it the owner's Claude Code hooks
+would also save the lecture text to another server.
 
 ## 7. Acceptance (spec §8)
 

@@ -1,0 +1,64 @@
+"""The lecture's Anki deck page. It shows the deck; nothing is sent to Anki."""
+
+from typing import cast
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+
+from oms_hub.lecture_cards.service import DeckNotReady, LectureCardService
+from oms_hub.lecture_groups import lecture_key
+from oms_hub.naming import group_display_title
+from oms_hub.web.csrf import require_form_csrf
+from oms_hub.web.routes import templates
+
+router = APIRouter()
+_NO_STORE = {"Cache-Control": "private, no-store"}
+
+
+def _cards(request: Request) -> LectureCardService:
+    return cast(LectureCardService, request.app.state.lecture_cards)
+
+
+@router.get("/lectures/{lecture_id}/cards", response_class=HTMLResponse)
+def deck_page(request: Request, lecture_id: int) -> Response:
+    repository = request.app.state.catalog_repository
+    lecture = repository.get_lecture(lecture_id)
+    if lecture is None:
+        raise HTTPException(404, "Lecture not found.")
+    if lecture.combined_into_id is not None:
+        return RedirectResponse(f"/lectures/{lecture.combined_into_id}/cards", status_code=303)
+    service = _cards(request)
+    return templates.TemplateResponse(
+        request=request,
+        name="lecture_cards.html",
+        context={
+            "lecture": lecture,
+            "title": group_display_title(
+                [lecture_key(hour) for hour in repository.lecture_group(lecture_id)]
+            ),
+            "state": service.state(lecture_id),
+            "problem": service.problem(lecture_id),
+        },
+        headers=_NO_STORE,
+    )
+
+
+@router.get("/api/lectures/{lecture_id}/cards")
+def deck_status(request: Request, lecture_id: int) -> JSONResponse:
+    state = _cards(request).state(lecture_id)
+    if state is None:
+        raise HTTPException(404, "No deck has been built for this lecture.")
+    return JSONResponse({"status": state.status}, headers=_NO_STORE)
+
+
+@router.post("/api/lectures/{lecture_id}/cards")
+def build_deck(request: Request, lecture_id: int) -> JSONResponse:
+    require_form_csrf(request, None)
+    lecture = request.app.state.catalog_repository.get_lecture(lecture_id)
+    if lecture is None:
+        raise HTTPException(404, "Lecture not found.")
+    try:
+        _cards(request).start(lecture.combined_into_id or lecture.id)
+    except DeckNotReady as error:
+        raise HTTPException(409, str(error)) from error
+    return JSONResponse({"status": "building"}, status_code=202, headers=_NO_STORE)

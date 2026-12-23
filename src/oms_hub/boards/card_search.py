@@ -27,7 +27,6 @@ from oms_hub.boards.local_models import EMBED_BATCH, LocalModels
 # In the Hub's data folder.
 CARD_COPY_NAME = "anking-search.db"
 CARDS_QUERY = "tag:#AK_Step1_v12::*"
-SUSPENDED_QUERY = f"({CARDS_QUERY}) is:suspended"
 EXTRA_CHARS = 1200
 FIRST_AID_CHARS = 300
 _CLOZE = re.compile(r"\{\{c(\d+)::(.*?)(?:::[^{}]*?)?\}\}", re.S)

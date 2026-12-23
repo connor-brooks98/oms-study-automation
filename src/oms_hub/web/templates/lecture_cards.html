@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% macro row(card) %}
+<div class="l1-review">
+  <p>{{ card.text_html | safe }}</p>
+  {% for line in card.back_html %}<p class="l1-hint">- {{ line | safe }}</p>{% endfor %}
+  <p class="l1-hint">{{ card.reason ~ " · " if card.reason }}{{ card.why }} · {{ card.cards }} card{{ "" if card.cards == 1 else "s" }}{{ " · " ~ card.image if card.image }}{{ " · Custom" if card.reason and card.note_id is none }}</p>
+</div>
+{% endmacro %}
+{% block title %}Anki deck · {{ title }} · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Anki deck{% endblock %}
+{% block page_subtitle %}{{ lecture.subject }} · Exam {{ lecture.exam_number }} · {{ title }}{% endblock %}
+{% block topbar_actions %}<a class="btn-outline" href="/lectures/{{ lecture.id }}">Back to lecture</a>{% endblock %}
+{% block content %}
+<div class="hub l1-page" id="lecture-cards" data-lecture="{{ lecture.id }}" data-status="{{ state.status if state else '' }}">
+  {% if state and state.status == "building" %}
+  <p class="l1-note" role="status">Building the deck. This takes several minutes. You can leave this page.</p>
+  {% else %}
+  <section class="card-white" aria-labelledby="deck-build-title">
+    <h2 id="deck-build-title">{{ "Build again" if state and state.deck else "Build the deck" }}</h2>
+    <p class="l1-hint">Claude reads the slides and transcript, then picks AnKing notes for what your professor stressed. Nothing is added to Anki yet.</p>
+    {% if state and state.error %}<p class="l1-note" role="alert">{{ state.error }}</p>{% endif %}
+    {% if state and state.deck and state.outdated %}<p class="l1-note">The slides or transcript changed after this deck was built.</p>{% endif %}
+    {% if problem %}<p class="l1-note">{{ problem }}</p>{% endif %}
+    <div class="l1-actions"><button type="button" class="btn-primary" data-build-deck {{ "disabled" if problem }}>{{ "Build again" if state and state.deck else "Build deck" }}</button></div>
+    <p class="l1-status" role="status" aria-live="polite"></p>
+  </section>
+  {% endif %}
+  {% if state and state.deck %}{% set deck = state.deck %}
+  <section class="card-white" aria-labelledby="deck-notes-title">
+    <h2 id="deck-notes-title">{{ deck.anking_cards + deck.custom_cards }} cards</h2>
+    <p class="l1-hint">{{ deck.anking_cards }} from AnKing and {{ deck.custom_cards }} custom. The deck stops at {{ deck.soft_limit }}, or {{ deck.hard_limit }} for facts your professor stressed out loud.</p>
+    <details class="l1-report-more" open><summary>AnKing notes ({{ deck.notes | length }})</summary>{% for card in deck.notes %}{{ row(card) }}{% endfor %}</details>
+    <details class="l1-report-more" open><summary>Custom card drafts ({{ deck.customs | length }})</summary>{% for card in deck.customs %}{{ row(card) }}{% endfor %}</details>
+  </section>
+  <section class="card-white" aria-labelledby="deck-left-title">
+    <h2 id="deck-left-title">Not in the deck</h2>
+    {% if deck.objectives_without_card %}<p class="l1-note">No card for: {{ deck.objectives_without_card | join("; ") }}</p>{% endif %}
+    <details class="l1-report-more"><summary>Didn't fit ({{ deck.left | length }})</summary>{% for card in deck.left %}{{ row(card) }}{% endfor %}</details>
+    <details class="l1-report-more"><summary>Stressed facts with no card ({{ deck.no_card | length }})</summary>{% for fact in deck.no_card %}<div class="l1-kv"><span>{{ fact }}</span></div>{% endfor %}</details>
+    {% if deck.conflicts %}<details class="l1-report-more"><summary>Transcript and slides disagree ({{ deck.conflicts | length }})</summary>{% for conflict in deck.conflicts %}<div class="l1-kv"><span>{{ conflict }}</span></div>{% endfor %}</details>{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/lecture_cards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

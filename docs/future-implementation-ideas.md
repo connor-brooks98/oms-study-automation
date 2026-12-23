@@ -163,3 +163,11 @@ Decide during implementation: persistence scope for recent study context, final 
 Intent: potentially host the Study Hub on a rented server while keeping account access and exam notebooks available from any computer. Retain the existing worker/provider boundaries; do not implement migration infrastructure now.
 
 Decide when migration resumes: hosting provider, Linux document conversion replacing Windows Office, persistent storage/backups, private access, and supported managed ChatGPT login on the chosen host.
+
+### 2026-12-23 — Lecture Anki decks: start by themselves and reach Anki
+
+**Status:** Not started. The deck page (`docs/operations/level1-hub-rollout.md`) builds on a button and writes nothing to Anki.
+
+Start a deck as soon as a lecture's slides and cleaned transcript are ready, then unsuspend and tag the kept notes and create the custom cards after Connor approves the drafts.
+
+Decide during implementation: which custom cards need approval, the lecture tag for each deck, and how slide figures and AnKing pictures are attached to custom cards.
