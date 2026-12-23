@@ -213,7 +213,7 @@ facts. A double lecture gets that room for each hour. The page also lists what d
 not fit and what has no card.
 
 EPC and OPP decks are written from scratch, since AnKing covers neither course: no
-search, no custom card limit, and the same 60 and 75. A card can name a movement it
+search, no custom card limit, and up to 80 cards for spoken facts instead of 75. A card can name a movement it
 wants as a clip from the prelab video; nothing makes those clips yet.
 
 Lectures search their own copy, `anking-lecture-search.db`, which adds the Step 2

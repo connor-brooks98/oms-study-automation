@@ -12,6 +12,8 @@ from oms_hub.lecture_cards.facts import Choice, Fact, Strength
 
 SOFT_CARDS = 60
 HARD_CARDS = 75
+# EPC and OPP, where every card is custom: more room, but only when it is needed.
+HARD_CARDS_ALL_CUSTOM = 80
 CUSTOM_CARDS = 10
 # Reached only by cards for facts the professor said out loud.
 CUSTOM_CARDS_SPOKEN = 15
@@ -27,8 +29,11 @@ class Limits:
     @classmethod
     def for_hours(cls, hours: int, *, all_custom: bool = False) -> "Limits":
         """A combined lecture gets the same room for each of its hours."""
-        soft, hard = SOFT_CARDS * hours, HARD_CARDS * hours
-        return cls(soft, hard, hard, hard) if all_custom else cls(soft, hard)
+        soft = SOFT_CARDS * hours
+        if not all_custom:
+            return cls(soft, HARD_CARDS * hours)
+        hard = HARD_CARDS_ALL_CUSTOM * hours
+        return cls(soft, hard, customs=hard, customs_spoken=hard)
 
 
 @dataclass(frozen=True)

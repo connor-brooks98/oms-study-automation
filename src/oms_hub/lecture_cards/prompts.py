@@ -101,7 +101,7 @@ WRITE_SYSTEM = f"""Write the Anki cards for one lecture in EPC (clinical skills)
 You get the lecture, its objectives, and its facts from strongest to weakest.
 
 choices: the cards, best first, each with note null. Rank by strength, then by how likely an
-exam asks it. A program stops the deck at 60 cards, or 75 for spoken facts, counting one card
+exam asks it. A program stops the deck at 60 cards, or 80 for spoken facts, counting one card
 for each cloze number. Cover every objective first, then everything stressed, and stop when
 only minor facts are left. Fewer good cards beat a full deck.
 - facts: every fact id the card tests on its front. A fact that shows only on the back is not

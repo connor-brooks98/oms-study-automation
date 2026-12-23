@@ -156,6 +156,9 @@ def test_an_all_custom_deck_has_only_the_deck_limits():
     limits = Limits.for_hours(1, all_custom=True)
     result = deck(facts, [choice(one.id) for one in facts], limits=limits)
     assert len(result.kept) == 60
+    spoken = [fact(f"s{n}", **SPOKEN) for n in range(90)]
+    result = deck(spoken, [choice(one.id) for one in spoken], limits=limits)
+    assert len(result.kept) == 80
 
 
 def test_a_custom_card_counts_once_for_each_cloze_number():
