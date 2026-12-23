@@ -287,6 +287,6 @@ details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;wi
 .l1-report-note .l1-card-row{margin-left:14px;padding:8px 0}
 .l1-report-red{margin-top:12px;font-size:12px}
 .l1-report-red summary{cursor:pointer}
-.l1-decide{display:flex;gap:8px;margin:6px 0 10px}
-.l1-decide button{padding:4px 10px;font-size:12px}
-.l1-decide button[aria-pressed="true"]{border-color:#1550d3;background:#e8efff;color:#1550d3;font-weight:650}
+.l1-report-more>summary{cursor:pointer;font-weight:650}
+.l1-review{padding:12px 0;border-top:1px solid var(--line)}
+.l1-review .l1-actions{margin-top:8px;justify-content:flex-start}

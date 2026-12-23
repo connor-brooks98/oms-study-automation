@@ -295,6 +295,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.boards_service,
         CardSearch(resolved.data_dir / CARD_COPY_NAME),
         local_models(resolved),
+        lambda item_ids: app.state.boards_sender.send(app.state.boards_service, item_ids),
     )
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)

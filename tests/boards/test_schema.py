@@ -41,12 +41,7 @@ BOARDS_TABLES = {
 }
 V45_TABLES = {"boards_assessment", "boards_related_suggestion"}
 V46_TABLES = {"boards_dedicated_day_plan"}
-V48_TABLES = {
-    "boards_truelearn_report",
-    "boards_report_miss",
-    "boards_report_match",
-    "boards_match_decision",
-}
+V48_TABLES = {"boards_truelearn_report", "boards_report_miss", "boards_report_match"}
 NEW_V46_CONFIG = {
     "dedicated_start_date": "2027-04-13",
     "review_min_per_q": "3.0",

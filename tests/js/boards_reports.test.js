@@ -48,14 +48,3 @@ test("a refused request keeps the Hub's own explanation", async () => {
     reports.sendCards(page, async () => reply({ detail: "Reload." }, 409), "r1", [11]), /Reload\./,
   );
 });
-
-test("saveDecision sends the verdict, or null to take it back", async () => {
-  const calls = [];
-  const fetchImpl = async (url, options) => { calls.push([url, JSON.parse(options.body)]); return reply({}); };
-  await reports.saveDecision(page, fetchImpl, "m1", "bad");
-  await reports.saveDecision(page, fetchImpl, "m1", null);
-  assert.deepEqual(calls, [
-    ["/api/boards/report-matches/m1/decision", { decision: "bad" }],
-    ["/api/boards/report-matches/m1/decision", { decision: null }],
-  ]);
-});

@@ -1,6 +1,6 @@
 """TrueLearn report upload, matching status and the card approval page."""
 
-from typing import Annotated, Literal, cast
+from typing import Annotated, cast
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -15,10 +15,6 @@ router = APIRouter()
 
 class CardChoice(BaseModel):
     card_ids: list[int] = Field(min_length=1, max_length=500)
-
-
-class Decision(BaseModel):
-    decision: Literal["good", "bad"] | None
 
 
 class Reword(BaseModel):
@@ -48,13 +44,6 @@ def upload_report(request: Request, report: Annotated[UploadFile, File()]) -> JS
         return _json({"id": service.add(parsed)}, 201)
 
 
-@router.post("/api/boards/practice-topics")
-def match_practice_topics(request: Request) -> JSONResponse:
-    service = _reports(request, mutate=True)
-    with _errors():
-        return _json({"id": service.add_practice()}, 201)
-
-
 @router.get("/api/boards/reports/{report_id}")
 def report_status(request: Request, report_id: str) -> JSONResponse:
     service = _reports(request)
@@ -78,12 +67,12 @@ def queue_report_cards(request: Request, report_id: str, body: CardChoice) -> JS
         return _json({"item_ids": service.queue_cards(report_id, body.card_ids)})
 
 
-@router.post("/api/boards/report-matches/{match_id}/decision")
-def decide_match(request: Request, match_id: str, body: Decision) -> JSONResponse:
+@router.post("/api/boards/report-matches/{match_id}/skip")
+def skip_match(request: Request, match_id: str) -> JSONResponse:
     service = _reports(request, mutate=True)
     with _errors():
-        service.decide(match_id, body.decision)
-        return _json({"decision": body.decision})
+        service.skip(match_id)
+        return _json({"id": match_id})
 
 
 @router.post("/api/boards/report-misses/{miss_id}/search")

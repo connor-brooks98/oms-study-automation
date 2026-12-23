@@ -1,14 +1,16 @@
-"""Match a TrueLearn report's missed topics to suspended AnKing cards, for approval.
+"""Match a TrueLearn report's missed topics to suspended AnKing cards.
 
 A card is green only when Gemma, comparing the closest notes side by side, picks it
 and the meaning search scores it at least ``GREEN_SCORE``. One missed detail must not
 bring in a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question,
 or the best match alone with up to ``CARDS_IN_BEST_NOTE``. A topic that names only a
-subject gets no green at all. Nothing is unsuspended here: chosen cards join the
-Anki queue, and sending is the queue's job.
+subject gets no green at all.
+
+Green cards are sent to Anki as soon as matching ends, with no approval. For the
+questions left without one, the owner is shown the ``REVIEW_LIMIT`` best remaining
+notes to add or skip.
 """
 
-import hashlib
 import json
 import logging
 import threading
@@ -20,18 +22,12 @@ from uuid import uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from oms_hub.boards.anki_sync import PREVIEW_CHARS
+from oms_hub.boards.anki_sync import PREVIEW_CHARS, PullResult
 from oms_hub.boards.card_search import CardCopyMissing, CardSearch, SearchCard, SearchNote
 from oms_hub.boards.clock import to_utc_iso
 from oms_hub.boards.local_models import PICK_LIMIT, LocalModelError, LocalModels
 from oms_hub.boards.models import AnkiQueueItemModel
-from oms_hub.boards.practice_topics import PRACTICE_TOPICS
-from oms_hub.boards.report_models import (
-    MatchDecisionModel,
-    ReportMatchModel,
-    ReportMissModel,
-    TrueLearnReportModel,
-)
+from oms_hub.boards.report_models import ReportMatchModel, ReportMissModel, TrueLearnReportModel
 from oms_hub.boards.service import BoardsConflict, BoardsInvalid, BoardsNotFound, BoardsService
 from oms_hub.boards.truelearn_report import TrueLearnReport, is_broad, search_text
 
@@ -46,6 +42,7 @@ CARDS_IN_BEST_NOTE = 3
 # Gemma compares the closest eight notes, and two more if they score CLOSE_SCORE.
 CLOSE_SCORE = 0.60
 ALWAYS_LISTED = 8
+REVIEW_LIMIT = 10
 INTERRUPTED = "Matching was interrupted. Try again."
 
 
@@ -81,7 +78,11 @@ class MatchOut:
     level: str
     reason: str
     cards: tuple[CardOut, ...]
-    decision: str | None = None
+    skipped: bool
+
+    @property
+    def sent(self) -> bool:
+        return any(card.state for card in self.cards)
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,11 @@ class MissOut:
     def level(self, name: str) -> list[MatchOut]:
         return [match for match in self.matches if match.level == name]
 
+    @property
+    def covered(self) -> bool:
+        """Whether this question's best note is in Anki or on its way."""
+        return bool(self.level("green")) or any(match.sent for match in self.matches[:1])
+
 
 @dataclass(frozen=True)
 class ReportOut:
@@ -108,8 +114,29 @@ class ReportOut:
     status: str
     error: str | None
     created_at: str
-    kind: str
+    sent_note: str | None
     misses: tuple[MissOut, ...] = field(default=())
+
+    @property
+    def added(self) -> list[tuple[MissOut, MatchOut]]:
+        """Each note once, under the first question whose own match it is."""
+        sent = [(miss, match) for miss in self.misses for match in miss.matches if match.sent]
+        sent.sort(key=lambda pair: pair[1].level != "green")
+        first = {match.note_id: (miss, match) for miss, match in reversed(sent)}
+        return sorted(first.values(), key=lambda pair: pair[0].number)
+
+    @property
+    def review(self) -> list[tuple[MissOut, MatchOut]]:
+        """The best note for each question with no card yet, closest first, up to the limit."""
+        best = []
+        for miss in self.misses:
+            if miss.covered or any(match.skipped for match in miss.matches):
+                continue
+            offered = miss.level("orange")
+            if offered:
+                best.append((miss, offered[0]))
+        best.sort(key=lambda pair: -pair[1].score)
+        return best[:REVIEW_LIMIT]
 
 
 def suspended_cards(note: SearchNote) -> list[SearchCard]:
@@ -171,12 +198,14 @@ class ReportService:
         boards: BoardsService,
         search: CardSearch,
         models: LocalModels,
+        send: Callable[[Sequence[str]], PullResult],
         submit: Callable[[Callable[[], None]], object] | None = None,
     ) -> None:
         self._boards = boards
         self._database = boards.database
         self._search = search
         self._models = models
+        self._send = send
         # One worker: two matches at once would start two copies of Gemma.
         self._submit = submit or ThreadPoolExecutor(1, "report-match").submit
         self._active: set[str] = set()
@@ -225,39 +254,6 @@ class ReportService:
             self._start(report_id, None)
         return report_id
 
-    def add_practice(self) -> str:
-        """Match the made-up topics, for judging. The same list again returns the first copy."""
-        fingerprint = hashlib.sha256("\n".join(("practice", *PRACTICE_TOPICS)).encode()).hexdigest()
-        with self._database.session() as session:
-            existing = session.scalar(
-                select(TrueLearnReportModel.id).where(
-                    TrueLearnReportModel.fingerprint == fingerprint
-                )
-            )
-            if existing is not None:
-                return existing
-            report_id = str(uuid4())
-            session.add(
-                TrueLearnReportModel(
-                    id=report_id,
-                    fingerprint=fingerprint,
-                    kind="practice",
-                    title="Practice topics",
-                    question_count=len(PRACTICE_TOPICS),
-                    status="matching",
-                    created_at=self._stamp(),
-                )
-            )
-            session.flush()
-            session.add_all(
-                ReportMissModel(
-                    id=str(uuid4()), report_id=report_id, number=number, topic=topic, query=topic
-                )
-                for number, topic in enumerate(PRACTICE_TOPICS, start=1)
-            )
-        self._start(report_id, None)
-        return report_id
-
     def retry(self, report_id: str) -> None:
         """Match the questions that a failed or interrupted run left out."""
         with self._database.session() as session:
@@ -299,12 +295,6 @@ class ReportService:
                 .order_by(ReportMatchModel.rank)
             ):
                 matches.setdefault(match.miss_id, []).append(match)
-            decisions = {
-                (row.topic, row.note_id): row.decision
-                for row in session.scalars(
-                    select(MatchDecisionModel).where(MatchDecisionModel.kind == report.kind)
-                )
-            }
             by_card, by_note = self._queue_states(
                 session, {match.note_id for rows in matches.values() for match in rows}
             )
@@ -335,7 +325,7 @@ class ReportService:
                                     )
                                     for card_id, label in json.loads(match.cards)
                                 ),
-                                decision=decisions.get((miss.query, match.note_id)),
+                                skipped=match.skipped,
                             )
                             for match in matches.get(miss.id, [])
                         ),
@@ -344,71 +334,55 @@ class ReportService:
                 ),
             )
 
-    # -- decisions --------------------------------------------------------
+    # -- queue ------------------------------------------------------------
 
-    def decide(self, match_id: str, decision: str | None) -> None:
-        """Save whether a note fits its topic; ``None`` takes the decision back."""
+    def skip(self, match_id: str) -> None:
+        """The owner doesn't want this note; stop asking about its question."""
         with self._database.session() as session:
             match = session.get(ReportMatchModel, match_id)
             if match is None:
                 raise BoardsNotFound(match_id)
-            self._decide(session, match, decision)
+            match.skipped = True
 
-    def _decide(self, session: Session, match: ReportMatchModel, decision: str | None) -> None:
-        miss = session.get_one(ReportMissModel, match.miss_id)
-        kind = self._report(session, miss.report_id).kind
-        row = session.scalar(
-            select(MatchDecisionModel).where(
-                MatchDecisionModel.kind == kind,
-                MatchDecisionModel.topic == miss.query,
-                MatchDecisionModel.note_id == match.note_id,
-            )
-        )
-        if decision is None:
-            if row is not None:
-                session.delete(row)
-            return
-        if row is None:
-            row = MatchDecisionModel(
-                id=str(uuid4()), kind=kind, topic=miss.query, note_id=match.note_id
-            )
-            session.add(row)
-        row.decision = decision
-        row.score, row.pick = match.score, match.pick
-        row.card_preview = match.card_preview
-        row.decided_at = self._stamp()
-        session.flush()
-
-    # -- queue ------------------------------------------------------------
+    def _send_greens(self, report_id: str) -> None:
+        """Unsuspend every green card. What Anki misses stays approved in the queue."""
+        note = "The green cards could not be sent. Check the Anki queue."
+        try:
+            cards = [
+                card.card_id
+                for miss in self.detail(report_id).misses
+                for match in miss.level("green")
+                for card in match.cards
+                if card.state is None
+            ]
+            if not cards:
+                return
+            note = self._send(self.queue_cards(report_id, cards)).message()
+        except Exception:
+            logger.exception("Sending a report's green cards failed")
+        with self._database.session() as session:
+            self._report(session, report_id).sent_note = note[:300]
 
     def queue_cards(self, report_id: str, card_ids: Sequence[int]) -> list[str]:
         """Add the chosen cards to the Anki queue; returns the queue items to send.
 
         A card already waiting keeps its queue item, so a repeated or retried
-        send can never add it twice. Cards already in Anki are left out. Choosing
-        a card also saves its note as a good match for the question.
+        send can never add it twice. Cards already in Anki are left out.
         """
         wanted = list(dict.fromkeys(card_ids))
         with self._database.session() as session:
-            if self._report(session, report_id).kind == "practice":
-                raise BoardsConflict("Practice topics never send cards to Anki.")
-            matches = session.scalars(
-                select(ReportMatchModel)
-                .join(ReportMissModel, ReportMissModel.id == ReportMatchModel.miss_id)
-                .where(ReportMissModel.report_id == report_id)
-                .order_by(ReportMissModel.number, ReportMatchModel.rank)
-            ).all()
-            by_card: dict[int, list[ReportMatchModel]] = {}
-            for match in matches:
-                for card_id, _ in json.loads(match.cards):
-                    by_card.setdefault(card_id, []).append(match)
-            notes = {card_id: rows[0].note_id for card_id, rows in by_card.items()}
+            self._report(session, report_id)
+            notes = {
+                card_id: match.note_id
+                for match in session.scalars(
+                    select(ReportMatchModel)
+                    .join(ReportMissModel, ReportMissModel.id == ReportMatchModel.miss_id)
+                    .where(ReportMissModel.report_id == report_id)
+                )
+                for card_id, _ in json.loads(match.cards)
+            }
             if any(card_id not in notes for card_id in wanted):
                 raise BoardsConflict("Some of those cards are no longer listed. Reload.")
-            for card_id in wanted:
-                # A card under two questions does not say which one it was chosen for.
-                if len(by_card[card_id]) == 1:
-                    self._decide(session, by_card[card_id][0], "good")
             stamp = self._stamp()
             items = []
             for card_id in wanted:
@@ -466,6 +440,8 @@ class ReportService:
         except Exception:
             logger.exception("Matching a TrueLearn report failed")
             error = "Matching failed. The Hub's log has the details."
+        if error is None:
+            self._send_greens(report_id)
         try:
             with self._database.session() as session:
                 report = self._report(session, report_id)
@@ -619,6 +595,6 @@ class ReportService:
             status=status,
             error=error,
             created_at=report.created_at,
-            kind=report.kind,
+            sent_note=report.sent_note,
             misses=detail,
         )

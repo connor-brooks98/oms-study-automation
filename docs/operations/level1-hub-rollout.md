@@ -166,14 +166,10 @@ first, as in step 1: older code refuses a version 47 database.
 
 **TrueLearn Reports** takes the PDF report of a finished test, reads the topic
 of each missed question and lists matching suspended AnKing cards as green,
-orange or red. Nothing is ticked, queued or unsuspended until the owner chooses
-cards and presses **Send to Anki**. Question stems and the PDF are not stored.
-
-Sending a card saves its note as a good match for that topic, and **Not a match**
-saves the opposite. **Practice topics** on the same page lists cards for made-up
-topics to judge; it never sends anything. Only decisions marked `practice` in
-`boards_match_decision` may be used to tune or train the matching, because
-TrueLearn's terms do not allow using its content for that.
+orange or red. Green cards are unsuspended as soon as matching ends, opening Anki
+if needed. Like **Send to Anki**, that ignores the daily cap and the overdue
+pause. **Your call** then offers at most 10 notes to add or skip, one for each
+question without a green card. Question stems and the PDF are not stored.
 
 Matching runs on the mini with two local models, through llama.cpp's
 `llama-server`. Set these in `.env`:

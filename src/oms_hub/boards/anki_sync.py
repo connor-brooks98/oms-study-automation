@@ -174,6 +174,34 @@ class PullResult:
     def exit_code(self) -> int:
         return 1 if self.interrupted else 0
 
+    def message(self) -> str:
+        """What a send did, for the page."""
+        cards, active, waiting = self.cards_unsuspended, len(self.already_active), self.waiting
+        if not self.asked:
+            message = "Nothing left to send: these cards were already sent or skipped."
+        elif not self.anki_open:
+            message = (
+                "Anki didn't open on the mini. Your choices are saved, and the cards will be "
+                "unsuspended after it's open."
+            )
+        else:
+            parts = []
+            if cards:
+                parts.append(f"{cards} card{'' if cards == 1 else 's'} unsuspended on the mini.")
+            if active:
+                parts.append(f"{active} match{'' if active == 1 else 'es'} already active.")
+            if waiting:
+                parts.append(
+                    f"{waiting} match{'' if waiting == 1 else 'es'} not done yet; "
+                    "the Hub keeps trying every 15 minutes while Anki is open."
+                )
+            if self.sync_started:
+                parts.append("Now sync Anki on your other computer to get them there.")
+            elif cards:
+                parts.append("Anki on the mini didn't start its sync, so sync it there first.")
+            message = " ".join(parts)
+        return message
+
     def summary(self) -> str:
         if not self.anki_open:
             return "anki=closed"

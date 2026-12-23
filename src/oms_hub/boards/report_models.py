@@ -10,8 +10,6 @@ from oms_hub.models import Base
 
 REPORT_STATUSES = ("matching", "ready", "failed")
 MATCH_LEVELS = ("green", "orange", "red")
-REPORT_KINDS = ("truelearn", "practice")
-DECISIONS = ("good", "bad")
 
 
 def _one_of(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -21,16 +19,10 @@ def _one_of(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
 
 class TrueLearnReportModel(Base):
     __tablename__ = "boards_truelearn_report"
-    __table_args__ = (
-        _one_of("status", REPORT_STATUSES, "ck_boards_report_status"),
-        _one_of("kind", REPORT_KINDS, "ck_boards_report_kind"),
-    )
+    __table_args__ = (_one_of("status", REPORT_STATUSES, "ck_boards_report_status"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
-    kind: Mapped[str] = mapped_column(
-        String(9), default="truelearn", server_default=text("'truelearn'")
-    )
     title: Mapped[str] = mapped_column(String(200))
     completed_on: Mapped[str | None] = mapped_column(String(10), nullable=True)
     question_count: Mapped[int]
@@ -38,6 +30,8 @@ class TrueLearnReportModel(Base):
         String(8), default="matching", server_default=text("'matching'")
     )
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # What happened when the green cards were sent to Anki.
+    sent_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
     created_at: Mapped[str] = mapped_column(String(20))
 
 
@@ -82,36 +76,7 @@ class ReportMatchModel(Base):
     reason: Mapped[str] = mapped_column(String(120))
     card_preview: Mapped[str] = mapped_column(String(300))
     cards: Mapped[str] = mapped_column(Text)
+    skipped: Mapped[bool] = mapped_column(default=False, server_default=text("0"))
 
 
-class MatchDecisionModel(Base):
-    """The owner's verdict on one note for one topic. It outlives a new search.
-
-    ``kind`` says where the topic came from. Only ``practice`` rows may be used
-    to tune or train anything; TrueLearn's terms rule out the others.
-    """
-
-    __tablename__ = "boards_match_decision"
-    __table_args__ = (
-        _one_of("kind", REPORT_KINDS, "ck_boards_match_decision_kind"),
-        _one_of("decision", DECISIONS, "ck_boards_match_decision"),
-        UniqueConstraint("kind", "topic", "note_id", name="uq_boards_match_decision"),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(9))
-    topic: Mapped[str] = mapped_column(String(300))
-    note_id: Mapped[int]
-    decision: Mapped[str] = mapped_column(String(4))
-    score: Mapped[float]
-    pick: Mapped[int | None] = mapped_column(nullable=True)
-    card_preview: Mapped[str] = mapped_column(String(300))
-    decided_at: Mapped[str] = mapped_column(String(20))
-
-
-REPORT_MODELS = (
-    TrueLearnReportModel,
-    ReportMissModel,
-    ReportMatchModel,
-    MatchDecisionModel,
-)
+REPORT_MODELS = (TrueLearnReportModel, ReportMissModel, ReportMatchModel)

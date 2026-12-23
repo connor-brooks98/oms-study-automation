@@ -2,11 +2,18 @@ import pytest
 from selectolax.parser import HTMLParser
 from sqlalchemy import select
 
+from oms_hub.boards.anki_sync import AnkiSender
 from oms_hub.boards.card_search import CardSearch, SearchCard, SearchNote
 from oms_hub.boards.models import AnkiQueueItemModel
-from oms_hub.boards.practice_topics import PRACTICE_TOPICS
-from oms_hub.boards.report_match import Candidate, ReportService, choose
-from oms_hub.boards.report_models import MatchDecisionModel, TrueLearnReportModel
+from oms_hub.boards.report_match import (
+    Candidate,
+    MatchOut,
+    MissOut,
+    ReportOut,
+    ReportService,
+    choose,
+)
+from oms_hub.boards.report_models import TrueLearnReportModel
 from tests.boards.fake_models import FakeModels
 from tests.boards.test_card_search import NOW, CollectionAnki
 from tests.boards.truelearn_pdf import report_pdf
@@ -93,10 +100,17 @@ def reports(boards, models, tmp_path):
     anki.add(2, "Listen for a {{c1::rub}}", [21])
     anki.add(3, "many {{c1::a}} {{c2::b}} {{c3::c}}", [31, 32, 33])
     anki.add(4, "gout {{c1::crystals}}", [41])
+    anki.cards = {1: [11], 2: [21], 3: [31, 32, 33], 4: [41]}
     search = CardSearch(tmp_path / "copy.db")
     search.refresh(anki.client(), models.client(), lambda: NOW)
+    boards.sent = []
+
+    def send(item_ids):
+        boards.sent.append(list(item_ids))
+        return AnkiSender(anki.client()).send(boards.service, item_ids)
+
     boards.reports = ReportService(
-        boards.service, search, models.client(), submit=lambda work: work()
+        boards.service, search, models.client(), send, submit=lambda work: work()
     )
     boards.app.state.report_service = boards.reports
     boards.anki = anki
@@ -148,11 +162,52 @@ def test_upload_to_approval_page(reports):
     assert again.json()["id"] == report_id
 
 
-def test_nothing_reaches_anki_or_the_queue_before_approval(reports):
-    before = len(reports.anki.calls)
+def test_greens_are_added_without_asking_and_nothing_else_is(reports):
+    report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
+    assert reports.anki.suspended == {31, 32, 33, 41}
+    assert _queue(reports) == [(1, 11, "synced"), (2, 21, "synced")]
+    page = _page(reports, f"/boards/reports/{report_id}").text()
+    assert "2 cards unsuspended" in page and "Nothing to check" in page
+    # The same report again, or a retry, adds nothing more.
     _upload(reports, report_pdf(ROWS))
-    assert len(reports.anki.calls) == before
-    assert _queue(reports) == []
+    reports.post(f"/api/boards/reports/{report_id}/retry")
+    assert len(reports.sent) == 1
+
+
+def test_greens_wait_in_the_queue_when_anki_cannot_be_reached(reports, monkeypatch):
+    def fail(item_ids):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(reports.reports, "_send", fail)
+    report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
+    report = reports.reports.detail(report_id)
+    assert report.status == "ready" and "could not be sent" in report.sent_note
+    assert [state for _, _, state in _queue(reports)] == ["pending_approval"] * 2
+
+
+def test_a_question_without_a_green_asks_about_its_best_note(reports, models):
+    models.pick = lambda prompt: "none"
+    report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
+    assert reports.sent == []
+    page = _page(reports, f"/boards/reports/{report_id}")
+    [row] = page.css(".l1-review")
+    assert "sharp" in row.text()
+
+    match_id = row.attributes["data-l1-match"]
+    assert reports.post(f"/api/boards/report-matches/{match_id}/skip").status_code == 200
+    assert not _page(reports, f"/boards/reports/{report_id}").css(".l1-review")
+    assert reports.post("/api/boards/report-matches/nope/skip").status_code == 404
+
+
+def test_at_most_ten_notes_are_offered_closest_first():
+    def miss(number, level, score):
+        match = MatchOut(str(number), number, "p", score, level, "r", (), skipped=False)
+        return MissOut(str(number), number, "t", "q", None, True, (match,))
+
+    misses = [miss(1, "green", 0.9), miss(2, "red", 0.9)]
+    misses += [miss(number, "orange", number / 100) for number in range(50, 65)]
+    report = ReportOut("r", "t", None, 17, 17, "ready", None, "", None, tuple(misses))
+    assert [miss.number for miss, _ in report.review] == list(range(64, 54, -1))
 
 
 def test_chosen_cards_join_the_queue_once(reports):
@@ -162,100 +217,24 @@ def test_chosen_cards_join_the_queue_once(reports):
     first = reports.post(url, json={"card_ids": [11, 32]}).json()["item_ids"]
     again = reports.post(url, json={"card_ids": [11, 32, 32]}).json()["item_ids"]
 
-    assert first == again and len(first) == 2
-    assert _queue(reports) == [(1, 11, "pending_approval"), (3, 32, "pending_approval")]
+    # Card 11 is green, so it is already in Anki.
+    assert first == again and len(first) == 1
+    assert _queue(reports)[-1] == (3, 32, "pending_approval")
     assert reports.post(url, json={"card_ids": [999]}).status_code == 409
 
 
 def test_sending_unsuspends_exactly_the_chosen_cards(reports):
-    from oms_hub.boards.anki_sync import pull_approved_queue
-
     report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
+    reports.app.state.boards_sender = AnkiSender(reports.anki.client())
     url = f"/api/boards/reports/{report_id}/queue"
-    items = reports.post(url, json={"card_ids": [11, 32]}).json()["item_ids"]
-    reports.anki.cards = {1: [11], 3: [31, 32, 33]}
-
-    class Sender:
-        def send(self, service, item_ids):
-            assert item_ids == items
-            with reports.database.session() as session:
-                for item_id in item_ids:
-                    session.get(AnkiQueueItemModel, item_id).status = "approved"
-            return pull_approved_queue(service, reports.anki.client())
-
-    reports.app.state.boards_sender = Sender()
+    items = reports.post(url, json={"card_ids": [32]}).json()["item_ids"]
     response = reports.post("/api/boards/queue/send", json={"item_ids": items})
 
     assert response.status_code == 200, response.text
-    assert reports.anki.suspended == {21, 31, 33, 41}
+    assert reports.anki.suspended == {31, 33, 41}
     page = _page(reports, f"/boards/reports/{report_id}")
     sent = [box.attributes["value"] for box in page.css("input[data-l1-report-card][disabled]")]
-    assert sent == ["11", "32"]
-    assert reports.post(url, json={"card_ids": [11]}).json()["item_ids"] == []
-
-
-def _decisions(client):
-    with client.database.session() as session:
-        return [
-            (row.kind, row.topic, row.note_id, row.decision)
-            for row in session.scalars(
-                select(MatchDecisionModel).order_by(MatchDecisionModel.note_id)
-            )
-        ]
-
-
-def _decide(client, match, decision):
-    return client.post(
-        f"/api/boards/report-matches/{match.id}/decision", json={"decision": decision}
-    )
-
-
-def test_sending_and_rejecting_are_both_saved_and_survive_a_new_search(reports):
-    report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
-    reports.post(f"/api/boards/reports/{report_id}/queue", json={"card_ids": [11]})
-    [miss] = reports.reports.detail(report_id).misses
-    assert _decide(reports, miss.matches[1], "bad").status_code == 200
-    saved = [("truelearn", TOPIC, 1, "good"), ("truelearn", TOPIC, 2, "bad")]
-    assert _decisions(reports) == saved
-
-    reports.reports.reword(miss.id, TOPIC)
-    [miss] = reports.reports.detail(report_id).misses
-    assert [match.decision for match in miss.matches] == ["good", "bad", None, None]
-    pressed = _page(reports, f"/boards/reports/{report_id}").css("[aria-pressed=true]")
-    assert [button.text() for button in pressed] == ["Not a match"]
-
-    _decide(reports, miss.matches[1], None)
-    assert _decisions(reports) == saved[:1]
-    assert _decide(reports, miss.matches[1], "maybe").status_code == 422
-    assert (
-        reports.post(
-            "/api/boards/report-matches/nope/decision", json={"decision": "good"}
-        ).status_code
-        == 404
-    )
-
-
-def test_a_card_under_two_questions_is_not_saved_as_good_for_either(reports):
-    rows = [("Incorrect", f"{TOPIC} / Diagnose"), ("Incorrect", "Pericarditis / Exam / Diagnose")]
-    report_id = _upload(reports, report_pdf(rows)).json()["id"]
-    reports.post(f"/api/boards/reports/{report_id}/queue", json={"card_ids": [11]})
-    assert _decisions(reports) == []
-
-
-def test_practice_topics_are_judged_apart_and_never_sent(reports):
-    report_id = reports.post("/api/boards/practice-topics").json()["id"]
-    assert reports.post("/api/boards/practice-topics").json()["id"] == report_id
-    report = reports.reports.detail(report_id)
-    assert [miss.query for miss in report.misses] == list(PRACTICE_TOPICS)
-
-    page = _page(reports, f"/boards/reports/{report_id}")
-    assert not page.css("input[data-l1-report-card], [data-l1-report-send]")
-    assert "Practice topics" in _page(reports, "/boards/reports").text()
-    refused = reports.post(f"/api/boards/reports/{report_id}/queue", json={"card_ids": [11]})
-    assert refused.status_code == 409 and _queue(reports) == []
-
-    _decide(reports, report.misses[0].matches[0], "good")
-    assert _decisions(reports) == [("practice", PRACTICE_TOPICS[0], 1, "good")]
+    assert sent == ["11", "21", "32"]
 
 
 def test_a_second_question_does_not_repeat_a_green_card(reports):
@@ -264,6 +243,8 @@ def test_a_second_question_does_not_repeat_a_green_card(reports):
     first, second = reports.reports.detail(report_id).misses
     assert [match.note_id for match in first.level("green")] == [1, 2]
     assert second.level("green") == []
+    added = reports.reports.detail(report_id).added
+    assert [(miss.number, match.note_id) for miss, match in added] == [(1, 1), (1, 2)]
     assert second.matches[0].reason == "Already listed under question 1"
 
 
@@ -340,7 +321,11 @@ def test_bad_uploads_and_missing_csrf_are_refused(reports):
 
 def test_without_a_card_copy_the_report_says_so(boards, models, tmp_path):
     boards.app.state.report_service = ReportService(
-        boards.service, CardSearch(tmp_path / "none.db"), models.client(), submit=lambda w: w()
+        boards.service,
+        CardSearch(tmp_path / "none.db"),
+        models.client(),
+        lambda item_ids: pytest.fail("nothing to send"),
+        submit=lambda w: w(),
     )
     report_id = _upload(boards, report_pdf(ROWS)).json()["id"]
     page = _page(boards, f"/boards/reports/{report_id}")
