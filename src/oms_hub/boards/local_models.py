@@ -10,11 +10,14 @@ The score cutoff (``report_match.GREEN_SCORE``) only means something with them:
 changing any of it, or the model files, needs the trial run again.
 """
 
+import random
+import re
 import subprocess
 import time
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
@@ -30,9 +33,11 @@ EMBED_BATCH = 64
 JUDGE_PARALLEL = 4
 PICK_LIMIT = 10
 PICK_EXTRA_CHARS = 200
+QUICK_PASSES = 5
+THINKING_TOKENS = 4000
 START_TIMEOUT_SECONDS = 120.0
 EMBED_FLAGS = ("--embedding", "-np", "16", "-c", "32768", "-b", "2048", "-ub", "2048")
-JUDGE_FLAGS = ("-np", str(JUDGE_PARALLEL), "-c", "16384", "-cram", "0", "--reasoning", "off")
+JUDGE_FLAGS = ("-np", str(JUDGE_PARALLEL), "-c", "32768", "-cram", "0", "--reasoning", "off")
 
 PICK_PROMPT = (
     "You match Anki flashcards to one missed board-exam question. The topic is written "
@@ -47,6 +52,16 @@ _GRAMMAR = 'root ::= "none" | l | l "," l\nl ::= [A-J]'
 
 class LocalModelError(RuntimeError):
     """A local model is not running, could not start, or gave an unusable answer."""
+
+
+@dataclass(frozen=True)
+class Picks:
+    """What Gemma chose from one question's cards, by position in the list it was given."""
+
+    # Its choice after thinking, best first; None means the answer was unusable.
+    thought: tuple[int, ...] | None
+    # For each card, how many quick passes chose it.
+    votes: tuple[int, ...]
 
 
 class LocalModels:
@@ -66,7 +81,7 @@ class LocalModels:
         self._embedding_model = embedding_model
         self._judge_model = judge_model
         # trust_env off: a proxy setting must never carry this text off the computer.
-        self._client = client or httpx.Client(timeout=120.0, trust_env=False)
+        self._client = client or httpx.Client(timeout=600.0, trust_env=False)
 
     @contextmanager
     def embedding_server(self) -> Iterator[None]:
@@ -93,50 +108,69 @@ class LocalModels:
     def embed_queries(self, texts: Sequence[str]) -> NDArray[np.float32]:
         return self._embed([f"task: search result | query: {text}" for text in texts])
 
-    def pick_cards(
-        self, questions: Sequence[tuple[str, Sequence[tuple[str, str]]]]
-    ) -> list[list[int] | None]:
+    def pick_cards(self, questions: Sequence[tuple[str, Sequence[tuple[str, str]]]]) -> list[Picks]:
         """Gemma's choice for each ``(topic, [(card text, card extra), ...])``.
 
         Seeing the cards together lets it tell the tested point from its
-        neighbours. Each answer holds up to two positions in that topic's list,
-        best first; ``None`` means the answer was unusable.
+        neighbours. It answers ``QUICK_PASSES`` times at once, with the cards in a
+        different order each time, and then once after thinking it through.
         """
+        jobs: list[tuple[int, int | None]] = [
+            (question, run) for run in range(QUICK_PASSES) for question in range(len(questions))
+        ]
+        jobs += [(question, None) for question in range(len(questions))]
         with ThreadPoolExecutor(JUDGE_PARALLEL) as pool:
-            return list(pool.map(self._pick, questions))
+            answers = list(pool.map(lambda job: self._pick(questions[job[0]], job[1]), jobs))
+        votes = [[0] * len(cards) for _, cards in questions]
+        thought: list[tuple[int, ...] | None] = [None] * len(questions)
+        for (question, run), answer in zip(jobs, answers, strict=True):
+            if run is None:
+                thought[question] = answer
+            else:
+                for card in answer or ():
+                    votes[question][card] += 1
+        return [Picks(best, tuple(row)) for best, row in zip(thought, votes, strict=True)]
 
-    def _pick(self, question: tuple[str, Sequence[tuple[str, str]]]) -> list[int] | None:
+    def _pick(
+        self, question: tuple[str, Sequence[tuple[str, str]]], run: int | None
+    ) -> tuple[int, ...] | None:
+        """One answer, best first: quick pass ``run``, or the thinking pass for ``None``."""
         topic, cards = question
+        order = list(range(min(len(cards), PICK_LIMIT)))
+        if run:
+            # Seeded, so the same report always gets the same answer.
+            random.Random(f"auto-{topic}-{run}").shuffle(order)
         listed = "\n\n".join(
-            f"{letter}. Card: {text}\nExtra notes: {extra[:PICK_EXTRA_CHARS] or 'none'}"
-            for letter, (text, extra) in zip(_LETTERS, cards, strict=False)
+            f"{letter}. Card: {cards[card][0]}\n"
+            f"Extra notes: {cards[card][1][:PICK_EXTRA_CHARS] or 'none'}"
+            for letter, card in zip(_LETTERS, order, strict=False)
         )
-        body = self._request(
-            "POST",
-            f"{self._judge_url}/v1/chat/completions",
-            {
-                "messages": [
-                    {"role": "system", "content": PICK_PROMPT},
-                    {"role": "user", "content": f"Topic: {topic}\n\n{listed}"},
-                ],
-                "temperature": 0,
-                "max_tokens": 10,
-                "chat_template_kwargs": {"enable_thinking": False},
-                "grammar": _GRAMMAR,
-            },
-        )
+        thinking = run is None
+        request: dict[str, object] = {
+            "messages": [
+                {"role": "system", "content": PICK_PROMPT},
+                {"role": "user", "content": f"Topic: {topic}\n\n{listed}"},
+            ],
+            "temperature": 0,
+            "max_tokens": THINKING_TOKENS if thinking else 10,
+            "chat_template_kwargs": {"enable_thinking": thinking},
+        }
+        if not thinking:
+            request["grammar"] = _GRAMMAR
+        body = self._request("POST", f"{self._judge_url}/v1/chat/completions", request)
         try:
-            answer = str(body["choices"][0]["message"]["content"])
-        except (KeyError, IndexError, TypeError) as error:
+            answer = str(body["choices"][0]["message"].get("content") or "")
+        except (AttributeError, KeyError, IndexError, TypeError) as error:
             raise LocalModelError("Gemma's server gave an unexpected reply.") from error
-        if answer == "none":
-            return []
-        letters = list(dict.fromkeys(answer.split(",")))
-        if any(len(letter) != 1 or letter not in _LETTERS for letter in letters):
+        letters = re.sub(r"[^A-Za-z]", "", answer)
+        if letters.lower() == "none":
+            return ()
+        # Anything but a few letters is unusable, such as thinking that ran out of room.
+        if not re.fullmatch(r"[A-J]{1,3}", letters):
             return None
-        # The grammar allows every letter, even past the end of a short list.
-        picks = [_LETTERS.index(letter) for letter in letters]
-        return [pick for pick in picks if pick < len(cards)]
+        # Gemma can name a letter past the end of a short list.
+        places = [_LETTERS.index(letter) for letter in dict.fromkeys(letters)]
+        return tuple(order[place] for place in places if place < len(order))[:2]
 
     def _embed(self, texts: list[str]) -> NDArray[np.float32]:
         vectors: list[list[float]] = []

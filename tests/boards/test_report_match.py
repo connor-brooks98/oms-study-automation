@@ -22,14 +22,16 @@ TOPIC = "Pericarditis / Pain After MI"
 ROWS = [("Correct", "Gout / Crystals / Other"), ("Incorrect", f"{TOPIC} / Diagnose")]
 
 
-def _candidate(note_id, score, pick=None, cards=1, active=False, checked=True):
+def _candidate(note_id, score, pick=None, cards=1, active=False, checked=True, votes=None):
     note = SearchNote(
         note_id,
         f"note {note_id}",
         "",
         tuple(SearchCard(note_id * 10 + n, "x", not active) for n in range(cards)),
     )
-    return Candidate(note, score, pick, checked)
+    if votes is None:
+        votes = 0 if pick is None else 5
+    return Candidate(note, score, pick, votes, checked)
 
 
 def _levels(query, candidates, listed=None):
@@ -45,12 +47,24 @@ def test_green_needs_both_the_score_and_gemma():
         [
             _candidate(1, 0.9),
             _candidate(2, 0.59),
-            _candidate(3, 0.53, pick=0),
-            _candidate(4, 0.529, pick=1),
+            _candidate(3, 0.5, pick=0),
+            _candidate(4, 0.499, pick=1),
         ],
     ) == [(3, "green"), (4, "orange"), (1, "orange"), (2, "red")]
     [unchecked] = choose(TOPIC, [_candidate(1, 0.9, checked=False)])
     assert unchecked.reason == "Close match that Gemma could not check"
+
+
+def test_green_needs_the_thinking_pass_and_two_quick_ones():
+    assert _levels(
+        TOPIC,
+        [
+            _candidate(1, 0.9, votes=5),
+            _candidate(2, 0.5, votes=1),
+            _candidate(3, 0.8, pick=0, votes=1),
+            _candidate(4, 0.7, pick=1, votes=2),
+        ],
+    ) == [(4, "green"), (3, "orange"), (1, "orange"), (2, "orange")]
 
 
 def test_a_missed_question_gets_two_green_cards_or_one_best_note_of_three():

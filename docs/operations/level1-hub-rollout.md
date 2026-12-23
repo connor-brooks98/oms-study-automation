@@ -182,8 +182,10 @@ OMS_HUB_JUDGE_MODEL_PATH=/path/to/gemma-4-E4B_q4_0-it.gguf
 
 The Hub starts each model only while it is needed, on 127.0.0.1 ports 18931 and
 18932 (`OMS_HUB_EMBEDDING_URL`, `OMS_HUB_JUDGE_URL`). Other addresses are
-refused. The 0.53 cutoff for green belongs to these two files: test it again
-before using other models. A new embedding model also needs a full
+refused. Gemma picks from the closest notes five times quickly and once after
+thinking, and a card is green only when both agree. That takes about 7 minutes
+for 50 missed questions. The rule and its 0.50 cutoff belong to these two files:
+test them again before using other models. A new embedding model also needs a full
 `cards-refresh`.
 
 Cards are searched in `anking-search.db`, a copy in the Hub's data folder that

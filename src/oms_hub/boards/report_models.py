@@ -56,7 +56,7 @@ class ReportMatchModel(Base):
     """An AnKing note offered for a miss.
 
     ``cards`` is JSON: ``[[card id, label], ...]``. ``pick`` is Gemma's order of
-    preference from 0, or null if it passed the note over.
+    preference from 0 after thinking, or null if it passed the note over.
     """
 
     __tablename__ = "boards_report_match"

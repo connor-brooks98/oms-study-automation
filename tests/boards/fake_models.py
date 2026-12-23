@@ -12,10 +12,11 @@ from oms_hub.boards.local_models import LocalModels
 class FakeModels:
     def __init__(self) -> None:
         self.angles: dict[str, float] = {}  # keyword -> angle in degrees from the queries
-        self.pick: Callable[[str], str] = lambda prompt: "A,B"
+        self.pick: Callable[[str], str | None] = self._two_closest
         self.model = "embeddinggemma-300M-Q8_0.gguf"
         self.embedded: list[str] = []
         self.compared: list[str] = []
+        self.asked: list[dict] = []
         self.down: set[int] = set()
 
     def client(self) -> LocalModels:
@@ -46,10 +47,18 @@ class FakeModels:
             return httpx.Response(200, json={"data": rows[::-1]})
         prompt = body["messages"][1]["content"]
         self.compared.append(prompt)
+        self.asked.append(body)
         return httpx.Response(200, json={"choices": [{"message": {"content": self.pick(prompt)}}]})
+
+    def _two_closest(self, prompt: str) -> str:
+        cards = [line for line in prompt.splitlines() if line[1:].startswith(". Card: ")]
+        return ",".join(line[0] for line in sorted(cards, key=self._angle)[:2])
+
+    def _angle(self, text: str) -> float:
+        return next((a for key, a in self.angles.items() if key in text), 90.0)
 
     def _vector(self, text: str) -> list[float]:
         if text.startswith("task: search result | query: "):
             return [2.0, 0.0]
-        angle = next((a for key, a in self.angles.items() if key in text), 90.0)
+        angle = self._angle(text)
         return [math.cos(math.radians(angle)), math.sin(math.radians(angle))]

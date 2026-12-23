@@ -19,7 +19,7 @@
 {% block content %}
 <div class="hub l1-page" id="l1-report" data-report="{{ report.id }}" data-status="{{ report.status }}">
   {% if report.status == "matching" %}
-  <p class="l1-note" role="status">Finding cards. A long report can take several minutes. You can leave this page.</p>
+  <p class="l1-note" role="status">Finding cards. 50 missed questions take about 7 minutes. You can leave this page.</p>
   {% elif report.error %}
   <div class="l1-note" role="alert"><p>{{ report.error }}</p>{% if report.status == "failed" %}<button type="button" class="btn-outline" data-l1-report-retry>Try again</button>{% endif %}</div>
   {% endif %}

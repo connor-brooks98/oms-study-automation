@@ -158,18 +158,41 @@ def test_an_interrupted_embedding_run_picks_up_where_it_stopped(search, anki, mo
 
 
 @pytest.mark.parametrize(
-    ("answer", "picks"),
-    [("B,A", [1, 0]), ("B,B", [1]), ("A,J", [0]), ("none", []), ("maybe", None), ("", None)],
+    ("answer", "thought"),
+    [
+        ("B,A", (1, 0)),
+        ("B,B", (1,)),
+        ("A, J", (0,)),
+        ("None.", ()),
+        ("maybe", None),
+        ("", None),
+        (None, None),
+    ],
 )
-def test_gemma_picks_from_the_cards_it_was_shown(models, answer, picks):
+def test_gemma_picks_from_the_cards_it_was_shown(models, answer, thought):
     models.pick = lambda prompt: answer
     cards = [("Digoxin", "x" * 900), ("Other", "")]
-    assert models.client().pick_cards([("t / p", cards)]) == [picks]
-    assert models.compared == [
+    [picks] = models.client().pick_cards([("t / p", cards)])
+    assert picks.thought == thought
+    assert (
         "Topic: t / p\n\nA. Card: Digoxin\nExtra notes: "
         + "x" * 200
         + "\n\nB. Card: Other\nExtra notes: none"
-    ]
+    ) in models.compared
+
+
+def test_quick_passes_vote_for_the_card_and_not_its_letter(models):
+    def pick(prompt):
+        return next(line[0] for line in prompt.splitlines() if line.endswith("Card: right"))
+
+    models.pick = pick
+    cards = [(name, "") for name in ("w", "x", "right", "y", "z")]
+    [picks] = models.client().pick_cards([("t / p", cards)])
+    assert (picks.thought, picks.votes) == ((2,), (0, 0, 5, 0, 0))
+    assert len(set(models.compared)) > 1
+    thinking = [body["chat_template_kwargs"]["enable_thinking"] for body in models.asked]
+    assert sorted(thinking) == [False] * 5 + [True]
+    assert all(("grammar" in body) != on for body, on in zip(models.asked, thinking, strict=True))
 
 
 @pytest.mark.parametrize(

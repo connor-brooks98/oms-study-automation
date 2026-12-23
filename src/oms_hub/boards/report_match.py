@@ -1,7 +1,8 @@
 """Match a TrueLearn report's missed topics to suspended AnKing cards.
 
 A card is green only when Gemma, comparing the closest notes side by side, picks it
-and the meaning search scores it at least ``GREEN_SCORE``. One missed detail must not
+after thinking, at least ``MIN_VOTES`` of its quick passes pick it too, and the meaning
+search scores it at least ``GREEN_SCORE``. One missed detail must not
 bring in a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question,
 or the best match alone with up to ``CARDS_IN_BEST_NOTE``. A topic that names only a
 subject gets no green at all.
@@ -33,9 +34,10 @@ from oms_hub.boards.truelearn_report import TrueLearnReport, is_broad, search_te
 
 logger = logging.getLogger(__name__)
 
-# From the December 2026 trials on made-up topics: on 70 that were not used for tuning,
-# 67 of 76 green notes taught the tested point. Test any change on fresh topics.
-GREEN_SCORE = 0.53
+# From the December 2026 trials on made-up topics: on 92 that were not used for tuning,
+# 88 of 90 green notes taught the tested point. Test any change on fresh topics.
+GREEN_SCORE = 0.50
+MIN_VOTES = 2
 CARDS_PER_MISS = 2
 # The best match is often one note with three cards. It may be green on its own.
 CARDS_IN_BEST_NOTE = 3
@@ -50,9 +52,15 @@ INTERRUPTED = "Matching was interrupted. Try again."
 class Candidate:
     note: SearchNote
     score: float
-    # Gemma's order of preference from 0, or None if it passed the note over.
+    # Gemma's order of preference from 0 after thinking, or None if it passed the note over.
     pick: int | None
+    # How many quick passes picked it.
+    votes: int = 0
     checked: bool = True
+
+    @property
+    def agreed(self) -> bool:
+        return self.pick is not None and self.votes >= MIN_VOTES
 
 
 @dataclass(frozen=True)
@@ -148,12 +156,12 @@ def suspended_cards(note: SearchNote) -> list[SearchCard]:
 def choose(
     query: str, candidates: Sequence[Candidate], listed: dict[int, int] | None = None
 ) -> list[Choice]:
-    """Give each candidate a level and the reason for it: Gemma's picks first, then by score.
+    """Give each candidate a level and the reason for it, the most likely first.
 
     ``listed`` maps notes already green under another question to its number.
     """
     listed = listed or {}
-    picked = sorted((c for c in candidates if c.pick is not None), key=lambda c: c.pick or 0)
+    picked = sorted((c for c in candidates if c.agreed), key=lambda c: c.pick or 0)
     used = 0
     limit = CARDS_IN_BEST_NOTE
     choices = []
@@ -181,10 +189,12 @@ def choose(
             used += cards
             limit = CARDS_PER_MISS
         choices.append(Choice(candidate, level, reason))
-    for candidate in candidates:
-        if candidate.pick is not None or not suspended_cards(candidate.note):
-            continue
-        if candidate.score < CLOSE_SCORE:
+    rest = [c for c in candidates if not c.agreed and suspended_cards(c.note)]
+    rest.sort(key=lambda c: (c.pick is None, -c.votes, c.pick or 0, -c.score))
+    for candidate in rest:
+        if candidate.pick is not None or candidate.votes:
+            level, reason = "orange", "Gemma was not sure about this one"
+        elif candidate.score < CLOSE_SCORE:
             level, reason = "red", "Probably not what you missed"
         elif not candidate.checked:
             level, reason = "orange", "Close match that Gemma could not check"
@@ -486,9 +496,15 @@ class ReportService:
             )
         with self._database.session() as session:
             for (miss_id, query), notes, picks in zip(work, offered, answers, strict=True):
-                order = {position: pick for pick, position in enumerate(picks or [])}
+                order = {position: pick for pick, position in enumerate(picks.thought or ())}
                 candidates = [
-                    Candidate(note, score, order.get(position), checked=picks is not None)
+                    Candidate(
+                        note,
+                        score,
+                        order.get(position),
+                        picks.votes[position],
+                        checked=picks.thought is not None,
+                    )
                     for position, (note, score) in enumerate(notes)
                 ]
                 self._store(session, report_id, miss_id, query, candidates)
