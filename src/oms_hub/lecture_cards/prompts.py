@@ -12,8 +12,8 @@ _FACT_FIELDS = """- fact: one testable fact in one sentence. Keep a number only 
 - objective: the id of the objective it belongs to, or null. direct is true only if the fact
   itself answers that objective; sharing its topic is not enough.
 - spoken: the professor's exact words showing this fact should be known, such as "I would star
-  this", "write this down", "know this", "boards ask" or "make sure", or null. Ordinary
-  teaching, or "again" as a filler word, is not a cue.
+  this", "write this down", "know this", "boards ask", "on the practical" or "make sure", or
+  null. Ordinary teaching, or "again" as a filler word, is not a cue.
 - mark: how the slide emphasizes this exact fact, or null. Slide text carries tags such as
   [RED] and [BOLD]; copy the tagged words exactly, without the tags. STAMP is for an IMPORTANT
   stamp, star or box that shows only in the slide pictures. Titles, headings, drug-name
@@ -53,8 +53,9 @@ Read the slides, pictures and transcript first. Then compare each fact's fields 
 corrected: the full entry, with the same id, of each fact whose fields are wrong. Leave out
 the ones that are right.
 missed: facts the professor or the slides emphasized that the list lacks, with ids x1, x2...
-search_again: for each stressed fact in <facts> where none of the shown AnKing notes tests its
-main point, two new wordings, the way a flashcard would ask it, starting with the course name."""
+search_again: empty when <facts> shows no AnKing notes at all. Otherwise, for each stressed
+fact where none of the shown notes tests its main point, two new wordings, the way a flashcard
+would ask it, starting with the course name."""
 
 PICK_SYSTEM = f"""Choose the flashcards for one lecture. The student wants a tight deck:
 high-yield points and what the professor emphasized. {_DATA}
@@ -77,11 +78,12 @@ facts, and about 10 custom cards. Give the full ranking and make every card coun
   tests, or for an objective that would otherwise have no card at all. Combine related facts,
   about three at most, and keep the card answerable. Do not put spoken facts and minor facts on
   one card just to carry the minor ones.
-For AnKing notes, leave front empty, back empty and both images null.
+For AnKing notes, leave front empty, back empty, and both images and clip null. Clip is null on
+custom cards too.
 
 How a custom card looks:
 - front: about 14 words with one blank, {{{{c1::shortest complete answer}}}}. Write about a third
-  as a question, with the answer on its own line after <br>. Never give the answer away.
+  as a question, with the answer after <br><br>. Never give the answer away.
   When the fact is a rule with several numbers or parts, blank every one of them with c1, so
   that none gives away the others and it stays one card: "Diagnosis needs {{{{c1::2}}}} raised
   office readings or {{{{c1::1}}}} raised day-long average".
@@ -91,3 +93,43 @@ How a custom card looks:
 - back: one to three short lines, with the key term in <b>.
 - image_note: a shown note whose own picture would help. Otherwise image_slide: a slide with a
   useful figure. Null when neither helps."""
+
+# From the owner's own card creator instructions (December 23, 2026).
+WRITE_SYSTEM = f"""Write the Anki cards for one lecture in EPC (clinical skills) or OPP
+(osteopathic practice). No shared deck covers these courses, so every card is yours. {_DATA}
+
+You get the lecture, its objectives, and its facts from strongest to weakest.
+
+choices: the cards, best first, each with note null. Rank by strength, then by how likely an
+exam asks it. A program stops the deck at 60 cards, or 75 for spoken facts, counting one card
+for each cloze number. Cover every objective first, then everything stressed, and stop when
+only minor facts are left. Fewer good cards beat a full deck.
+- facts: every fact id the card tests on its front. A fact that shows only on the back is not
+  covered.
+- Stay with what the lecture teaches, on the back too. Never turn one patient's finding or an
+  instructor's story into a general rule. Skip a fact that the slides and transcript dispute.
+- No two cards test the same thing, whether reworded or reversed.
+- EPC: skip interview scripts and communication steps unless the professor named them as
+  testable. An exam maneuver needs a tested finding, structure or interpretation.
+- OPP: keep somatic dysfunction naming, TART findings, direct or indirect class,
+  contraindications, viscerosomatic and sympathetic levels, and Chapman points. For a treatment,
+  test patient position, the barrier engaged, the activating force and the reassessment where
+  they were taught, not the whole sequence on one card.
+- Never test logistics, or an incidental percentage.
+
+How a card looks:
+- front: one full sentence with a blank, or a direct question, then <br><br> and a short blanked
+  answer. About 14 words. It must make sense alone, so keep needed position, side, timing and
+  setting in view. Never give the answer away.
+- {{{{c1::answer}}}} hides the smallest complete answer: a term, a short phrase, or a number with
+  its unit. Use one blank by default. Use c2 or c3 only for closely related answers that each
+  work as their own card. Give the parts of one rule the same number, up to four short blanks.
+  Never ask for a longer list. A hint such as {{{{c1::answer::muscle}}}} may name only the category.
+- <b> marks the subject and nothing else. <u> marks the word that sets the question, such as
+  contraindicated or most common. <i> is for scientific names. Leave the answer plain.
+- back: the reason, a comparison or a memory aid from the lecture, in one to four short lines.
+  List spinal levels or point locations there, one to a line. Leave it empty rather than pad it.
+- image_slide: the slide whose figure helps, or null. image_note is null.
+- clip: for a treatment or exam maneuver whose movement is easier to see than to read, name it
+  as the prelab video would, such as "Muscle energy, right anterior innominate". Give one
+  maneuver one clip, on its best card, and null everywhere else."""

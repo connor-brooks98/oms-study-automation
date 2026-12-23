@@ -21,11 +21,14 @@ CUSTOM_CARDS_SPOKEN = 15
 class Limits:
     soft: int = SOFT_CARDS
     hard: int = HARD_CARDS
+    customs: int = CUSTOM_CARDS
+    customs_spoken: int = CUSTOM_CARDS_SPOKEN
 
     @classmethod
-    def for_hours(cls, hours: int) -> "Limits":
+    def for_hours(cls, hours: int, *, all_custom: bool = False) -> "Limits":
         """A combined lecture gets the same room for each of its hours."""
-        return cls(SOFT_CARDS * hours, HARD_CARDS * hours)
+        soft, hard = SOFT_CARDS * hours, HARD_CARDS * hours
+        return cls(soft, hard, hard, hard) if all_custom else cls(soft, hard)
 
 
 @dataclass(frozen=True)
@@ -75,14 +78,14 @@ def build(
     left: list[Left] = []
     used = customs = 0
     for item in items:
-        if item.custom and customs >= (CUSTOM_CARDS_SPOKEN if item.spoken else CUSTOM_CARDS):
+        if item.custom and customs >= (limits.customs_spoken if item.spoken else limits.customs):
             left.append(Left(item, "Over the custom card limit"))
         elif used + item.cards > (limits.hard if item.spoken else limits.soft):
             left.append(Left(item, "The deck was full"))
         else:
             kept.append(item)
             used += item.cards
-            customs += item.custom
+            customs += item.cards if item.custom else 0
     bare = []
     for objective in objectives:
         if any(objective in item.objectives for item in kept):
@@ -125,7 +128,7 @@ def _items(
             if strengths.get(fact, Strength.NONE) is not Strength.NONE
         )
         if choice.note is None:
-            cards = 1 if choice.front.strip() else 0
+            cards = choice.blanks
         else:
             cards = 0 if choice.note in notes else cards_in_note.get(choice.note, 0)
         if not ids or not cards:

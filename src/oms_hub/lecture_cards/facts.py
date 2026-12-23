@@ -1,5 +1,6 @@
 """What Claude returns, and how strongly each fact asks for a card."""
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from enum import IntEnum
 from typing import Literal
@@ -67,6 +68,12 @@ class Choice(Answer):
     back: list[str]
     image_note: int | None
     image_slide: int | None = Field(description="Slide number, or null")
+    clip: str | None = Field(description="Movement to show from the prelab video, or null")
+
+    @property
+    def blanks(self) -> int:
+        """How many cards Anki makes from ``front``: one for each cloze number."""
+        return len(set(re.findall(r"\{\{c([1-9])::", self.front)))
 
 
 class Picks(Answer):

@@ -37,6 +37,7 @@ from oms_hub.lecture_cards.prompts import (
     FACTS_SYSTEM,
     PICK_SYSTEM,
     REVIEW_MODEL,
+    WRITE_SYSTEM,
 )
 from oms_hub.lecture_cards.source import Slides, contact_sheets, cue_snippets, read_slides
 from oms_hub.repositories import CatalogRepository
@@ -48,6 +49,8 @@ LECTURE_COPY_NAME = "anking-lecture-search.db"
 LECTURE_CARDS_QUERY = f"{CARDS_QUERY} OR tag:#AK_Step2_v12::*"
 SHOWN_NOTES = 12
 INTERRUPTED = "Building was interrupted. Try again."
+# AnKing has nothing for these courses, so their decks are written from scratch.
+CUSTOM_COURSES = {"EPC", "OPP"}
 WHY = {
     Strength.SPOKEN_AND_MARKED: "The professor stressed it out loud",
     Strength.SPOKEN: "The professor stressed it out loud",
@@ -55,7 +58,7 @@ WHY = {
     Strength.MARKED: "Marked on the slides or repeated",
     Strength.OBJECTIVE: "Answers an objective",
 }
-_ALLOWED_TAGS = re.compile(r"&lt;(/?(?:b|u|i)|br ?/?)&gt;")
+_ALLOWED_TAGS = re.compile(r"&lt;(/?(?:b|u|i|sub|sup)|br ?/?)&gt;")
 
 
 class DeckNotReady(ValueError):
@@ -70,6 +73,7 @@ class CardOut(BaseModel):
     note_id: int | None = None
     back: list[str] = []
     image: str = ""
+    clip: str = ""
     reason: str = ""
 
     @property
@@ -180,7 +184,8 @@ class LectureCardService:
             return "Upload the slides first."
         if any(transcript is None for transcript in transcripts):
             return "Upload the transcript first."
-        if self._search.refreshed_at() is None:
+        course = self._catalog.lecture_group(lecture_id)[0].subject
+        if course not in CUSTOM_COURSES and self._search.refreshed_at() is None:
             return "The searchable copy of your AnKing cards has not been built yet."
         return None
 
@@ -220,6 +225,7 @@ class LectureCardService:
             self._active.discard(lecture_id)
 
     def _build(self, lecture: _Lecture) -> DeckOut:
+        all_custom = lecture.course in CUSTOM_COURSES
         slides = read_slides(lecture.slides)
         pictures = contact_sheets(lecture.pdf)
         material = _material(lecture, slides)
@@ -229,7 +235,8 @@ class LectureCardService:
         material += "\n\n<objectives>\n" + _lines(goals) + "\n</objectives>"
         facts = checked(found.facts, goals, slides.marked, spoken)
         notes: dict[str, list[SearchNote]] = {}
-        self._search_for(facts, notes)
+        if not all_custom:
+            self._search_for(facts, notes)
 
         check = self._claude.ask(
             REVIEW_MODEL,
@@ -245,21 +252,22 @@ class LectureCardService:
             for entry in check.search_again
             if entry.id in facts and any(text.strip() for text in entry.queries)
         }
-        self._search_for({key: changed[key] for key in changed if key not in notes}, notes)
-        self._search_for(again, notes)
+        if not all_custom:
+            self._search_for({key: changed[key] for key in changed if key not in notes}, notes)
+            self._search_for(again, notes)
 
         strengths = {key: strength(fact, slides.heavy) for key, fact in facts.items()}
         if not any(strengths.values()):
             raise ClaudeError("Claude found no stressed facts or objectives in this lecture.")
         picks = self._claude.ask(
             REVIEW_MODEL,
-            PICK_SYSTEM,
+            WRITE_SYSTEM if all_custom else PICK_SYSTEM,
             f"{material}\n\n{_fact_lines(facts, notes, slides.heavy)}",
             Picks,
             pictures,
         )
         shown = {note.note_id: note for listed in notes.values() for note in listed}
-        limits = Limits.for_hours(lecture.hours)
+        limits = Limits.for_hours(lecture.hours, all_custom=all_custom)
         deck = build(
             facts,
             strengths,
@@ -419,6 +427,7 @@ def _shown_deck(
             facts=[facts[fact].fact for fact in item.facts],
             note_id=choice.note,
             image=image,
+            clip=(choice.clip or "") if choice.note is None else "",
             reason=reason,
         )
 

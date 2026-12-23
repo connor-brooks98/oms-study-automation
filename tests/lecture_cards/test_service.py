@@ -12,6 +12,7 @@ from oms_hub.lecture_cards.facts import Check, FactList, Mark, Objective, Picks,
 from oms_hub.lecture_cards.models import LectureDeckModel
 from oms_hub.lecture_cards.service import INTERRUPTED, LectureCardService, card_html
 from oms_hub.lecture_cards.service import lecture_card_search as card_search
+from oms_hub.models import LectureModel
 from tests.boards.fake_models import FakeModels
 from tests.boards.test_card_search import CollectionAnki
 from tests.lecture_cards.test_deck import choice, fact
@@ -162,6 +163,22 @@ def test_a_combined_lecture_needs_and_uses_both_transcripts(hub, tmp_path):
     state = _build(hub)
     assert "The second hour." in claude.asked[0][1]
     assert (state.deck.soft_limit, state.deck.hard_limit) == (120, 150)
+
+
+def test_opp_and_epc_decks_are_written_without_anking(hub, monkeypatch):
+    app, ids, claude, _ = hub
+    with app.state.database.session() as session:
+        session.get(LectureModel, ids[0]).subject = "OPP"
+    monkeypatch.setattr(app.state.lecture_cards, "_search", None)
+    drafts = [
+        choice("f1").model_copy(update={"clip": "Rib raising", "image_note": 2}),
+        choice("x1", 1),
+    ]
+    claude.answers[Picks] = Picks(choices=drafts)
+    state = _build(hub)
+    assert (state.status, state.deck.anking_cards, state.deck.custom_cards) == ("ready", 0, 1)
+    assert (state.deck.customs[0].clip, state.deck.customs[0].image) == ("Rib raising", "")
+    assert "- note" not in claude.asked[-1][1]
 
 
 def test_a_new_transcript_marks_the_deck_outdated(hub):

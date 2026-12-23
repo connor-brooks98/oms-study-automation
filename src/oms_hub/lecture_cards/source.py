@@ -32,6 +32,7 @@ _CUES = re.compile(
     r"|make sure|I(?:'d| would) (?:star|know|write|ask)"
     r"|I (?:might|could|may|will|can|love to|like to) (?:ask|test)"
     r"|on (?:the|your|an|this) (?:exam|test|board)|\bexams?\b|\bboards?\b|step 1|comlex"
+    r"|\bpracticals?\b"
     r"|test question|question (?:on|about)|remember|don.t forget|important|high.?yield"
     r"|key (?:point|thing)|take.?home|classic|buzz|underline|highlight|pay attention"
     r"|(?:don.t|do not) (?:need|have) to|(?:won.t|not (?:going to|gonna)) (?:ask|test|be)"

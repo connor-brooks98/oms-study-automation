@@ -26,6 +26,7 @@ def choice(name, note=None):
         back=[],
         image_note=None,
         image_slide=None,
+        clip=None,
     )
 
 
@@ -148,3 +149,22 @@ def test_invented_and_repeated_notes_are_ignored():
 
 def test_a_double_lecture_has_room_for_both_hours():
     assert Limits.for_hours(2) == Limits(soft=120, hard=150)
+
+
+def test_an_all_custom_deck_has_only_the_deck_limits():
+    facts = [fact(f"m{n}", **MARKED) for n in range(70)]
+    limits = Limits.for_hours(1, all_custom=True)
+    result = deck(facts, [choice(one.id) for one in facts], limits=limits)
+    assert len(result.kept) == 60
+
+
+def test_a_custom_card_counts_once_for_each_cloze_number():
+    def written(front):
+        return choice("a").model_copy(update={"front": front})
+
+    facts = [fact("a", **MARKED)]
+    rule = written("Needs {{c1::2}} major or {{c1::5}} minor")
+    pair = written("{{c1::Flexion}} engages {{c2::T1}}")
+    assert deck(facts, [rule]).kept[0].cards == 1
+    assert deck(facts, [pair]).kept[0].cards == 2
+    assert deck(facts, [written("No blank at all")]).kept == ()
