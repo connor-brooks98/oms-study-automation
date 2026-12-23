@@ -51,6 +51,12 @@
     {% if missed and missed.items %}
     {% set matched = missed.items | selectattr("matches") | list %}
     <h3 style="margin-top:14px">{{ missed.items | length }} logged · {{ matched | length }} matched to AnKing</h3>
+    {% if matched %}
+    <div class="l1-form-foot" id="l1-anki-send" data-l1-note-ids="{{ missed.items | map(attribute="matches") | sum(start=[]) | map(attribute="note_id") | unique | join(",") }}">
+      <p class="l1-status" role="status" aria-live="polite"></p>
+      <div class="l1-actions"><button type="button" class="btn-outline" data-l1-anki-copy>Copy card list</button><button type="button" class="btn-primary" data-l1-anki-send>Send to Anki</button></div>
+    </div>
+    {% endif %}
     {% for item in missed.items %}
     <form class="l1-missed" data-l1-missed="{{ item.id }}">
       <div><strong>QID {{ item.raw_qid }}</strong><p class="l1-hint">{% if item.matches %}{{ item.matches | length }} AnKing card{{ "" if item.matches | length == 1 else "s" }}{% else %}No AnKing match{% endif %}</p></div>

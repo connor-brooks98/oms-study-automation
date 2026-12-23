@@ -141,7 +141,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "base-uri 'none'; "
-                "connect-src 'self'; "
+                # AnkiConnect on the viewer's own computer, for "Send to Anki".
+                "connect-src 'self' http://127.0.0.1:8765; "
                 "font-src 'self' https://fonts.gstatic.com; "
                 "form-action 'self'; "
                 "frame-ancestors 'none'; "

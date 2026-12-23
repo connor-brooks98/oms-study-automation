@@ -737,3 +737,35 @@ def test_booked_date_can_be_left_empty_to_clear_it(boards):
     booked = page.css_first("form[data-l1-booked]")
     assert "required" not in booked.css_first('input[name="booked_exam_date"]').attributes
     assert "Leave it empty to clear a cancelled booking." in booked.text()
+
+
+def test_log_and_queue_pages_offer_the_matched_notes_to_anki(boards):
+    page = _page(boards, "/boards/log")
+    assert page.css_first("#l1-anki-send") is None
+    block_id = _seed(boards)
+    boards.service.upsert_anking_index(
+        [
+            AnkingIndexRow(
+                provider="truelearn",
+                raw_qid=qid,
+                note_id=note_id,
+                card_preview=None,
+                source_tag=f"#AK_Step1_v12::#COMBANK::{qid}",
+                snapshot_date=date(2027, 1, 1),
+            )
+            for qid, note_id in (("0102", 9001), ("0102", 9002))
+        ]
+    )
+
+    log = _page(boards, f"/boards/log?block={block_id}")
+    queue = _page(boards, "/boards/queue")
+
+    assert log.css_first("#l1-anki-send").attributes["data-l1-note-ids"] == "9001,9002"
+    assert log.css_first("[data-l1-anki-send]") is not None
+    assert queue.css_first("[data-l1-card]").attributes["data-l1-note"] == "9001"
+    assert "disabled" not in queue.css_first("[data-l1-queue-anki]").attributes
+
+
+def test_pages_may_only_reach_the_hub_and_local_anki(boards):
+    policy = boards.get("/boards/log").headers["content-security-policy"]
+    assert "connect-src 'self' http://127.0.0.1:8765; " in policy

@@ -141,6 +141,25 @@ Each run writes one summary line to
 `overdue=12 paused=no synced=2 already_active=1 failed=0`); the export writes
 to `boards-export.out.log`.
 
+### Send to Anki
+
+**Send to Anki** on the Block Logger (a block's matched cards) and on the Anki
+Queue (the ticked cards, or all of them if none is ticked) opens Anki's Browse
+window on the suspended cards, ready to unsuspend by hand. It does not change
+any card or queue item, so the 10-a-day cap does not apply to it.
+
+- The page calls AnkiConnect at `127.0.0.1:8765` on **the computer the page is
+  open on**, not on the mini. That computer needs Anki open, the AnkiConnect
+  add-on, and a synced copy of the collection.
+- The first time, Chrome asks to allow access to apps on this device, and Anki
+  asks whether to trust the Hub's address. Choosing Yes in Anki adds the address
+  to AnkiConnect's `webCorsOriginList`, which lets Hub pages use every
+  AnkiConnect action. The Hub's own code calls only `requestPermission` and
+  `guiBrowse` from the page.
+- The page cannot start Anki. If Anki is closed, or the browser refuses the
+  call, the page shows the search (`nid:…`) to paste into Browse instead.
+  **Copy card list** gives the same search.
+
 ## 7. Acceptance (spec §8)
 
 Use a test block, then delete it from Block History afterwards.
