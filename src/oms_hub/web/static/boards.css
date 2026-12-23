@@ -279,3 +279,11 @@ details.l1-blueprint>summary{cursor:pointer;color:var(--blue);font-weight:600;wi
 /* ---- MVP 3: calendar card and suggested events ----------------------------- */
 .l1-calendar-sync{font-size:13px;font-weight:650;color:var(--ink-strong)}
 .l1-stale{font-weight:600}
+
+/* TrueLearn report approval */
+.l1-report-level{margin-top:12px}
+.l1-report-note{padding-top:12px}
+.l1-report-note>strong{display:block;font-size:12px}
+.l1-report-note .l1-card-row{margin-left:14px;padding:8px 0}
+.l1-report-red{margin-top:12px;font-size:12px}
+.l1-report-red summary{cursor:pointer}

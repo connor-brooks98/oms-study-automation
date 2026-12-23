@@ -9,13 +9,16 @@ import uvicorn
 
 from oms_hub.app import create_app
 from oms_hub.boards.anki_sync import (
+    AnkiError,
     AnkiUnavailable,
     SafeAnkiConnect,
     export_anking_index,
     pull_approved_queue,
 )
+from oms_hub.boards.card_search import CARD_COPY_NAME, CardSearch, EmptyAnki
 from oms_hub.boards.clock import EASTERN, utc_now
 from oms_hub.boards.ics import MAX_FEED_BYTES, parse_feed
+from oms_hub.boards.local_models import LocalModelError, local_models
 from oms_hub.boards.related import suggest_related
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
@@ -60,6 +63,23 @@ def boards_anki_export(args: argparse.Namespace) -> int:
         print(f"Anki is not open; the QID index is unchanged ({error}).", file=sys.stderr)
         return 1
     print(f"indexed={count}")
+    return 0
+
+
+def boards_cards_refresh(args: argparse.Namespace) -> int:
+    """Nightly: copy the AnKing notes from Anki so reports can be matched without it."""
+    del args
+    settings = Settings()
+    search = CardSearch(settings.data_dir / CARD_COPY_NAME)
+    try:
+        result = search.refresh(SafeAnkiConnect(), local_models(settings), utc_now)
+    except AnkiUnavailable as error:
+        print(f"Anki is not open; the card copy is unchanged ({error}).", file=sys.stderr)
+        return 1
+    except (AnkiError, LocalModelError, EmptyAnki) as error:
+        print(f"The card copy was not finished: {error}", file=sys.stderr)
+        return 1
+    print(f"notes={result.notes} embedded={result.embedded} removed={result.removed}")
     return 0
 
 
@@ -312,6 +332,8 @@ def build_parser() -> argparse.ArgumentParser:
     boards_commands = boards.add_subparsers(required=True)
     anki_export = boards_commands.add_parser("anki-export")
     anki_export.set_defaults(handler=boards_anki_export)
+    cards_refresh = boards_commands.add_parser("cards-refresh")
+    cards_refresh.set_defaults(handler=boards_cards_refresh)
     anki_pull = boards_commands.add_parser("anki-pull")
     anki_pull.set_defaults(handler=boards_anki_pull)
     calendar_url = boards_commands.add_parser("calendar-url")

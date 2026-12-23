@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Level 1 Hub: oms-hub boards cards-refresh. Nightly (03:30): refresh the searchable copy of the AnKing cards.
+  Install with: deploy/macos/install-launch-agent.sh <checkout> com.omsstudy.boards-cards
+  Reads AnkiConnect on 127.0.0.1:8765 and runs EmbeddingGemma locally; leaves the copy as it is when Anki is closed.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.omsstudy.boards-cards</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@HUB_ROOT@/.venv/bin/oms-hub</string>
+    <string>boards</string>
+    <string>cards-refresh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@HUB_ROOT@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/OMSStudyHub/boards-cards.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/OMSStudyHub/boards-cards.err.log</string>
+</dict>
+</plist>

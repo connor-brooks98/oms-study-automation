@@ -2,6 +2,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator, model_validator
@@ -68,6 +69,33 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.2"
     openai_input_usd_per_million: float = Field(default=2.50, ge=0)
     openai_output_usd_per_million: float = Field(default=15.00, ge=0)
+
+    # TrueLearn report matching (boards/local_models.py). The Hub starts a server
+    # only when none answers at its URL and both the server and model paths are set.
+    embedding_url: str = "http://127.0.0.1:18931"
+    judge_url: str = "http://127.0.0.1:18932"
+    llama_server_path: Path | None = None
+    embedding_model_path: Path | None = None
+    judge_model_path: Path | None = None
+
+    @field_validator("embedding_url", "judge_url")
+    @classmethod
+    def local_model_on_this_computer(cls, value: str) -> str:
+        """Card and topic text must not leave the computer."""
+        address = urlsplit(value)
+        if (
+            address.scheme != "http"
+            or address.hostname not in {"127.0.0.1", "localhost", "::1"}
+            or address.port is None
+            or address.username is not None
+        ):
+            raise ValueError("a local model URL must be http://127.0.0.1:<port>")
+        return value.rstrip("/")
+
+    @field_validator("llama_server_path", "embedding_model_path", "judge_model_path")
+    @classmethod
+    def expand_model_path(cls, value: Path | None) -> Path | None:
+        return value.expanduser() if value else None
 
     @field_validator("data_dir")
     @classmethod

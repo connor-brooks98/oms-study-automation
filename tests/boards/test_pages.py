@@ -211,6 +211,7 @@ def test_level1_nav_links_both_mvp2_pages(boards):
     assert [link.attributes["href"] for link in subnav.css("a")] == [
         "/boards",
         "/boards/log",
+        "/boards/reports",
         "/boards/queue",
         "/boards/analytics",
         "/boards/assessments",

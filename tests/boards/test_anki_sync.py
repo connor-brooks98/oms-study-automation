@@ -251,7 +251,11 @@ def test_pull_records_only_processed_items_when_anki_drops_midway(boards):
 
 @pytest.mark.parametrize(
     ("label", "command"),
-    [("com.omsstudy.boards-pull", "anki-pull"), ("com.omsstudy.boards-export", "anki-export")],
+    [
+        ("com.omsstudy.boards-pull", "anki-pull"),
+        ("com.omsstudy.boards-export", "anki-export"),
+        ("com.omsstudy.boards-cards", "cards-refresh"),
+    ],
 )
 def test_boards_launch_agents_run_the_local_commands(label, command):
     import plistlib
@@ -265,6 +269,8 @@ def test_boards_launch_agents_run_the_local_commands(label, command):
     assert "KeepAlive" not in agent
     if command == "anki-pull":
         assert agent["StartInterval"] == 900
+    elif command == "cards-refresh":
+        assert agent["StartCalendarInterval"] == {"Hour": 3, "Minute": 30}
     else:
         assert agent["StartCalendarInterval"] == {"Day": 1, "Hour": 4, "Minute": 0}
 

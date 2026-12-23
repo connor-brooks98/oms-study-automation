@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% block title %}TrueLearn Reports · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}TrueLearn Reports{% endblock %}
+{% block page_subtitle %}Level 1 Hub · Match missed topics to AnKing cards{% endblock %}
+{% block topbar_actions %}{% endblock %}
+{% block content %}
+<div class="hub l1-page">
+  <section class="card-white" aria-labelledby="l1-upload-title">
+    {{ l1.heading("Add a report") }}
+    <form id="l1-report-form">
+      <div class="l1-form-foot">
+        <label class="l1-field">TrueLearn report (PDF)<input type="file" name="report" accept="application/pdf,.pdf" required></label>
+        <button type="submit" class="btn-primary">Find cards</button>
+      </div>
+      <p class="l1-status" role="status" aria-live="polite"></p>
+    </form>
+    <p class="l1-hint">In TrueLearn, open the finished test and download its report. Study Hub keeps only the topics you missed, not the questions or the PDF.</p>
+    <p class="l1-hint">AnKing cards last copied for searching: {{ cards_refreshed }}</p>
+  </section>
+  <section class="card-white" aria-labelledby="l1-reports-title">
+    <h2 id="l1-reports-title">Reports</h2>
+    {% for report in reports %}
+    <div class="l1-kv"><span><a class="text-link" href="/boards/reports/{{ report.id }}">{{ report.title }}</a><span class="l1-hint">{% if report.completed_on %} · {{ report.completed_on }}{% endif %} · {{ report.miss_count }} missed of {{ report.question_count }}</span></span>{% if report.status == "matching" %}{{ l1.pill("Finding cards", "blue") }}{% elif report.status == "failed" %}{{ l1.pill("Needs a retry", "amber") }}{% else %}{{ l1.pill("Ready", "green") }}{% endif %}</div>
+    {% else %}
+    <p class="empty-state">No reports yet.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards_reports.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

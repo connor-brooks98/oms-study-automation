@@ -12,7 +12,11 @@ from starlette.responses import Response
 from oms_hub import __version__
 from oms_hub.boards.anki_sync import AnkiSender
 from oms_hub.boards.assessments import AssessmentsService
+from oms_hub.boards.card_search import CARD_COPY_NAME, CardSearch
 from oms_hub.boards.clock import utc_now as boards_clock
+from oms_hub.boards.local_models import local_models
+from oms_hub.boards.report_match import ReportService
+from oms_hub.boards.report_routes import router as boards_report_router
 from oms_hub.boards.routes import router as boards_router
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings, get_settings
@@ -287,6 +291,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.catalog_repository = CatalogRepository(database)
     app.state.boards_service = BoardsService(database, clock=boards_clock)
     app.state.boards_sender = AnkiSender()
+    app.state.report_service = ReportService(
+        app.state.boards_service,
+        CardSearch(resolved.data_dir / CARD_COPY_NAME),
+        local_models(resolved),
+    )
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(
@@ -347,6 +356,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(upload_router)
     app.include_router(quarantine_router)
     app.include_router(boards_router)
+    app.include_router(boards_report_router)
 
     def health_payload(status: str, reason: str | None = None) -> dict[str, object]:
         payload: dict[str, object] = {

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "boards_macros.html" as l1 %}
+{% macro card_box(card, level, text, hint) %}
+<label class="l1-card-row"><input type="checkbox" value="{{ card.card_id }}" data-l1-report-card="{{ level }}" {{ "disabled" if card.state in ("synced", "already_active") }}><span><strong>{{ text }}</strong><span class="l1-hint">{{ hint }}</span></span>{% if card.state in ("synced", "already_active") %}{{ l1.pill("In Anki", "green") }}{% elif card.state %}{{ l1.pill("Waiting for Anki", "amber") }}{% endif %}</label>
+{% endmacro %}
+{% macro match_row(match) %}
+{% if match.cards | length == 1 %}{{ card_box(match.cards[0], match.level, match.preview, match.reason) }}
+{% elif not match.cards %}<div class="l1-kv"><span>{{ match.preview }}</span>{{ l1.pill(match.reason, "green") }}</div>
+{% else %}
+<div class="l1-report-note" role="group" aria-label="{{ match.preview }}"><strong>{{ match.preview }}</strong><span class="l1-hint">{{ match.reason }}</span>
+{% for card in match.cards %}{{ card_box(card, match.level, "Asks for: " ~ card.label, "") }}{% endfor %}</div>
+{% endif %}
+{% endmacro %}
+{% block title %}{{ report.title }} · Level 1 Hub · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}{{ report.title }}{% endblock %}
+{% block page_subtitle %}Level 1 Hub · {{ report.miss_count }} missed of {{ report.question_count }}{% endblock %}
+{% block topbar_actions %}<a class="btn-outline" href="/boards/reports">All reports</a>{% endblock %}
+{% block content %}
+<div class="hub l1-page" id="l1-report" data-report="{{ report.id }}" data-status="{{ report.status }}">
+  {% if report.status == "matching" %}
+  <p class="l1-note" role="status">Finding cards. A long report can take several minutes. You can leave this page.</p>
+  {% elif report.error %}
+  <div class="l1-note" role="alert"><p>{{ report.error }}</p>{% if report.status == "failed" %}<button type="button" class="btn-outline" data-l1-report-retry>Try again</button>{% endif %}</div>
+  {% endif %}
+  <section class="card-white">
+    <div class="l1-heading"><div><h2>Choose cards</h2><p class="l1-hint">{{ queue.remaining_today }} of your {{ queue.daily_card_cap }} daily cards are left. Sending more is allowed.</p></div>
+      <div class="l1-actions"><button type="button" class="btn-outline" data-l1-greens>Select all greens</button><button type="button" class="btn-primary" data-l1-report-send disabled>Send to Anki</button></div></div>
+    <p class="l1-status" id="l1-report-status" role="status" aria-live="polite"></p>
+    {% for miss in report.misses %}
+    <section class="l1-group" aria-label="Question {{ miss.number }}">
+      <div class="l1-kv"><span><strong>Question {{ miss.number }}</strong> · {{ miss.topic }}</span>{% if miss.level("green") %}{{ l1.pill("Confident", "green") }}{% elif miss.level("orange") %}{{ l1.pill("Check these", "amber") }}{% elif miss.matched %}{{ l1.pill("No good match", "red") }}{% else %}{{ l1.pill("Not searched yet") }}{% endif %}</div>
+      {% for level, name, tone in (("green", "Green", "green"), ("orange", "Orange", "amber")) %}{% if miss.level(level) %}
+      <h3 class="l1-report-level">{{ l1.pill(name, tone) }}</h3>
+      {% for match in miss.level(level) %}{{ match_row(match) }}{% endfor %}
+      {% endif %}{% endfor %}
+      {% if miss.level("red") %}
+      <details class="l1-report-red"><summary>{{ l1.pill("Red", "red") }} {{ miss.level("red") | length }} unlikely</summary>
+        {% for match in miss.level("red") %}{{ match_row(match) }}{% endfor %}
+      </details>
+      {% endif %}
+      {% if report.status != "matching" and miss.matched %}
+      <form data-l1-reword="{{ miss.id }}"><div class="l1-form-foot"><label class="l1-field">Search with different words<input type="text" name="query" maxlength="300" required value="{{ miss.query }}"></label><button type="submit" class="btn-outline">Search again</button></div><p class="l1-status" role="status" aria-live="polite"></p></form>
+      {% endif %}
+    </section>
+    {% else %}
+    <p class="empty-state">You didn't miss any questions on this test.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/boards_reports.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

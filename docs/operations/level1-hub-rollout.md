@@ -162,6 +162,40 @@ is open. The Hub does it on the mini:
 The upgrade from version 46 adds the `card_id` column in place. Back up `hub.db`
 first, as in step 1: older code refuses a version 47 database.
 
+### TrueLearn reports (schema version 48)
+
+**TrueLearn Reports** takes the PDF report of a finished test, reads the topic
+of each missed question and lists matching suspended AnKing cards as green,
+orange or red. Nothing is ticked, queued or unsuspended until the owner chooses
+cards and presses **Send to Anki**. Question stems and the PDF are not stored.
+
+Matching runs on the mini with two local models, through llama.cpp's
+`llama-server`. Set these in `.env`:
+
+```bash
+OMS_HUB_LLAMA_SERVER_PATH=/path/to/llama-server
+OMS_HUB_EMBEDDING_MODEL_PATH=/path/to/embeddinggemma-300M-Q8_0.gguf
+OMS_HUB_JUDGE_MODEL_PATH=/path/to/gemma-4-E4B_q4_0-it.gguf
+```
+
+The Hub starts each model only while it is needed, on 127.0.0.1 ports 18931 and
+18932 (`OMS_HUB_EMBEDDING_URL`, `OMS_HUB_JUDGE_URL`). Other addresses are
+refused. The 0.60 cutoff for green belongs to these two files: test it again
+before using other models. A new embedding model also needs a full
+`cards-refresh`.
+
+Cards are searched in `anking-search.db`, a copy in the Hub's data folder that
+is safe to delete and rebuild. With Anki open:
+
+```bash
+oms-hub boards cards-refresh
+deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstudy.boards-cards
+```
+
+The launch agent refreshes the copy at 03:30 each night. If Anki is closed then,
+the last copy stays in use. `boards-cards.out.log` gets one line per run, for
+example `notes=25951 embedded=12 removed=0`.
+
 ## 7. Acceptance (spec §8)
 
 Use a test block, then delete it from Block History afterwards.
@@ -179,6 +213,7 @@ Use a test block, then delete it from Block History afterwards.
 ```bash
 launchctl bootout gui/$(id -u)/com.omsstudy.boards-pull
 launchctl bootout gui/$(id -u)/com.omsstudy.boards-export
+launchctl bootout gui/$(id -u)/com.omsstudy.boards-cards
 launchctl bootout gui/$(id -u)/com.omsstudy.hub
 cp -p ~/Library/Application\ Support/OMSStudyHub/hub.db.pre-level1 \
   ~/Library/Application\ Support/OMSStudyHub/hub.db

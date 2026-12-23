@@ -60,6 +60,7 @@ def test_level1_subnav_lists_all_six_level1_pages(hub):
     assert [link.attributes["href"] for link in subnav.css("a")] == [
         "/boards",
         "/boards/log",
+        "/boards/reports",
         "/boards/queue",
         "/boards/analytics",
         "/boards/assessments",
