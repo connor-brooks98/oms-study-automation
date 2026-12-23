@@ -122,7 +122,9 @@ class ReportOut:
         """Each note once, under the first question whose own match it is."""
         sent = [(miss, match) for miss in self.misses for match in miss.matches if match.sent]
         sent.sort(key=lambda pair: pair[1].level != "green")
-        first = {match.note_id: (miss, match) for miss, match in reversed(sent)}
+        first: dict[int, tuple[MissOut, MatchOut]] = {}
+        for miss, match in sent:
+            first.setdefault(match.note_id, (miss, match))
         return sorted(first.values(), key=lambda pair: pair[0].number)
 
     @property
