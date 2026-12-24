@@ -1,16 +1,17 @@
 """Put a deck that the owner approved into Anki.
 
-Custom cards become new notes in the lecture's own deck. AnKing notes only get this
-lecture's Study Hub tag: the owner's lecture scheduler add-on moves and unsuspends the cards
-of one exact tag. The class's ``LMU_OMS_II`` tags already hold last year's larger picks, so
-they are left alone. Nothing is ever overwritten, deleted or published to AnkiHub.
+Custom cards become new notes in the lecture's own deck. AnKing notes only get a tag: the
+owner's lecture scheduler add-on moves and unsuspends the cards of one tag. The class's
+``LMU_OMS_II`` lecture tags already hold last year's larger picks, so this deck's notes get
+``Picks`` below the lecture's tag, where the scheduler finds just them. Nothing is ever
+overwritten, deleted or published to AnkiHub.
 """
 
 import base64
 import html
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
@@ -23,8 +24,8 @@ from oms_hub.naming import combined_topic
 
 DECK_ROOT = "LMU_OMS_II"
 NOTE_TYPE = "AnKingOverhaul (OMS_II_Extra/JCBrooks) (OMS II Fall 2026 / jcbrooks)"
-# AnkiHub keeps every AnkiHub_Optional tag when it updates a note, and drops other local tags.
-ANKING_TAG_ROOT = "AnkiHub_Optional::Study_Hub"
+ANKING_TAG_ROOT = "AnkiHub_Optional::LMU_OMS_II"
+PICKS = "Picks"
 CUSTOM_TAG_ROOT = "AnkiHub_Subdeck::LMU_OMS_II"
 # EPC and OPP customs carry the name of the owner's AnkiHub deck instead, as in the fall.
 WRITTEN_TAG_ROOT = "AnkiHub_Subdeck::OMS_II_Fall_2026"
@@ -51,6 +52,7 @@ class DeckAnkiConnect(SafeAnkiConnect):
         "addTags",
         "createDeck",
         "deckNames",
+        "getTags",
         "modelFieldNames",
         "modelNames",
         "retrieveMediaFile",
@@ -96,8 +98,16 @@ def course_key(subject: str) -> str:
     return COURSES.get(name.casefold(), name)
 
 
-def target(hours: Sequence[LectureKey], decks: Sequence[str] = ()) -> Target:
-    """``decks`` are the ones in Anki: a lecture that has a deck keeps it, whatever its title."""
+def target(
+    hours: Sequence[LectureKey],
+    decks: Sequence[str] = (),
+    tags: Sequence[str] = (),
+    in_use: Callable[[str], bool] = lambda tag: True,
+) -> Target:
+    """``decks`` and ``tags`` are the ones in Anki. A lecture keeps its own, whatever the title.
+
+    Anki goes on listing a tag after a rename took it off every note; ``in_use`` tells.
+    """
     first = hours[0]
     course = course_key(first.subject)
     numbers = [f"{hour.lecture_number:02d}" for hour in hours]
@@ -105,18 +115,30 @@ def target(hours: Sequence[LectureKey], decks: Sequence[str] = ()) -> Target:
     title = _segment(combined_topic([hour.topic for hour in hours]))
     exam = f"{course}::Exam_{first.exam_number}"
     leaf = f"Lecture_{joined}_{title}".rstrip("_")
-    same = re.compile(
-        rf"{re.escape(f'{DECK_ROOT}::{exam}')}::Lec(?:ture)?_"
+    same = (
+        r"Lec(?:ture)?_"
         + "_and_".join(f"0*{int(number)}" for number in numbers)
-        + r"(?!\d|_and_\d)[^:]*(?::(?!:)[^:]*)*",
-        re.I,
+        + r"(?!\d|_and_\d)[^:]*(?::(?!:)[^:]*)*"
     )
-    found = [name for name in decks if same.fullmatch(name)]
+
+    def existing(root: str, names: Sequence[str]) -> list[str]:
+        pattern = re.compile(rf"{re.escape(f'{root}::{exam}')}::{same}", re.I)
+        return sorted(name for name in names if pattern.fullmatch(name))
+
+    found = existing(DECK_ROOT, decks)
     deck = f"{DECK_ROOT}::{exam}::{leaf}"
     if found and deck not in found:
         if len(found) > 1:
             raise AnkiError(f"Anki has more than one deck for this lecture: {', '.join(found)}.")
         deck = found[0]
+    lecture_tag = f"{ANKING_TAG_ROOT}::{exam}::Lec_{joined}_{title}".rstrip("_")
+    tagged = existing(ANKING_TAG_ROOT, tags)
+    if tagged and lecture_tag not in tagged:
+        if len(tagged) > 1:
+            tagged = [tag for tag in tagged if in_use(tag)] or tagged
+        if len(tagged) > 1:
+            raise AnkiError(f"Anki has more than one tag for this lecture: {', '.join(tagged)}.")
+        lecture_tag = tagged[0]
     root = WRITTEN_TAG_ROOT if WRITTEN_COURSES.match(first.subject) else CUSTOM_TAG_ROOT
     return Target(
         deck=deck,
@@ -124,7 +146,7 @@ def target(hours: Sequence[LectureKey], decks: Sequence[str] = ()) -> Target:
             f"{root}::{deck.removeprefix(f'{DECK_ROOT}::')}".replace(" ", "_"),
             f"C_custom_{course}_Lec{joined}",
         ),
-        anking_tag=f"{ANKING_TAG_ROOT}::{exam}::Lec_{joined}_{title}".rstrip("_"),
+        anking_tag=f"{lecture_tag}::{PICKS}",
     )
 
 
@@ -264,6 +286,10 @@ def _check(
     tagged = set(anki.invoke("findNotes", query=_tag_query(where.anking_tag)))
     receipt.tagged = len(tagged & set(anking))
     receipt.done = len(receipt.added) == len(notes) and tagged >= set(anking) and not receipt.failed
+
+
+def tag_in_use(anki: SafeAnkiConnect, tag: str) -> bool:
+    return bool(anki.invoke("findNotes", query=_tag_query(tag)))
 
 
 def _tag_query(tag: str) -> str:

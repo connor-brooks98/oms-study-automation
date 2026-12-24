@@ -43,7 +43,7 @@
     startOn("[data-build-deck]", url);
     startOn("[data-build-without-video]", `${url}?without_video=true`);
     startOn("[data-make-clips]", url.replace(/cards$/, "clips"));
-    startOn("[data-add-to-anki]", url.replace(/cards$/, "anki"), ({ version, deck }) => ({ version, deck }));
+    startOn("[data-add-to-anki]", url.replace(/cards$/, "anki"), ({ version, deck, tag }) => ({ version, deck, tag }));
 
     if (page.dataset.status !== "building") return;
     const poll = async () => {

@@ -355,7 +355,7 @@ def test_an_approved_deck_goes_into_anki_once(hub):
     where = app.state.lecture_cards.anki_target(ids[0])
     text = client.get(page).text
     assert "Approve and add to Anki" in text and where.deck in text and where.anking_tag in text
-    approval = {"version": state.started_at, "deck": where.deck}
+    approval = {"version": state.started_at, "deck": where.deck, "tag": where.anking_tag}
     assert client.post(api, json=approval).status_code == 403
     stale = client.post(api, json=approval | {"version": "older"}, headers=headers)
     assert stale.status_code == 409 and "changed" in stale.json()["detail"]
@@ -379,15 +379,15 @@ def test_a_deck_that_anki_can_not_take_can_be_tried_again(hub):
     app, ids, _, jobs = hub
     state = _build(hub)
     cards, anki = app.state.lecture_cards, app.state.deck_anki
-    name = cards.anki_target(ids[0]).deck
+    where = cards.anki_target(ids[0])
 
     def add():
-        cards.start_adding(ids[0], cards.state(ids[0]).started_at, name)
+        cards.start_adding(ids[0], cards.state(ids[0]).started_at, where.deck, where.anking_tag)
         jobs.pop()()
         return cards.state(ids[0])
 
     anki.closed = True
-    assert cards.anki_target(ids[0]).deck == name
+    assert cards.anki_target(ids[0]) == where
     cards._wait = lambda anki: None
     state = add()
     assert (state.status, state.deck.anki) == ("failed", None)

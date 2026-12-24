@@ -71,8 +71,8 @@ test("a building page keeps asking, through errors, until the build ends", async
 
 test("approving sends exactly the deck that was shown", async () => {
   const page = setup("ready", [reply({ status: "building" }, 202)]);
-  page.anki.dataset = { version: "v1", deck: "LMU_OMS_II::GI", addToAnki: "" };
+  page.anki.dataset = { version: "v1", deck: "LMU_OMS_II::GI", tag: "t", addToAnki: "" };
   await page.anki.click();
   assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/anki", "tok="]]);
-  assert.deepEqual(JSON.parse(page.seen.bodies[0]), { version: "v1", deck: "LMU_OMS_II::GI" });
+  assert.deepEqual(JSON.parse(page.seen.bodies[0]), { version: "v1", deck: "LMU_OMS_II::GI", tag: "t" });
 });

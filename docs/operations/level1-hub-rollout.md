@@ -26,7 +26,8 @@ This guide assumes the Hub already runs on the mini
   Hub with an API token. Anki and the Hub run on the same mini, so the two
   commands, `oms-hub boards anki-export` and `oms-hub boards anki-pull`,
   write to the Hub's database directly. Nothing new listens on the network.
-- **AnkiConnect is restricted to seven actions:** `version`, `findNotes`,
+- **AnkiConnect is restricted to seven actions** (approved lecture decks have
+  [a few more](#adding-a-deck-to-anki), none that change or delete a note): `version`, `findNotes`,
   `notesInfo`, `findCards`, `areSuspended`, `unsuspend` and `sync`. Any other
   action is refused before a request is sent, so the Hub cannot reset
   intervals, change FSRS settings or add notes. `sync` starts Anki's normal
@@ -203,7 +204,8 @@ example `reports: notes=25951 embedded=12 removed=0`.
 ### Lecture Anki decks (schema version 49)
 
 **Anki deck for this lecture**, on a lecture's page, builds a proposed deck from
-the slides and transcripts of every hour. It writes nothing to Anki. Claude
+the slides and transcripts of every hour. Nothing goes to Anki until the owner approves
+the deck ([Adding a deck to Anki](#adding-a-deck-to-anki)). Claude
 Sonnet lists the facts, the embedding model above finds the closest notes, and
 Claude Opus checks the list and chooses. Code then applies the owner's rules
 (December 23, 2026, in `lecture_cards/deck.py`): facts stressed out loud first,
@@ -213,7 +215,8 @@ facts. A double lecture gets that room for each hour. The page also lists what d
 not fit and what has no card.
 
 EPC and OPP decks are written from scratch, since AnKing covers neither course: no
-search, no custom card limit, and up to 80 cards for spoken facts instead of 75. A card can name a movement it
+search, no custom card limit, and up to 80 cards. Every stressed fact, and every fact under an
+objective, may use that room. A card can name a movement it
 wants as a clip. Save the prelab video in the lecture's own OMS-II folder, under any
 name, and the Hub cuts those clips from it as GIFs, with `ffmpeg`. An EPC or OPP deck
 cannot be built until a video is there, or until the owner presses **No prelab video for
@@ -250,11 +253,12 @@ only added, and nothing else in the file changes.
 
 "Approve and add to Anki" on the deck page is the one approval for that deck. It adds the
 custom cards to `LMU_OMS_II::<Course>::Exam_<N>::Lecture_<NN>_<Title>` with their pictures and
-GIFs, tags the chosen AnKing notes `AnkiHub_Optional::Study_Hub::<Course>::Exam_<N>::Lec_...`,
+GIFs, tags the chosen AnKing notes `Picks` below the
+lecture's own tag (`AnkiHub_Optional::LMU_OMS_II::<Course>::Exam_<N>::Lec_...::Picks`),
 reads everything back, and starts an AnkiWeb sync.
 
-- The class's `LMU_OMS_II` tags are left alone, because last year's larger picks already
-  carry them. Use the `Study_Hub` tag in the lecture scheduler add-on, on the computer that
+- Last year's larger picks carry the lecture's tag itself, and they keep it. Choose the tag
+  that ends in `::Picks` in the lecture scheduler add-on, on the computer that
   has it, after that computer has synced. The add-on moves and unsuspends the AnKing cards.
 - The Hub cannot change, move or delete a note, and sends nothing to AnkiHub. If Anki already
   holds a different deck for the lecture, it adds nothing and says so.

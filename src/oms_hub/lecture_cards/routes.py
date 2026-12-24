@@ -26,6 +26,7 @@ class Approval(BaseModel):
 
     version: str
     deck: str
+    tag: str
 
 
 def _cards(request: Request) -> LectureCardService:
@@ -100,7 +101,12 @@ def cut_clips(request: Request, lecture_id: int) -> JSONResponse:
 
 @router.post("/api/lectures/{lecture_id}/anki")
 def add_to_anki(request: Request, lecture_id: int, approval: Approval) -> JSONResponse:
-    start = partial(_cards(request).start_adding, version=approval.version, deck_name=approval.deck)
+    start = partial(
+        _cards(request).start_adding,
+        version=approval.version,
+        deck_name=approval.deck,
+        tag=approval.tag,
+    )
     return _start(request, lecture_id, start)
 
 

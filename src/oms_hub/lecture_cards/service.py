@@ -19,6 +19,7 @@ from oms_hub.boards.clock import to_utc_iso
 from oms_hub.boards.local_models import LocalModelError, LocalModels
 from oms_hub.config import Settings
 from oms_hub.db import Database
+from oms_hub.domain import LectureKey
 from oms_hub.ingestion.domain import StudyRevision, UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.lecture_cards.anki_deck import (
@@ -29,6 +30,7 @@ from oms_hub.lecture_cards.anki_deck import (
     add_deck,
     course_key,
     note_picture,
+    tag_in_use,
     target,
 )
 from oms_hub.lecture_cards.claude_cli import Claude, ClaudeError
@@ -282,14 +284,16 @@ class LectureCardService:
     def anki_target(self, lecture_id: int) -> Target:
         """Where the deck would go, as far as Anki can say now."""
         try:
-            decks = self._anki.invoke("deckNames")
+            return self._target(lecture_id)
         except AnkiUnavailable:
-            decks = []
-        return self._target(lecture_id, decks)
+            return target(self._hours(lecture_id))
 
-    def _target(self, lecture_id: int, decks: Sequence[str]) -> Target:
-        hours = [lecture_key(hour) for hour in self._catalog.lecture_group(lecture_id)]
-        return target(hours, decks)
+    def _target(self, lecture_id: int) -> Target:
+        decks, tags = self._anki.invoke("deckNames"), self._anki.invoke("getTags")
+        return target(self._hours(lecture_id), decks, tags, lambda tag: tag_in_use(self._anki, tag))
+
+    def _hours(self, lecture_id: int) -> list[LectureKey]:
+        return [lecture_key(hour) for hour in self._catalog.lecture_group(lecture_id)]
 
     # -- building -----------------------------------------------------------
 
@@ -310,10 +314,10 @@ class LectureCardService:
             raise DeckNotReady("Save the prelab video in the lecture's folder first.")
         self._begin(lecture_id, self._run_clips)
 
-    def start_adding(self, lecture_id: int, version: str, deck_name: str) -> None:
+    def start_adding(self, lecture_id: int, version: str, deck_name: str, tag: str) -> None:
         """The owner approved this deck: put it into Anki.
 
-        ``version`` and ``deck_name`` are what the page showed, so nothing newer slips in.
+        ``version``, ``deck_name`` and ``tag`` are what the page showed, so nothing newer slips in.
         """
         state = self.state(lecture_id)
         if state is None or state.deck is None or not state.deck.kept:
@@ -324,7 +328,7 @@ class LectureCardService:
             raise DeckNotReady("This deck is already in Anki.")
         if version != state.started_at:
             raise DeckNotReady("The deck changed. Reload the page and look at it again.")
-        self._begin(lecture_id, lambda chosen: self._run_adding(chosen, deck_name))
+        self._begin(lecture_id, lambda chosen: self._run_adding(chosen, deck_name, tag))
 
     def _begin(self, lecture_id: int, run: Callable[[int], None], **values: str) -> None:
         with self._lock:
@@ -373,7 +377,7 @@ class LectureCardService:
         finally:
             self._active.discard(lecture_id)
 
-    def _run_adding(self, lecture_id: int, deck_name: str) -> None:
+    def _run_adding(self, lecture_id: int, deck_name: str, tag: str) -> None:
         error: str | None = None
         receipt = None
         try:
@@ -382,9 +386,12 @@ class LectureCardService:
             deck = state.deck
             if self._wait(self._anki) is None:
                 raise AnkiUnavailable("Anki didn't open on this computer. Nothing was added.")
-            where = self._target(lecture_id, self._anki.invoke("deckNames"))
-            if where.deck != deck_name:
-                raise AnkiError(f"Anki already has a deck for this lecture: {where.deck}.")
+            where = self._target(lecture_id)
+            if (where.deck, where.anking_tag) != (deck_name, tag):
+                raise AnkiError(
+                    "Anki has its own deck or tag for this lecture. Nothing was added. "
+                    "Look at the names below and approve again."
+                )
             receipt = deck.anki or Receipt(deck=where.deck, anking_tag=where.anking_tag)
             notes = [self._new_note(lecture_id, deck, card) for card in deck.customs]
             anking = [card.note_id for card in deck.notes if card.note_id is not None]

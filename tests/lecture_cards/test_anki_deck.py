@@ -41,7 +41,7 @@ def test_names_follow_the_owners_decks_and_tags():
         "C_custom_GI_Lec02",
     )
     assert GI.anking_tag == (
-        "AnkiHub_Optional::Study_Hub::GI::Exam_1::Lec_02_Pathology_Oral_Cavity_and_Esophagus"
+        "AnkiHub_Optional::LMU_OMS_II::GI::Exam_1::Lec_02_Pathology_Oral_Cavity_and_Esophagus::Picks"
     )
     opp = target([LectureKey("Opp", 2, 11, "HVLA: Crohn's")])
     assert opp.deck == "LMU_OMS_II::OPP_IV::Exam_2::Lecture_11_HVLA_Crohns"
@@ -64,6 +64,17 @@ def test_a_lecture_keeps_the_deck_it_already_has():
     assert old.custom_tags[0].endswith("::Lecture_2:_Old_title")
     with pytest.raises(AnkiError, match="more than one deck"):
         target(key, [exam + "Lecture_02_A", exam + "Lec_02_B"])
+
+
+def test_picks_go_below_the_lectures_own_tag():
+    exam = "AnkiHub_Optional::LMU_OMS_II::GI::Exam_1::"
+    key = [LectureKey("Gastro", 1, 2, "Pathology of the Oral Cavity")]
+    names = [exam + "Lec_02_Oral_Path", exam + "Lec_02_Oral_Path::Picks", exam + "Lec_20_X"]
+    assert target(key, tags=names).anking_tag == exam + "Lec_02_Oral_Path::Picks"
+    with pytest.raises(AnkiError, match="more than one tag"):
+        target(key, tags=[*names, exam + "Lec_2_Other"])
+    renamed = target(key, (), [*names, exam + "Lec_2_Other"], lambda tag: "Oral" in tag)
+    assert renamed.anking_tag == exam + "Lec_02_Oral_Path::Picks"
 
 
 def test_custom_notes_are_added_and_anking_notes_only_tagged(anki, notes):

@@ -52,6 +52,8 @@ class DeckAnki:
     def answer(self, action, params):
         if action == "deckNames":
             return sorted(self.decks)
+        if action == "getTags":
+            return sorted({tag for note in self.notes.values() for tag in note["tags"]})
         if action == "modelNames":
             return list(self.models)
         if action == "modelFieldNames":

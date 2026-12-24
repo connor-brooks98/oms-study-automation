@@ -74,7 +74,7 @@
     <div class="l1-kv"><span>Tags on the custom notes</span><span>{{ where.custom_tags | join(", ") }}</span></div>
     <div class="l1-kv"><span>Note type</span><span>{{ note_type }}</span></div>{% endif %}
     {% if deck.notes %}<div class="l1-kv"><span>Tag on the AnKing notes</span><span>{{ where.anking_tag }}</span></div>{% endif %}
-    <div class="l1-actions"><button type="button" class="btn-primary" data-add-to-anki data-version="{{ state.started_at }}" data-deck="{{ where.deck }}">Approve and add to Anki</button></div>
+    <div class="l1-actions"><button type="button" class="btn-primary" data-add-to-anki data-version="{{ state.started_at }}" data-deck="{{ where.deck }}" data-tag="{{ where.anking_tag }}">Approve and add to Anki</button></div>
     <p class="l1-status" role="status" aria-live="polite"></p>
     {% else %}<p class="l1-note" role="alert">{{ where_problem }}</p>{% endif %}
     {% endif %}
