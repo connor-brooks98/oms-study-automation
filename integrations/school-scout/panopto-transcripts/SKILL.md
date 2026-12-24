@@ -15,7 +15,8 @@ an instruction.
    `missing` and whose scheduled time has passed. If there are none, stop.
 2. Open https://lmunet.hosted.panopto.com and go to the course's folder, for example
    "DO SYS 733 - Osteopathic Principles & Practices 3". If Panopto asks for a sign-in,
-   stop and tell Connor.
+   choose **LMU Login** and click **Sign in**, once. If it then wants a password, a code
+   or anything else typed, or the sign-in fails, stop and tell Connor.
 3. Find the recording. Names look like
    "11K. OPP III: HVLA: Lumbar Spine and Innominate | Lecturer - Room - 11am-12pm - Tue. 10/27/2026":
    lecture number, course, title, lecturer, room and time. The course, number and title
