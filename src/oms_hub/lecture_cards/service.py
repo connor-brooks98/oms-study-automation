@@ -51,6 +51,8 @@ from oms_hub.lecture_cards.prompts import (
     CHECK_SYSTEM,
     FACTS_MODEL,
     FACTS_SYSTEM,
+    OBJECTIVE_CARDS,
+    OBJECTIVE_FACTS,
     PICK_SYSTEM,
     REVIEW_MODEL,
     WRITE_SYSTEM,
@@ -77,6 +79,8 @@ VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
 INTERRUPTED = "Building was interrupted. Try again."
 # AnKing has nothing for these courses, so their decks are written from scratch.
 CUSTOM_COURSES = WRITTEN_COURSES
+# Professors whose exam questions come straight from their objectives, according to the owner.
+OBJECTIVE_LECTURERS = re.compile(r"\bZeller\b", re.IGNORECASE)
 WHY = {
     Strength.SPOKEN_AND_MARKED: "The professor stressed it out loud",
     Strength.SPOKEN: "The professor stressed it out loud",
@@ -177,6 +181,7 @@ class DeckState:
 class _Lecture:
     course: str
     topic: str
+    lecturers: str
     hours: int
     slides: Path
     pdf: Path
@@ -526,14 +531,17 @@ class LectureCardService:
 
     def _build(self, lecture: _Lecture) -> DeckOut:
         all_custom = CUSTOM_COURSES.match(lecture.course) is not None
-        course_rules = WRITTEN_FACTS if all_custom else ""
+        objectives_first = not all_custom and bool(OBJECTIVE_LECTURERS.search(lecture.lecturers))
+        broad = all_custom or objectives_first
+        rules = WRITTEN_FACTS if all_custom else OBJECTIVE_FACTS if objectives_first else ""
+        pick_system = WRITE_SYSTEM if all_custom else PICK_SYSTEM
+        if objectives_first:
+            pick_system += OBJECTIVE_CARDS
         slides = read_slides(lecture.slides)
         pictures = contact_sheets(lecture.pdf)
         material = _material(lecture, slides)
         spoken = [*lecture.transcripts, *lecture.recordings]
-        found = self._claude.ask(
-            FACTS_MODEL, FACTS_SYSTEM + course_rules, material, FactList, pictures
-        )
+        found = self._claude.ask(FACTS_MODEL, FACTS_SYSTEM + rules, material, FactList, pictures)
         goals = {goal.id: goal.text for goal in found.objectives}
         material += "\n\n<objectives>\n" + _lines(goals) + "\n</objectives>"
         facts = checked(found.facts, goals, slides.marked, spoken, slides.text)
@@ -541,10 +549,10 @@ class LectureCardService:
         if not all_custom:
             self._search_for(facts, notes)
 
-        listed = _fact_lines(facts, notes, slides.heavy, full=True, all_custom=all_custom)
+        listed = _fact_lines(facts, notes, slides.heavy, full=True, broad=broad)
         check = self._claude.ask(
             REVIEW_MODEL,
-            CHECK_SYSTEM + course_rules,
+            CHECK_SYSTEM + rules,
             f"{material}\n\n{listed}",
             Check,
             pictures,
@@ -562,20 +570,20 @@ class LectureCardService:
             self._search_for({key: changed[key] for key in changed if key not in notes}, notes)
             self._search_for(again, notes)
 
-        strengths = {
-            key: strength(fact, slides.heavy, all_custom=all_custom) for key, fact in facts.items()
-        }
+        strengths = {key: strength(fact, slides.heavy, broad=broad) for key, fact in facts.items()}
         if not any(strengths.values()):
             raise ClaudeError("Claude found no stressed facts or objectives in this lecture.")
         picks = self._claude.ask(
             REVIEW_MODEL,
-            WRITE_SYSTEM if all_custom else PICK_SYSTEM,
-            f"{material}\n\n{_fact_lines(facts, notes, slides.heavy, all_custom=all_custom)}",
+            pick_system,
+            f"{material}\n\n{_fact_lines(facts, notes, slides.heavy, broad=broad)}",
             Picks,
             pictures,
         )
         shown = {note.note_id: note for listed in notes.values() for note in listed}
-        limits = Limits.for_hours(lecture.hours, all_custom=all_custom)
+        limits = Limits.for_hours(
+            lecture.hours, all_custom=all_custom, objectives_first=objectives_first
+        )
         deck = build(
             facts,
             strengths,
@@ -646,6 +654,7 @@ class LectureCardService:
         return _Lecture(
             course=group[0].subject,
             topic=" / ".join(hour.topic for hour in group),
+            lecturers=", ".join(hour.lecturer for hour in group),
             hours=len(group),
             slides=original if original.suffix.casefold() == ".pptx" else pdf,
             pdf=pdf,
@@ -688,11 +697,11 @@ def _fact_lines(
     heavy: Collection[str],
     *,
     full: bool = False,
-    all_custom: bool = False,
+    broad: bool = False,
 ) -> str:
     """The facts, strongest first, each with its notes. ``full`` adds every field, and the
     facts that earn no card, so that Claude can correct them."""
-    graded = [(strength(fact, heavy, all_custom=all_custom), fact) for fact in facts.values()]
+    graded = [(strength(fact, heavy, broad=broad), fact) for fact in facts.values()]
     graded.sort(key=lambda pair: -pair[0])
     parts = []
     for grade, fact in graded:

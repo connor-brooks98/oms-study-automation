@@ -214,6 +214,11 @@ included, or up to 75 for spoken facts; 10 custom cards, or up to 15 for spoken
 facts. A double lecture gets that room for each hour. The page also lists what did
 not fit and what has no card.
 
+Some professors write their exams from the learning objectives. For the names in
+`OBJECTIVE_LECTURERS` (`lecture_cards/service.py`, now Zeller), facts under an objective
+come before everything else, may fill the deck up to 75 cards, and get as many custom
+cards as they need. The name must be in the lecture's lecturer field.
+
 EPC and OPP decks are written from scratch, since AnKing covers neither course: no
 search, no custom card limit, and up to 80 cards. Every stressed fact, and every fact under an
 objective, may use that room. A card can name a movement it

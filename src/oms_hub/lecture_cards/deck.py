@@ -4,6 +4,8 @@ Facts the professor stressed out loud come first, then marked ones, then those t
 answer an objective. A deck stops at ``SOFT_CARDS``, custom cards included. It goes on
 to ``HARD_CARDS`` only for something said out loud, or for an objective with no card.
 In EPC and OPP every stressed fact and objective may use the room up to their hard limit.
+Some professors write their exams from the objectives. For them, facts under an objective
+come first, with room up to the hard limit and as many custom cards as they need.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -28,13 +30,16 @@ class Limits:
     customs_spoken: int = CUSTOM_CARDS_SPOKEN
     # The weakest facts that may go past ``soft``.
     past_soft: Strength = Strength.SPOKEN
+    objectives_first: bool = False
 
     @classmethod
-    def for_hours(cls, hours: int, *, all_custom: bool = False) -> "Limits":
+    def for_hours(
+        cls, hours: int, *, all_custom: bool = False, objectives_first: bool = False
+    ) -> "Limits":
         """A combined lecture gets the same room for each of its hours."""
         soft = SOFT_CARDS * hours
         if not all_custom:
-            return cls(soft, HARD_CARDS * hours)
+            return cls(soft, HARD_CARDS * hours, objectives_first=objectives_first)
         hard = HARD_CARDS_ALL_CUSTOM * hours
         return cls(soft, hard, hard, hard, past_soft=Strength.OBJECTIVE)
 
@@ -46,6 +51,8 @@ class Item:
     cards: int
     strength: Strength
     objectives: frozenset[str]
+    # Whether a fact on it belongs to an objective, even without answering it by itself.
+    under_objective: bool = False
 
     @property
     def custom(self) -> bool:
@@ -81,15 +88,20 @@ def build(
 ) -> Deck:
     """``choices`` are best first. ``cards_in_note`` holds only the notes Claude was shown."""
     items = _items(facts, strengths, choices, cards_in_note)
-    items.sort(key=lambda item: -item.strength)
+
+    def first(item: Item) -> bool:
+        return limits.objectives_first and item.under_objective
+
+    items.sort(key=lambda item: (not first(item), -item.strength))
     kept: list[Item] = []
     left: list[Left] = []
     used = customs = 0
     for item in items:
-        if item.custom and customs >= (limits.customs_spoken if item.spoken else limits.customs):
+        most_customs = limits.customs_spoken if item.spoken else limits.customs
+        if item.custom and not first(item) and customs >= most_customs:
             left.append(Left(item, "Over the custom card limit"))
         elif used + item.cards > (
-            limits.hard if item.strength >= limits.past_soft else limits.soft
+            limits.hard if first(item) or item.strength >= limits.past_soft else limits.soft
         ):
             left.append(Left(item, "The deck was full"))
         else:
@@ -156,6 +168,7 @@ def _items(
                     for fact in ids
                     if facts[fact].direct and (goal := facts[fact].objective) is not None
                 ),
+                under_objective=any(facts[fact].objective is not None for fact in ids),
             )
         )
     return items

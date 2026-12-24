@@ -55,12 +55,14 @@ class FakeClaude:
     def __init__(self):
         self.answers = {FactList: FOUND, Check: CHECK, Picks: PICKS}
         self.asked = []
+        self.systems = []
         self.error = None
 
     def ask(self, model, system, prompt, answer, pictures=()):
         if self.error:
             raise self.error
         self.asked.append((model, prompt, pictures))
+        self.systems.append(system)
         return self.answers[answer]
 
 
@@ -197,6 +199,19 @@ def test_opp_and_epc_decks_are_written_without_anking(hub, monkeypatch, course):
     assert (state.status, state.deck.anking_cards, state.deck.custom_cards) == ("ready", 0, 1)
     assert (state.deck.customs[0].clip, state.deck.customs[0].image) == ("Rib raising", "")
     assert "- note" not in claude.asked[-1][1]
+
+
+@pytest.mark.parametrize(("lecturer", "first"), [("Dr. Zeller", True), ("Dr. A", False)])
+def test_a_professor_who_tests_the_objectives_gets_them_first(hub, lecturer, first):
+    app, ids, claude, _ = hub
+    with app.state.database.session() as session:
+        session.get(LectureModel, ids[0]).lecturer = lecturer
+    loose = fact("f4", objective="2")
+    claude.answers[FactList] = FOUND.model_copy(update={"facts": [*FOUND.facts, loose]})
+    claude.answers[Picks] = Picks(choices=[choice("x1"), choice("f4")])
+    kept = [card.facts for card in _build(hub).deck.kept]
+    assert kept == ([["fact f4"], ["fact x1"]] if first else [["fact x1"]])
+    assert ["from the learning objectives" in system for system in claude.systems] == [first] * 3
 
 
 @pytest.fixture

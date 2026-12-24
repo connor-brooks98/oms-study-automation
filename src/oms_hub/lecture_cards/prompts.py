@@ -102,6 +102,24 @@ objective it falls under whenever one fits, even broadly, and null only when non
 still means that the fact itself answers it. List every treatment and exam maneuver that the
 lecture teaches, each as its own fact with position, barrier or hand placement, and force."""
 
+# Added for professors whose exam questions come from the objectives (the owner, December 24,
+# 2026). The first goes to both fact prompts, the second to the choice of cards.
+OBJECTIVE_FACTS = """
+
+This professor writes the exam from the learning objectives. Take each objective apart and list
+every fact the lecture gives that a question on it could ask, each part as its own fact. Give
+each fact the objective it falls under whenever one fits, even broadly, and null only when none
+does; direct still means that the fact itself answers it."""
+
+OBJECTIVE_CARDS = """
+
+This professor writes the exam from the learning objectives, which changes two rules above.
+- Rank the cards for facts under an objective first, ahead of stressed facts that belong to
+  none, and cover every part of every objective.
+- AnKing has little on this lecture. Where no note tests the main point of a fact under an
+  objective, write a custom card, however many that takes. The limit of 10 does not apply to
+  them, but the deck limit does, so combine related facts and skip minor detail."""
+
 # From the owner's own card creator instructions (December 23, 2026).
 WRITE_SYSTEM = f"""Write the Anki cards for one lecture in EPC (clinical skills) or OPP
 (osteopathic practice). No shared deck covers these courses, so every card is yours. {_DATA}

@@ -89,9 +89,9 @@ class Strength(IntEnum):
     SPOKEN_AND_MARKED = 5
 
 
-def strength(fact: Fact, heavy: Collection[str], *, all_custom: bool = False) -> Strength:
-    """``all_custom`` is EPC and OPP, where a fact that only belongs to an objective counts too:
-    leaving those out dropped points that the owner wants kept."""
+def strength(fact: Fact, heavy: Collection[str], *, broad: bool = False) -> Strength:
+    """``broad`` also counts a fact that only belongs to an objective without answering it: in
+    EPC and OPP, and for professors who write their exams from the objectives."""
     if fact.not_needed:
         return Strength.NONE
     direct = fact.direct and fact.objective is not None
@@ -104,7 +104,7 @@ def strength(fact: Fact, heavy: Collection[str], *, all_custom: bool = False) ->
         return Strength.SPOKEN_AND_MARKED if marked else Strength.SPOKEN
     if marked:
         return Strength.MARKED_AND_OBJECTIVE if direct else Strength.MARKED
-    if direct or (all_custom and fact.objective is not None):
+    if direct or (broad and fact.objective is not None):
         return Strength.OBJECTIVE
     return Strength.NONE
 

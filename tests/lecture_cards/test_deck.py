@@ -174,13 +174,13 @@ def test_an_all_custom_deck_has_only_the_deck_limits():
     assert len(deck(goals, [choice(one.id) for one in goals], limits=limits).kept) == 70
 
 
-def test_a_fact_under_an_objective_counts_in_all_custom_decks():
+def test_a_fact_under_an_objective_can_count():
     loose = fact(objective="1", **MARKED)
     assert strength(loose, {"RED"}) is Strength.NONE
-    assert strength(loose, {"RED"}, all_custom=True) is Strength.OBJECTIVE
-    assert strength(fact(), (), all_custom=True) is Strength.NONE
+    assert strength(loose, {"RED"}, broad=True) is Strength.OBJECTIVE
+    assert strength(fact(), (), broad=True) is Strength.NONE
     not_needed = fact(objective="1", not_needed="FYI")
-    assert strength(not_needed, (), all_custom=True) is Strength.NONE
+    assert strength(not_needed, (), broad=True) is Strength.NONE
 
 
 def test_a_custom_card_counts_once_for_each_cloze_number():
@@ -193,3 +193,19 @@ def test_a_custom_card_counts_once_for_each_cloze_number():
     assert deck(facts, [rule]).kept[0].cards == 1
     assert deck(facts, [pair]).kept[0].cards == 2
     assert deck(facts, [written("No blank at all")]).kept == ()
+
+
+def test_objectives_first_puts_them_ahead_and_gives_them_the_custom_cards():
+    limits = Limits.for_hours(1, objectives_first=True)
+    spoken = [fact(f"s{n}", **SPOKEN) for n in range(20)]
+    goals = [fact(f"g{n}", objective="1") for n in range(70)]
+    facts = {one.id: one for one in spoken + goals}
+    strengths = {name: strength(one, (), broad=True) for name, one in facts.items()}
+
+    def kept(*some):
+        return names(build(facts, strengths, [choice(o.id) for o in some], {}, [], limits).kept)
+
+    assert kept(*spoken, *goals[:20]) == [f"g{n}" for n in range(20)]
+    assert kept(*spoken, *goals[:5]) == [f"g{n}" for n in range(5)] + [f"s{n}" for n in range(10)]
+    assert len(kept(*goals)) == 70
+    assert Limits.for_hours(1).objectives_first is False

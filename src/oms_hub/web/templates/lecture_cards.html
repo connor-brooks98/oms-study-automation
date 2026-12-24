@@ -32,7 +32,7 @@
   {% if state and state.deck %}{% set deck = state.deck %}
   <section class="card-white" aria-labelledby="deck-notes-title">
     <h2 id="deck-notes-title">{{ deck.anking_cards + deck.custom_cards }} cards</h2>
-    <p class="l1-hint">{{ deck.anking_cards }} from AnKing and {{ deck.custom_cards }} custom. The deck stops at {{ deck.soft_limit }}, or {{ deck.hard_limit }} {{ "when more points are worth a card" if all_custom else "for facts your professor stressed out loud" }}.</p>
+    <p class="l1-hint">{{ deck.anking_cards }} from AnKing and {{ deck.custom_cards }} custom. The deck stops at {{ deck.soft_limit }}, or {{ deck.hard_limit }} {{ "when more points are worth a card" if all_custom else "for what your professor tests most" }}.</p>
     {% if deck.notes %}<details class="l1-report-more" open><summary>AnKing notes ({{ deck.notes | length }})</summary>{% for card in deck.notes %}{{ row(card) }}{% endfor %}</details>{% endif %}
     <details class="l1-report-more" open><summary>Custom card drafts ({{ deck.customs | length }})</summary>{% for card in deck.customs %}{{ row(card, deck.clip(card.clip)) }}{% endfor %}</details>
   </section>
