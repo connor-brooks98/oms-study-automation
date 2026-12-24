@@ -34,6 +34,7 @@ from oms_hub.ingestion.service import (
 )
 from oms_hub.ingestion.staging import StagingService
 from oms_hub.ingestion.worker import IngestionWorker
+from oms_hub.lecture_cards.anki_deck import DeckAnkiConnect
 from oms_hub.lecture_cards.claude_cli import ClaudeCli
 from oms_hub.lecture_cards.routes import router as lecture_cards_router
 from oms_hub.lecture_cards.service import LectureCardService, lecture_card_search
@@ -312,6 +313,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ClaudeCli(resolved.claude_path),
         clock=boards_clock,
         submit=matching.submit,
+        anki=DeckAnkiConnect(),
     )
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)

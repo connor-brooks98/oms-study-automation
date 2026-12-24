@@ -1,5 +1,6 @@
 """Build a lecture's deck in the background and keep the result for its page."""
 
+import hashlib
 import html
 import logging
 import re
@@ -12,6 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from oms_hub.artifacts import ArtifactError, ArtifactRole, ArtifactService
+from oms_hub.boards.anki_sync import AnkiError, AnkiUnavailable, SafeAnkiConnect, wait_for_anki
 from oms_hub.boards.card_search import CARDS_QUERY, CardCopyMissing, CardSearch, SearchNote
 from oms_hub.boards.clock import to_utc_iso
 from oms_hub.boards.local_models import LocalModelError, LocalModels
@@ -19,6 +21,16 @@ from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.ingestion.domain import StudyRevision, UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
+from oms_hub.lecture_cards.anki_deck import (
+    WRITTEN_COURSES,
+    NewNote,
+    Receipt,
+    Target,
+    add_deck,
+    course_key,
+    note_picture,
+    target,
+)
 from oms_hub.lecture_cards.claude_cli import Claude, ClaudeError
 from oms_hub.lecture_cards.clips import Clip, ClipError, make_clips
 from oms_hub.lecture_cards.deck import Deck, Item, Limits, build
@@ -32,6 +44,7 @@ from oms_hub.lecture_cards.facts import (
     strength,
 )
 from oms_hub.lecture_cards.models import LectureDeckModel
+from oms_hub.lecture_cards.note_ids import add_to_list, list_file, nid_search
 from oms_hub.lecture_cards.prompts import (
     CHECK_SYSTEM,
     FACTS_MODEL,
@@ -40,7 +53,13 @@ from oms_hub.lecture_cards.prompts import (
     REVIEW_MODEL,
     WRITE_SYSTEM,
 )
-from oms_hub.lecture_cards.source import Slides, contact_sheets, cue_snippets, read_slides
+from oms_hub.lecture_cards.source import (
+    Slides,
+    contact_sheets,
+    cue_snippets,
+    read_slides,
+    slide_picture,
+)
 from oms_hub.lecture_groups import lecture_key
 from oms_hub.repositories import CatalogRepository
 from oms_hub.routing import lecture_folder
@@ -54,7 +73,7 @@ SHOWN_NOTES = 12
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
 INTERRUPTED = "Building was interrupted. Try again."
 # AnKing has nothing for these courses, so their decks are written from scratch.
-CUSTOM_COURSES = re.compile(r"(?:EPC|OPP)\b", re.I)
+CUSTOM_COURSES = WRITTEN_COURSES
 WHY = {
     Strength.SPOKEN_AND_MARKED: "The professor stressed it out loud",
     Strength.SPOKEN: "The professor stressed it out loud",
@@ -77,6 +96,11 @@ class CardOut(BaseModel):
     note_id: int | None = None
     back: list[str] = []
     image: str = ""
+    image_note: int | None = None
+    image_slide: int | None = None
+    # The picture's file in the lecture's media folder, and its name if Anki has it already.
+    picture: str = ""
+    picture_in_anki: str = ""
     clip: str = ""
     reason: str = ""
 
@@ -102,6 +126,24 @@ class DeckOut(BaseModel):
     # What became of each clip the cards ask for, once a prelab video has been looked at.
     clips: list[Clip] = []
     clips_error: str = ""
+    # Every AnKing note the search found, before Claude chose, and the list they were added to.
+    note_ids: list[int] = []
+    note_ids_file: str = ""
+    note_ids_error: str = ""
+    # What was put into Anki after the owner approved the deck.
+    anki: Receipt | None = None
+
+    @property
+    def nid_search(self) -> str:
+        return nid_search(self.note_ids)
+
+    @property
+    def files(self) -> set[str]:
+        """The names of the pictures and GIFs that belong to this deck."""
+        return {
+            *(clip.file for clip in self.clips if clip.file),
+            *(card.picture for card in self.kept if card.picture),
+        }
 
     @property
     def clips_wanted(self) -> list[str]:
@@ -158,6 +200,8 @@ class LectureCardService:
         claude: Claude,
         clock: Callable[[], datetime],
         submit: Callable[[Callable[[], None]], object],
+        anki: SafeAnkiConnect,
+        wait: Callable[[SafeAnkiConnect], int | None] = wait_for_anki,
     ) -> None:
         self._database = database
         self._settings = settings
@@ -169,6 +213,8 @@ class LectureCardService:
         self._claude = claude
         self._clock = clock
         self._submit = submit
+        self._anki = anki
+        self._wait = wait
         self._active: set[int] = set()
         self._lock = threading.Lock()
 
@@ -225,13 +271,25 @@ class LectureCardService:
         except OSError:
             return []
 
-    def clip_path(self, lecture_id: int, file: str) -> Path | None:
-        """A GIF on this lecture's deck; any other name gives None."""
+    def media_path(self, lecture_id: int, file: str) -> Path | None:
+        """A picture or GIF on this lecture's deck; any other name gives None."""
         state = self.state(lecture_id)
-        if state is None or state.deck is None or file not in {c.file for c in state.deck.clips}:
+        if state is None or state.deck is None or file not in state.deck.files:
             return None
-        path = self._clip_folder(lecture_id) / file
+        path = self._media_folder(lecture_id) / file
         return path if path.is_file() else None
+
+    def anki_target(self, lecture_id: int) -> Target:
+        """Where the deck would go, as far as Anki can say now."""
+        try:
+            decks = self._anki.invoke("deckNames")
+        except AnkiUnavailable:
+            decks = []
+        return self._target(lecture_id, decks)
+
+    def _target(self, lecture_id: int, decks: Sequence[str]) -> Target:
+        hours = [lecture_key(hour) for hour in self._catalog.lecture_group(lecture_id)]
+        return target(hours, decks)
 
     # -- building -----------------------------------------------------------
 
@@ -246,9 +304,27 @@ class LectureCardService:
         state = self.state(lecture_id)
         if state is None or state.deck is None or not state.deck.clips_wanted:
             raise DeckNotReady("No card in this deck asks for a GIF.")
+        if state.deck.anki is not None:
+            raise DeckNotReady("This deck is already in Anki.")
         if not self.videos(lecture_id):
             raise DeckNotReady("Save the prelab video in the lecture's folder first.")
         self._begin(lecture_id, self._run_clips)
+
+    def start_adding(self, lecture_id: int, version: str, deck_name: str) -> None:
+        """The owner approved this deck: put it into Anki.
+
+        ``version`` and ``deck_name`` are what the page showed, so nothing newer slips in.
+        """
+        state = self.state(lecture_id)
+        if state is None or state.deck is None or not state.deck.kept:
+            raise DeckNotReady("Build the deck first.")
+        if state.status == "building":
+            raise DeckNotReady("The deck is still being worked on.")
+        if state.deck.anki is not None and state.deck.anki.done:
+            raise DeckNotReady("This deck is already in Anki.")
+        if version != state.started_at:
+            raise DeckNotReady("The deck changed. Reload the page and look at it again.")
+        self._begin(lecture_id, lambda chosen: self._run_adding(chosen, deck_name))
 
     def _begin(self, lecture_id: int, run: Callable[[int], None], **values: str) -> None:
         with self._lock:
@@ -270,8 +346,12 @@ class LectureCardService:
 
     def _run(self, lecture_id: int) -> None:
         try:
-            deck = self._with_clips(lecture_id, self._build(self._lecture(lecture_id)))
+            lecture = self._lecture(lecture_id)
+            deck = self._with_note_ids(lecture_id, self._build(lecture))
+            deck = self._with_pictures(lecture_id, deck, lecture.pdf)
+            deck = self._with_clips(lecture_id, deck)
             self._save(lecture_id, status="ready", error=None, deck=deck.model_dump_json())
+            self._drop_old_media(lecture_id, deck)
         except (ClaudeError, LocalModelError, CardCopyMissing, ArtifactError) as error:
             self._save(lecture_id, status="failed", error=str(error)[:300])
         except Exception:
@@ -286,21 +366,139 @@ class LectureCardService:
             assert state is not None and state.deck is not None
             deck = self._with_clips(lecture_id, state.deck)
             self._save(lecture_id, status="ready", error=None, deck=deck.model_dump_json())
+            self._drop_old_media(lecture_id, deck)
         except Exception:
             logger.exception("Cutting the GIFs for lecture %s failed", lecture_id)
             self._save(lecture_id, status="failed", error="The GIFs could not be made. Try again.")
         finally:
             self._active.discard(lecture_id)
 
+    def _run_adding(self, lecture_id: int, deck_name: str) -> None:
+        error: str | None = None
+        receipt = None
+        try:
+            state = self.state(lecture_id)
+            assert state is not None and state.deck is not None
+            deck = state.deck
+            if self._wait(self._anki) is None:
+                raise AnkiUnavailable("Anki didn't open on this computer. Nothing was added.")
+            where = self._target(lecture_id, self._anki.invoke("deckNames"))
+            if where.deck != deck_name:
+                raise AnkiError(f"Anki already has a deck for this lecture: {where.deck}.")
+            receipt = deck.anki or Receipt(deck=where.deck, anking_tag=where.anking_tag)
+            notes = [self._new_note(lecture_id, deck, card) for card in deck.customs]
+            anking = [card.note_id for card in deck.notes if card.note_id is not None]
+            add_deck(self._anki, where, notes, anking, receipt)
+            if not receipt.done:
+                error = "Not everything was added. See what is missing below, then try again."
+        except (AnkiError, AnkiUnavailable) as problem:
+            error = str(problem)[:300]
+        except Exception:
+            logger.exception("Adding the deck for lecture %s to Anki failed", lecture_id)
+            error = "The deck could not be added to Anki. Try again."
+        try:
+            if receipt is not None and (receipt.added or receipt.tagged or receipt.failed):
+                receipt.synced = self._sync()
+                deck = deck.model_copy(update={"anki": receipt})
+                self._save(lecture_id, deck=deck.model_dump_json())
+            self._save(lecture_id, status="failed" if error else "ready", error=error)
+        finally:
+            self._active.discard(lecture_id)
+
+    def _sync(self) -> bool:
+        """Start an AnkiWeb sync, so the owner's other computer gets the cards."""
+        try:
+            self._anki.invoke("sync")
+        except (AnkiError, AnkiUnavailable):
+            logger.warning("Anki did not start an AnkiWeb sync", exc_info=True)
+            return False
+        return True
+
+    def _new_note(self, lecture_id: int, deck: DeckOut, card: CardOut) -> NewNote:
+        folder = self._media_folder(lecture_id)
+        clip = deck.clip(card.clip) if card.clip else None
+        own_picture = card.picture if card.picture and not card.picture_in_anki else ""
+        return NewNote(
+            text=card.text_html,
+            back="<br>".join(card.back_html),
+            cards=card.cards,
+            files=tuple(folder / name for name in (own_picture, clip.file if clip else "") if name),
+            in_anki=(card.picture_in_anki,) if card.picture_in_anki else (),
+        )
+
+    def _with_note_ids(self, lecture_id: int, deck: DeckOut) -> DeckOut:
+        """The deck, after its notes went into the owner's list. A problem there costs nothing."""
+        folder = self._settings.note_id_folder
+        if folder is None or not deck.note_ids:
+            return deck
+        hours = self._catalog.lecture_group(lecture_id)
+        names = [hours[0].subject, course_key(hours[0].subject)]
+        path = list_file(folder, names, hours[0].exam_number)
+        try:
+            if not folder.is_dir():
+                raise FileNotFoundError(folder)
+            add_to_list(path, [hour.lecture_number for hour in hours], deck.note_ids)
+        except (OSError, UnicodeError):
+            logger.warning("The note IDs could not be saved in %s", path, exc_info=True)
+            return deck.model_copy(update={"note_ids_error": f"Not saved in {path}."})
+        return deck.model_copy(update={"note_ids_file": str(path)})
+
+    def _with_pictures(self, lecture_id: int, deck: DeckOut, pdf: Path) -> DeckOut:
+        """The deck with the picture that each custom card asks for, where there is one."""
+        folder = self._media_folder(lecture_id)
+        anki_open: bool | None = None
+        kept = []
+        for card in deck.kept:
+            found: tuple[str, bytes] | None = None
+            changes: dict[str, str] = {}
+            if card.image_note is not None:
+                if anki_open is None:
+                    anki_open = self._wait(self._anki) is not None
+                try:
+                    found = note_picture(self._anki, card.image_note) if anki_open else None
+                except (AnkiError, AnkiUnavailable):
+                    logger.warning("No picture from note %s", card.image_note, exc_info=True)
+                if found:
+                    suffix = Path(found[0]).suffix.casefold()
+                    changes = {
+                        "image": f"Picture from AnKing note {card.image_note}",
+                        "picture": f"anking_{_short_hash(found[1])}{suffix}",
+                        "picture_in_anki": found[0],
+                    }
+                elif card.image_slide is None:
+                    changes = {"image": f"No picture found in AnKing note {card.image_note}"}
+            if found is None and card.image_slide is not None:
+                data = slide_picture(pdf, card.image_slide)
+                if data:
+                    name = f"{self._media_name(lecture_id)}_s{card.image_slide:02d}"
+                    changes = {
+                        "image": f"Slide {card.image_slide}",
+                        "picture": f"{name}_{_short_hash(data)}.jpg",
+                    }
+                    found = ("", data)
+            if found:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / changes["picture"]).write_bytes(found[1])
+            kept.append(card.model_copy(update=changes))
+        return deck.model_copy(update={"kept": kept})
+
+    def _drop_old_media(self, lecture_id: int, deck: DeckOut) -> None:
+        for old in self._media_folder(lecture_id).glob("*"):
+            if old.name not in deck.files:
+                old.unlink()
+
+    def _media_name(self, lecture_id: int) -> str:
+        lecture = self._catalog.lecture_group(lecture_id)[0]
+        course = "_".join(re.findall(r"[a-z0-9]+", lecture.subject.casefold()))
+        return f"lmu_{course}_exam{lecture.exam_number}_lec{lecture.lecture_number:02d}"
+
     def _with_clips(self, lecture_id: int, deck: DeckOut) -> DeckOut:
         """The deck with its GIFs. A video that cannot be used never costs the deck itself."""
         videos = self.videos(lecture_id)
         if not deck.clips_wanted or not videos:
             return deck
-        lecture = self._catalog.lecture_group(lecture_id)[0]
-        course = "_".join(re.findall(r"[a-z0-9]+", lecture.subject.casefold()))
-        name = f"lmu_{course}_exam{lecture.exam_number}_lec{lecture.lecture_number:02d}"
-        folder = self._clip_folder(lecture_id)
+        name = self._media_name(lecture_id)
+        folder = self._media_folder(lecture_id)
         found: dict[str, Clip] = {}
         problem = ""
         for video in videos:
@@ -313,12 +511,9 @@ class LectureCardService:
             found |= {clip.clip: clip for clip in made}
         if not found:
             return deck.model_copy(update={"clips_error": problem})
-        for old in folder.glob("*.gif"):
-            if old.name not in {clip.file for clip in found.values()}:
-                old.unlink()
         return deck.model_copy(update={"clips": list(found.values()), "clips_error": problem})
 
-    def _clip_folder(self, lecture_id: int) -> Path:
+    def _media_folder(self, lecture_id: int) -> Path:
         return self._settings.data_dir / "lecture-clips" / str(lecture_id)
 
     def _build(self, lecture: _Lecture) -> DeckOut:
@@ -335,10 +530,11 @@ class LectureCardService:
         if not all_custom:
             self._search_for(facts, notes)
 
+        listed = _fact_lines(facts, notes, slides.heavy, full=True, all_custom=all_custom)
         check = self._claude.ask(
             REVIEW_MODEL,
             CHECK_SYSTEM,
-            f"{material}\n\n{_fact_lines(facts, notes, slides.heavy, full=True)}",
+            f"{material}\n\n{listed}",
             Check,
             pictures,
         )
@@ -355,13 +551,15 @@ class LectureCardService:
             self._search_for({key: changed[key] for key in changed if key not in notes}, notes)
             self._search_for(again, notes)
 
-        strengths = {key: strength(fact, slides.heavy) for key, fact in facts.items()}
+        strengths = {
+            key: strength(fact, slides.heavy, all_custom=all_custom) for key, fact in facts.items()
+        }
         if not any(strengths.values()):
             raise ClaudeError("Claude found no stressed facts or objectives in this lecture.")
         picks = self._claude.ask(
             REVIEW_MODEL,
             WRITE_SYSTEM if all_custom else PICK_SYSTEM,
-            f"{material}\n\n{_fact_lines(facts, notes, slides.heavy)}",
+            f"{material}\n\n{_fact_lines(facts, notes, slides.heavy, all_custom=all_custom)}",
             Picks,
             pictures,
         )
@@ -479,10 +677,11 @@ def _fact_lines(
     heavy: Collection[str],
     *,
     full: bool = False,
+    all_custom: bool = False,
 ) -> str:
     """The facts, strongest first, each with its notes. ``full`` adds every field, and the
     facts that earn no card, so that Claude can correct them."""
-    graded = [(strength(fact, heavy), fact) for fact in facts.values()]
+    graded = [(strength(fact, heavy, all_custom=all_custom), fact) for fact in facts.values()]
     graded.sort(key=lambda pair: -pair[0])
     parts = []
     for grade, fact in graded:
@@ -513,11 +712,7 @@ def _shown_deck(
 ) -> DeckOut:
     def shown(item: Item, reason: str = "") -> CardOut:
         choice = item.choice
-        image = ""
-        if choice.note is None and choice.image_note in notes:
-            image = f"Picture from AnKing note {choice.image_note}"
-        elif choice.note is None and choice.image_slide:
-            image = f"Figure from slide {choice.image_slide}"
+        custom = choice.note is None
         return CardOut(
             text=choice.front if choice.note is None else notes[choice.note].text,
             back=choice.back if choice.note is None else [],
@@ -525,8 +720,9 @@ def _shown_deck(
             why=WHY[item.strength],
             facts=[facts[fact].fact for fact in item.facts],
             note_id=choice.note,
-            image=image,
-            clip=(choice.clip or "") if choice.note is None else "",
+            image_note=choice.image_note if custom and choice.image_note in notes else None,
+            image_slide=choice.image_slide if custom else None,
+            clip=(choice.clip or "") if custom else "",
             reason=reason,
         )
 
@@ -540,4 +736,9 @@ def _shown_deck(
         no_card=[facts[fact].fact for fact in deck.no_card],
         objectives_without_card=[goals[goal] for goal in deck.objectives_without_card],
         conflicts=list(conflicts),
+        note_ids=list(notes),
     )
+
+
+def _short_hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:8]

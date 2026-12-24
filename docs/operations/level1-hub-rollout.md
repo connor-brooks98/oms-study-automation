@@ -233,6 +233,34 @@ Each call sends the slides, their pictures and the transcript to Claude. Keep
 `--setting-sources ""` in `claude_cli.py`: without it the owner's Claude Code hooks
 would also save the lecture text to another server.
 
+### Note ID lists
+
+Every AnKing note the search finds is added to one Markdown file per exam, laid out like the
+fall Smart Search lists (`Lecture 40:`, then `nid:1,2,3`). Point the Hub at the vault folder
+that holds one folder per course. While it is unset, the IDs show on the deck page only.
+
+```bash
+OMS_HUB_NOTE_ID_FOLDER="/path/to/vault/OMS II"
+```
+
+An existing file with "Smart Search" in its name is used whatever else it is called. IDs are
+only added, and nothing else in the file changes.
+
+### Adding a deck to Anki
+
+"Approve and add to Anki" on the deck page is the one approval for that deck. It adds the
+custom cards to `LMU_OMS_II::<Course>::Exam_<N>::Lecture_<NN>_<Title>` with their pictures and
+GIFs, tags the chosen AnKing notes `AnkiHub_Optional::Study_Hub::<Course>::Exam_<N>::Lec_...`,
+reads everything back, and starts an AnkiWeb sync.
+
+- The class's `LMU_OMS_II` tags are left alone, because last year's larger picks already
+  carry them. Use the `Study_Hub` tag in the lecture scheduler add-on, on the computer that
+  has it, after that computer has synced. The add-on moves and unsuspends the AnKing cards.
+- The Hub cannot change, move or delete a note, and sends nothing to AnkiHub. If Anki already
+  holds a different deck for the lecture, it adds nothing and says so.
+- If something fails half way, the page lists it, and trying again adds only what is missing.
+- Close Anki's Browse window first: AnkiConnect tags slowly or not at all while it is open.
+
 ## 7. Acceptance (spec §8)
 
 Use a test block, then delete it from Block History afterwards.

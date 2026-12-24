@@ -60,12 +60,14 @@ class AnkiError(RuntimeError):
 class SafeAnkiConnect:
     """AnkiConnect limited to read actions, ``unsuspend`` and ``sync``."""
 
+    allowed = ALLOWED_ACTIONS
+
     def __init__(self, url: str = ANKI_CONNECT_URL, client: httpx.Client | None = None) -> None:
         self._url = url
         self._client = client or httpx.Client(timeout=30.0)
 
     def invoke(self, action: str, **params: Any) -> Any:
-        if action not in ALLOWED_ACTIONS:
+        if action not in self.allowed:
             raise ValueError(f"AnkiConnect action {action!r} is not allowed")
         try:
             response = self._client.post(
@@ -302,6 +304,29 @@ def open_anki() -> None:
         logger.warning("Anki could not be started", exc_info=True)
 
 
+def wait_for_anki(
+    anki: SafeAnkiConnect,
+    launch: Callable[[], None] = open_anki,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> int | None:
+    """The overdue count once Anki's collection answers, starting Anki if it is closed."""
+    give_up = monotonic() + LAUNCH_SECONDS
+    launched = False
+    while True:
+        try:
+            return len(anki.invoke("findCards", query=OVERDUE_QUERY))
+        except AnkiUnavailable:
+            if not launched:
+                launch()
+                launched = True
+        except AnkiError:
+            pass  # open, but still loading its collection
+        if monotonic() >= give_up:
+            return None
+        sleep(1.0)
+
+
 class AnkiSender:
     """Send to Anki: unsuspend chosen queue items now, on the computer the Hub runs on."""
 
@@ -329,7 +354,7 @@ class AnkiSender:
             if not chosen:
                 return result
             deadline = self._monotonic() + SEND_SECONDS
-            overdue = self._wait_for_anki()
+            overdue = wait_for_anki(self._anki, self._launch, self._sleep, self._monotonic)
             if overdue is None:
                 result.anki_open = False
                 return result
@@ -345,20 +370,3 @@ class AnkiSender:
                 )
             _start_ankiweb_sync(self._anki, result)
             return result
-
-    def _wait_for_anki(self) -> int | None:
-        """The overdue count once Anki's collection answers, starting Anki if it is closed."""
-        give_up = self._monotonic() + LAUNCH_SECONDS
-        launched = False
-        while True:
-            try:
-                return len(self._anki.invoke("findCards", query=OVERDUE_QUERY))
-            except AnkiUnavailable:
-                if not launched:
-                    self._launch()
-                    launched = True
-            except AnkiError:
-                pass  # open, but still loading its collection
-            if self._monotonic() >= give_up:
-                return None
-            self._sleep(1.0)

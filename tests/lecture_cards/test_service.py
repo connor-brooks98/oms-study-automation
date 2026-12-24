@@ -22,6 +22,7 @@ from oms_hub.lecture_cards.service import lecture_card_search as card_search
 from oms_hub.models import LectureModel
 from tests.boards.fake_models import FakeModels
 from tests.boards.test_card_search import CollectionAnki
+from tests.lecture_cards.fake_anki import DeckAnki
 from tests.lecture_cards.test_deck import choice, fact
 from tests.v2.test_combined_lectures import _app, _filed
 
@@ -76,7 +77,7 @@ def hub(tmp_path):
     models.score_of("Pericarditis", 0.8)
     search = card_search(app.state.settings)
     search.refresh(anki.client(), models.client(), utc_now)
-    claude, jobs = FakeClaude(), []
+    claude, jobs, deck_anki = FakeClaude(), [], DeckAnki()
     app.state.lecture_cards = LectureCardService(
         app.state.database,
         app.state.settings,
@@ -85,7 +86,10 @@ def hub(tmp_path):
         claude,
         utc_now,
         jobs.append,
+        deck_anki.client(),
+        wait=lambda anki: 0,
     )
+    app.state.deck_anki = deck_anki
     return app, ids, claude, jobs
 
 
@@ -124,7 +128,8 @@ def test_a_deck_is_built_from_the_lecture_and_the_card_copy(hub):
     deck = state.deck
     assert (deck.anking_cards, deck.custom_cards) == (2, 1)
     assert [card.note_id for card in deck.kept] == [1, None]
-    assert deck.customs[0].image == "Picture from AnKing note 2"
+    assert deck.customs[0].image == "No picture found in AnKing note 2"
+    assert deck.nid_search == "nid:1,2"
     assert deck.objectives_without_card == ["Murmurs"]
     assert deck.conflicts == FOUND.conflicts
 
@@ -243,11 +248,11 @@ def test_a_saved_prelab_video_becomes_gifs_on_the_page(hub, cut):
     assert len(cut) == 1 and cut[0][:2] == ("Any name.MP4", ["Rib raising"])
     assert cut[0][2].startswith("lmu_opp_iv_exam")
     [made] = app.state.lecture_cards.state(ids[0]).deck.clips
-    url = f"/lectures/{ids[0]}/clips/{made.file}"
+    url = f"/lectures/{ids[0]}/media/{made.file}"
     assert f'src="{url}"' in client.get(page).text
     answer = client.get(url)
     assert (answer.content, answer.headers["content-type"]) == (b"GIF89a", "image/gif")
-    assert client.get(f"/lectures/{ids[0]}/clips/other.gif").status_code == 404
+    assert client.get(f"/lectures/{ids[0]}/media/other.gif").status_code == 404
     assert not app.state.lecture_cards.state(ids[0]).outdated
 
     # Building again uses the video by itself and drops the GIF it replaces.
@@ -326,6 +331,85 @@ def test_a_lecture_without_files_says_what_is_missing(hub):
     answer = client.post(f"/api/lectures/{ids[1]}/cards", headers=headers)
     assert (answer.status_code, answer.json()["detail"]) == (409, "Upload the slides first.")
     assert client.get("/lectures/999/cards").status_code == 404
+
+
+def test_an_approved_deck_goes_into_anki_once(hub):
+    app, ids, claude, jobs = hub
+    anki = app.state.deck_anki
+    picture = anki.add("AnKing two", extra='<img src="heart.png">')
+    anki.media["heart.png"] = b"png"
+    anki.notes[2] = anki.notes.pop(picture) | {"noteId": 2}
+    anki.notes[1] = anki.notes[2] | {"noteId": 1, "tags": []}
+    good = PICKS.choices[1].model_copy(update={"front": "<b>X</b> is {{c1::y}}"})
+    slide = choice("f1").model_copy(update={"front": "Z is {{c1::z}}", "image_slide": 1})
+    claude.answers[Picks] = Picks(choices=[PICKS.choices[0], good, slide])
+    client = TestClient(app, base_url="http://127.0.0.1")
+    page, api = f"/lectures/{ids[0]}/cards", f"/api/lectures/{ids[0]}/anki"
+    client.get(page)
+    headers = {"X-CSRF-Token": client.cookies["study_hub_csrf"]}
+    state = _build(hub)
+    assert [card.image for card in state.deck.customs] == ["Picture from AnKing note 2", "Slide 1"]
+    for card in state.deck.customs:
+        assert client.get(f"/lectures/{ids[0]}/media/{card.picture}").status_code == 200
+
+    where = app.state.lecture_cards.anki_target(ids[0])
+    text = client.get(page).text
+    assert "Approve and add to Anki" in text and where.deck in text and where.anking_tag in text
+    approval = {"version": state.started_at, "deck": where.deck}
+    assert client.post(api, json=approval).status_code == 403
+    stale = client.post(api, json=approval | {"version": "older"}, headers=headers)
+    assert stale.status_code == 409 and "changed" in stale.json()["detail"]
+    assert not any(action == "addNote" for action, _ in anki.calls)
+
+    assert client.post(api, json=approval, headers=headers).status_code == 202
+    jobs.pop()()
+    state = app.state.lecture_cards.state(ids[0])
+    assert (state.status, state.error) == ("ready", None)
+    receipt = state.deck.anki
+    assert receipt.done and receipt.synced and receipt.tagged == 1 and len(receipt.added) == 2
+    backs = [anki.notes[note]["fields"]["Extra"]["value"] for note in receipt.added.values()]
+    assert backs[0].startswith('<i>z</i><br><br><img src="heart.png"')
+    assert "_s01_" in backs[1] and len(anki.media) == 2
+    assert "Tag for your lecture scheduler" in client.get(page).text
+    again = client.post(api, json=approval | {"version": state.started_at}, headers=headers)
+    assert again.status_code == 409
+
+
+def test_a_deck_that_anki_can_not_take_can_be_tried_again(hub):
+    app, ids, _, jobs = hub
+    state = _build(hub)
+    cards, anki = app.state.lecture_cards, app.state.deck_anki
+    name = cards.anki_target(ids[0]).deck
+
+    def add():
+        cards.start_adding(ids[0], cards.state(ids[0]).started_at, name)
+        jobs.pop()()
+        return cards.state(ids[0])
+
+    anki.closed = True
+    assert cards.anki_target(ids[0]).deck == name
+    cards._wait = lambda anki: None
+    state = add()
+    assert (state.status, state.deck.anki) == ("failed", None)
+    assert "Nothing was added" in state.error
+    anki.closed, cards._wait = False, lambda anki: 0
+    state = add()
+    assert "Not everything was added" in state.error
+    assert "AnKing note 1 (no longer in Anki)" in state.deck.anki.failed
+    page = TestClient(app, base_url="http://127.0.0.1").get(f"/lectures/{ids[0]}/cards").text
+    assert "Trying again adds only what is missing" in page
+
+
+def test_found_notes_go_into_the_owners_list(hub, tmp_path):
+    app, ids, _, _ = hub
+    app.state.settings.note_id_folder = tmp_path / "vault"
+    deck = _build(hub).deck
+    assert deck.note_ids_file == "" and "Not saved in" in deck.note_ids_error
+    (tmp_path / "vault").mkdir()
+    deck = _build(hub).deck
+    [file] = (tmp_path / "vault").rglob("*.md")
+    assert deck.note_ids_file == str(file) and deck.note_ids_error == ""
+    assert file.read_text().endswith(":\nnid:1,2\n\n")
 
 
 def test_only_plain_formatting_survives():

@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # Lecture decks (lecture_cards/claude_cli.py) ask Claude through this command and its
     # own sign-in. No deck can be built while it is empty.
     claude_path: Path | None = None
+    # Folder that holds one folder per course, such as "OMS II" in the owner's Obsidian vault.
+    # The note IDs found for each lecture are kept there (lecture_cards/note_ids.py).
+    note_id_folder: Path | None = None
 
     @field_validator("embedding_url", "judge_url")
     @classmethod
@@ -97,7 +100,11 @@ class Settings(BaseSettings):
         return value.rstrip("/")
 
     @field_validator(
-        "llama_server_path", "embedding_model_path", "judge_model_path", "claude_path"
+        "llama_server_path",
+        "embedding_model_path",
+        "judge_model_path",
+        "claude_path",
+        "note_id_folder",
     )
     @classmethod
     def expand_model_path(cls, value: Path | None) -> Path | None:

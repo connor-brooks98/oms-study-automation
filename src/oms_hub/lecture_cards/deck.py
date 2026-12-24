@@ -3,6 +3,7 @@
 Facts the professor stressed out loud come first, then marked ones, then those that
 answer an objective. A deck stops at ``SOFT_CARDS``, custom cards included. It goes on
 to ``HARD_CARDS`` only for something said out loud, or for an objective with no card.
+In EPC and OPP every stressed fact and objective may use the room up to their hard limit.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -25,6 +26,8 @@ class Limits:
     hard: int = HARD_CARDS
     customs: int = CUSTOM_CARDS
     customs_spoken: int = CUSTOM_CARDS_SPOKEN
+    # The weakest facts that may go past ``soft``.
+    past_soft: Strength = Strength.SPOKEN
 
     @classmethod
     def for_hours(cls, hours: int, *, all_custom: bool = False) -> "Limits":
@@ -33,7 +36,7 @@ class Limits:
         if not all_custom:
             return cls(soft, HARD_CARDS * hours)
         hard = HARD_CARDS_ALL_CUSTOM * hours
-        return cls(soft, hard, customs=hard, customs_spoken=hard)
+        return cls(soft, hard, hard, hard, past_soft=Strength.OBJECTIVE)
 
 
 @dataclass(frozen=True)
@@ -85,7 +88,9 @@ def build(
     for item in items:
         if item.custom and customs >= (limits.customs_spoken if item.spoken else limits.customs):
             left.append(Left(item, "Over the custom card limit"))
-        elif used + item.cards > (limits.hard if item.spoken else limits.soft):
+        elif used + item.cards > (
+            limits.hard if item.strength >= limits.past_soft else limits.soft
+        ):
             left.append(Left(item, "The deck was full"))
         else:
             kept.append(item)

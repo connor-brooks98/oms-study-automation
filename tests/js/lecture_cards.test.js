@@ -11,15 +11,17 @@ const setup = (status, responses) => {
   const button = makeButton();
   const gifs = makeButton();
   const noVideo = makeButton();
+  const anki = makeButton();
   const page = { dataset: { lecture: "7", status } };
   const documentRef = {
     cookie: "study_hub_csrf=tok%3D",
-    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, "[data-make-clips]": gifs, "[data-build-without-video]": noVideo })[selector],
+    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, "[data-make-clips]": gifs, "[data-build-without-video]": noVideo, "[data-add-to-anki]": anki })[selector],
   };
-  const seen = { calls: [], reloads: 0, timers: [] };
+  const seen = { calls: [], bodies: [], reloads: 0, timers: [] };
   initialize(documentRef, {
     fetchImpl: async (url, options) => {
       seen.calls.push([options.method || "GET", url, options.headers?.["X-CSRF-Token"]]);
+      if (options.body) seen.bodies.push(options.body);
       const next = responses.shift();
       if (next instanceof Error) throw next;
       return next;
@@ -27,7 +29,7 @@ const setup = (status, responses) => {
     location: { reload: () => { seen.reloads += 1; } },
     setTimer: (handler) => seen.timers.push(handler),
   });
-  return { ...seen, seen, button, line, click: () => button.click(), clickGifs: () => gifs.click(), clickNoVideo: () => noVideo.click() };
+  return { ...seen, seen, button, anki, line, click: () => button.click(), clickGifs: () => gifs.click(), clickNoVideo: () => noVideo.click() };
 };
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
@@ -65,4 +67,12 @@ test("a building page keeps asking, through errors, until the build ends", async
   for (let turn = 0; turn < 3; turn += 1) await page.seen.timers[turn]();
   assert.equal(page.seen.timers.length, 3);
   assert.equal(page.seen.reloads, 1);
+});
+
+test("approving sends exactly the deck that was shown", async () => {
+  const page = setup("ready", [reply({ status: "building" }, 202)]);
+  page.anki.dataset = { version: "v1", deck: "LMU_OMS_II::GI", addToAnki: "" };
+  await page.anki.click();
+  assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/anki", "tok="]]);
+  assert.deepEqual(JSON.parse(page.seen.bodies[0]), { version: "v1", deck: "LMU_OMS_II::GI" });
 });

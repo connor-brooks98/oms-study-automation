@@ -24,6 +24,7 @@ HEAVY_SHARE = 0.10
 CUE_CONTEXT_CHARS = 160
 SHEET_COLUMNS, SHEET_ROWS = 3, 4
 SHEET_SLIDE_WIDTH = 620
+CARD_SLIDE_WIDTH = 1400
 _BOLD_FLAG = 16
 _DIAGRAM_IDS = ".//{http://schemas.openxmlformats.org/drawingml/2006/diagram}relIds"
 _CUES = re.compile(
@@ -105,6 +106,17 @@ def contact_sheets(pdf: Path) -> list[bytes]:
                     page.show_pdf_page(spot, document, number)
                 sheets.append(page.get_pixmap().tobytes("png"))
     return sheets
+
+
+def slide_picture(pdf: Path, number: int) -> bytes | None:
+    """One whole slide as a JPEG for the back of a card, or None if there is no such slide."""
+    with pymupdf.open(pdf) as document:  # type: ignore[no-untyped-call]
+        if not 1 <= number <= len(document):
+            return None
+        page = document[number - 1]
+        zoom = CARD_SLIDE_WIDTH / page.rect.width
+        picture = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))  # type: ignore[no-untyped-call]
+        return bytes(picture.tobytes("jpeg", jpg_quality=85))
 
 
 def cue_snippets(raw: str) -> list[str]:

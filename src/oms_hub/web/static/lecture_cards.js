@@ -18,14 +18,17 @@
     if (!page) return;
     const url = `/api/lectures/${encodeURIComponent(page.dataset.lecture)}/cards`;
 
-    const startOn = (selector, target) => documentRef.querySelector(selector)?.addEventListener("click", async (event) => {
+    const startOn = (selector, target, shown) => documentRef.querySelector(selector)?.addEventListener("click", async (event) => {
       const button = event.target;
       const status = button.closest("section").querySelector(".l1-status");
       button.disabled = true;
       status.textContent = "Starting…";
       try {
         const response = await fetchImpl(target, {
-          method: "POST", headers: { "X-CSRF-Token": csrfToken(documentRef) }, credentials: "same-origin",
+          method: "POST",
+          headers: { "X-CSRF-Token": csrfToken(documentRef), ...(shown && { "Content-Type": "application/json" }) },
+          credentials: "same-origin",
+          ...(shown && { body: JSON.stringify(shown(button.dataset)) }),
         });
         if (!response.ok) {
           const data = await response.json().catch(() => null);
@@ -40,6 +43,7 @@
     startOn("[data-build-deck]", url);
     startOn("[data-build-without-video]", `${url}?without_video=true`);
     startOn("[data-make-clips]", url.replace(/cards$/, "clips"));
+    startOn("[data-add-to-anki]", url.replace(/cards$/, "anki"), ({ version, deck }) => ({ version, deck }));
 
     if (page.dataset.status !== "building") return;
     const poll = async () => {

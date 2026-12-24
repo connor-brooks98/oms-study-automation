@@ -166,13 +166,21 @@ def test_a_double_lecture_has_room_for_both_hours():
 
 
 def test_an_all_custom_deck_has_only_the_deck_limits():
-    facts = [fact(f"m{n}", **MARKED) for n in range(70)]
     limits = Limits.for_hours(1, all_custom=True)
-    result = deck(facts, [choice(one.id) for one in facts], limits=limits)
-    assert len(result.kept) == 60
     spoken = [fact(f"s{n}", **SPOKEN) for n in range(90)]
     result = deck(spoken, [choice(one.id) for one in spoken], limits=limits)
     assert len(result.kept) == 80
+    goals = [fact(f"g{n}", **DIRECT) for n in range(70)]
+    assert len(deck(goals, [choice(one.id) for one in goals], limits=limits).kept) == 70
+
+
+def test_a_fact_under_an_objective_counts_in_all_custom_decks():
+    loose = fact(objective="1", **MARKED)
+    assert strength(loose, {"RED"}) is Strength.NONE
+    assert strength(loose, {"RED"}, all_custom=True) is Strength.OBJECTIVE
+    assert strength(fact(), (), all_custom=True) is Strength.NONE
+    not_needed = fact(objective="1", not_needed="FYI")
+    assert strength(not_needed, (), all_custom=True) is Strength.NONE
 
 
 def test_a_custom_card_counts_once_for_each_cloze_number():
