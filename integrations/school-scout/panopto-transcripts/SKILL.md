@@ -24,9 +24,11 @@ normal; the next check looks again.
    or anything else typed, or the sign-in fails, stop and tell Connor.
 3. Find the recording. Names look like
    "11K. OPP III: HVLA: Lumbar Spine and Innominate | Lecturer - Room - 11am-12pm - Tue. 10/27/2026":
-   lecture number, course, title, lecturer, room and time. The course, number and title
-   must all agree with Study Hub, and the date when Study Hub has one. If they do not,
-   leave the lecture and tell Connor which part differs.
+   lecture number, course, title, lecturer, room and time. The course and number
+   must agree with Study Hub, the title must mean the same lecture, and the date must agree
+   with the check's list when there is one. Spelling slips and small differences in wording
+   are fine: Study Hub's titles are corrected and the school's are not. If anything else
+   differs, leave the lecture and tell Connor which part.
 4. If the recording is not there yet or is still processing, leave the lecture for the next
    run. Otherwise open it and pause it. Open **Captions** on the left. If there is no
    caption text yet, leave the lecture for the next run.
