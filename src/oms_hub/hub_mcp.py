@@ -47,7 +47,8 @@ _BATCH_ID = re.compile(r"[0-9a-fA-F-]{36}")
 INSTRUCTIONS = (
     "Study Hub keeps Connor's lecture slides and transcripts. Call list_lectures for one "
     "subject at a time to find a lecture's id and what it is missing, "
-    "upload_file once per file, then upload_status until the upload is done. Study Hub cleans transcripts, makes the PDF, names and files "
+    "upload_file once per file, then upload_status until the upload is done. "
+    "Study Hub cleans transcripts, makes the PDF, names and files "
     "everything itself, so upload the files exactly as downloaded. If a lecture's subject, "
     "number and title do not all match the file, do not guess: tell Connor."
 )
