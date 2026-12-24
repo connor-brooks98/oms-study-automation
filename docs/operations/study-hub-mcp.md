@@ -26,16 +26,24 @@ saves a prelab video in the lecture's OMS-II folder instead.
 
 ## Connect Hermes
 
-Needs local access in the Hub (`allow_local_access`, on by default). Add this to
-`~/.hermes/profiles/school-scout/config.yaml` on the mini, then restart Hermes:
+Needs local access in the Hub (`allow_local_access`, on by default). On the mini the
+server runs behind the MacRemote app, which is reachable only over Tailscale and asks for
+a sign-in. In MacRemote's `mcp-servers.json` (or its add-server screen):
 
-```yaml
-mcp_servers:
-  study_hub:
-    command: /Users/connorbrooks/Developer/oms-study-automation/.venv/bin/oms-hub
-    args: [mcp]
-    timeout: 180
+```json
+"Study Hub": {
+  "command": "/Users/connorbrooks/Developer/oms-study-automation/.venv/bin/oms-hub",
+  "args": ["mcp"]
+}
 ```
+
+Import and share its three tools in the app, and leave `upload_file` on Asks First. Then
+give School Scout's `config.yaml` an entry for MacRemote's address with `auth: oauth`,
+`timeout: 180` and only the three Study Hub tools included, and approve its sign-in in
+MacRemote. An unattended upload waits until the owner approves it.
+
+MacRemote cuts long answers off, so `list_lectures` refuses more than 100 lectures at once
+and names the subjects to ask for instead.
 
 To check it, ask School Scout which lectures are missing files, and compare its
 answer with the Lectures page.

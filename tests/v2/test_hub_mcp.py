@@ -72,6 +72,15 @@ def test_lists_and_filters_lectures(hub):
     assert rows[0]["slides"] == rows[0]["transcript"] == "missing"
 
 
+def test_too_many_lectures_are_refused_with_the_subjects_to_ask_for(hub, monkeypatch):
+    _, server = hub
+    monkeypatch.setattr("oms_hub.hub_mcp.MOST_ROWS", 3)
+
+    with pytest.raises(ToolError, match=r"4 lectures .*Cardio \(3\), Renal \(1\)"):
+        call(server, "list_lectures")
+    assert len(call(server, "list_lectures", subject="Cardio")) == 3
+
+
 def test_a_later_hour_uses_the_first_hours_slides(hub):
     app, server = hub
     first, second = lecture_id(app, 20), lecture_id(app, 21)

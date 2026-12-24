@@ -8,6 +8,7 @@ delete anything: those stay with the owner, in the Hub.
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 from types import TracebackType
@@ -39,11 +40,14 @@ SUFFIXES: dict[FileKind, tuple[str, ...]] = {
     "transcripts": SUPPORTED_LECTURE_SUFFIXES,
 }
 OWNER_STATES = {"quarantined", "awaiting_confirmation", "needs_review", "failed"}
+# MacRemote cuts long answers off without telling the assistant; the spring's 232
+# lectures were too many. The largest course has about 50.
+MOST_ROWS = 100
 _BATCH_ID = re.compile(r"[0-9a-fA-F-]{36}")
 INSTRUCTIONS = (
-    "Study Hub keeps Connor's lecture slides and transcripts. Call list_lectures to find "
-    "a lecture's id and what it is missing, upload_file once per file, then upload_status "
-    "until the upload is done. Study Hub cleans transcripts, makes the PDF, names and files "
+    "Study Hub keeps Connor's lecture slides and transcripts. Call list_lectures for one "
+    "subject at a time to find a lecture's id and what it is missing, "
+    "upload_file once per file, then upload_status until the upload is done. Study Hub cleans transcripts, makes the PDF, names and files "
     "everything itself, so upload the files exactly as downloaded. If a lecture's subject, "
     "number and title do not all match the file, do not guess: tell Connor."
 )
@@ -163,16 +167,24 @@ def build_server(hub: HubClient) -> FastMCP:
     ) -> list[dict[str, Any]]:
         """Lectures in Study Hub, and whether each has its slides and transcript.
 
-        subject matches any part of the course name; missing_only keeps lectures that
-        still lack slides or a transcript.
+        Ask for one subject at a time: more than 100 lectures are refused, with the
+        subjects to choose from. subject matches any part of the course name;
+        missing_only keeps lectures that still lack slides or a transcript.
         """
-        return [
+        rows = [
             row
             for row in _summaries(hub.lectures())
             if subject.strip().casefold() in row["subject"].casefold()
             and exam in (None, row["exam"])
             and (not missing_only or "missing" in (row["slides"], row["transcript"]))
         ]
+        if len(rows) > MOST_ROWS:
+            counts = Counter(row["subject"] for row in rows)
+            raise HubError(
+                f"{len(rows)} lectures are too many for one answer. Ask again for each subject: "
+                + ", ".join(f"{name} ({count})" for name, count in counts.items())
+            )
+        return rows
 
     @server.tool(
         annotations=ToolAnnotations(
