@@ -36,7 +36,7 @@ class _Cleaner:
     def __init__(self):
         self.inputs = []
 
-    def clean(self, raw_text, prompt):
+    def clean(self, raw_text, prompt, slides=""):
         self.inputs.append(raw_text)
         return CleanResult(
             text=raw_text,

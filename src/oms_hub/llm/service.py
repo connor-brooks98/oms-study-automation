@@ -25,10 +25,12 @@ class LLMService:
         self.secrets = secrets
         self.provider = provider
 
-    def clean(self, raw_text: str, prompt: ApprovedPrompt) -> CleanResult:
+    def clean(self, raw_text: str, prompt: ApprovedPrompt, slides: str = "") -> CleanResult:
         # Read the model and key per call so Settings changes apply without restart.
         model = self.settings.get().model
-        return self.provider.clean(raw_text, prompt, api_key=self.credential(), model=model)
+        return self.provider.clean(
+            raw_text, prompt, slides=slides, api_key=self.credential(), model=model
+        )
 
     def test_connection(self) -> ProviderConnection:
         return self.provider.test_connection(self.credential(), self.settings.get().model)

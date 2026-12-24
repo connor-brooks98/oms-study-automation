@@ -39,7 +39,7 @@ class StubProvider:
     name: ProviderName = ProviderName.OPENAI
     calls: list[tuple[str, str]] = field(default_factory=list)
 
-    def clean(self, raw_text, prompt, *, api_key, model):
+    def clean(self, raw_text, prompt, *, slides="", api_key, model):
         self.calls.append((api_key, model))
         return CleanResult(f"clean:{raw_text}", self.name, model, "request", 10, 5, 0)
 

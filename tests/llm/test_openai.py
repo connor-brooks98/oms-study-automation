@@ -1,3 +1,4 @@
+import json
 
 import httpx
 import pytest
@@ -55,6 +56,18 @@ def test_openai_provider_sends_responses_request_and_parses_usage():
     assert result.input_tokens == 100
     assert result.output_tokens == 20
     assert result.cost_microusd == 400
+    assert b"slides" not in request.content
+
+    provider.clean(
+        "Raw lecture.",
+        ApprovedPrompt("Remove filler.", "a" * 64),
+        slides="Naegleria fowleri",
+        api_key="secret",
+        model="gpt-5.2",
+    )
+    sent = json.loads(route.calls.last.request.content)
+    assert "<slides>\nNaegleria fowleri\n</slides>" in sent["input"]
+    assert "Never add\nanything from the slides" in sent["instructions"]
 
 
 @respx.mock

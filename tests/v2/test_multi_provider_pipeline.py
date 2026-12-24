@@ -23,7 +23,7 @@ class FixedCleaner:
     def __init__(self, provider):
         self.provider = provider
 
-    def clean(self, raw_text, prompt):
+    def clean(self, raw_text, prompt, slides=""):
         return CleanResult(
             text=raw_text,
             provider=self.provider,

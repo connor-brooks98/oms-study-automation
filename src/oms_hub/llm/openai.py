@@ -5,6 +5,7 @@ import httpx
 from oms_hub.llm.domain import CleanResult, ProviderConnection, ProviderName
 from oms_hub.llm.provider import (
     FIXED_TRANSCRIPT_CONSTRAINTS,
+    SLIDE_CONSTRAINTS,
     estimated_cost,
     get_provider_json,
     invalid_response,
@@ -31,9 +32,7 @@ def openai_style_model_ids(
     ids = [
         item["id"]
         for item in data
-        if isinstance(item, dict)
-        and isinstance(item.get("id"), str)
-        and item["id"]
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]
     ]
     return tuple(sorted(ids))
 
@@ -59,6 +58,7 @@ class OpenAIProvider:
         raw_text: str,
         prompt: ApprovedPrompt,
         *,
+        slides: str = "",
         api_key: str,
         model: str,
     ) -> CleanResult:
@@ -67,8 +67,9 @@ class OpenAIProvider:
             {
                 "model": model,
                 "store": False,
-                "instructions": FIXED_TRANSCRIPT_CONSTRAINTS,
-                "input": transcript_input(raw_text, prompt),
+                "instructions": FIXED_TRANSCRIPT_CONSTRAINTS
+                + (SLIDE_CONSTRAINTS if slides else ""),
+                "input": transcript_input(raw_text, prompt, slides),
             },
         )
         return self._clean_result(response, model)

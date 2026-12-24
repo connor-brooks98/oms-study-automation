@@ -9,4 +9,7 @@ class TranscriptCleaner(Protocol):
         self,
         raw_text: str,
         prompt: ApprovedPrompt,
-    ) -> CleanResult: ...
+        slides: str = "",
+    ) -> CleanResult:
+        """``slides`` is the lecture's slide text, or empty when there is none."""
+        ...

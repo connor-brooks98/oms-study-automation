@@ -39,7 +39,7 @@ class ConnectionProvider:
     error: LLMRequestError | None = None
     name: ProviderName = ProviderName.OPENAI
 
-    def clean(self, raw_text, prompt, *, api_key, model):
+    def clean(self, raw_text, prompt, *, slides="", api_key, model):
         raise NotImplementedError
 
     def test_connection(self, api_key, model):

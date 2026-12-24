@@ -1,5 +1,8 @@
 import json
+import logging
 from pathlib import Path
+
+import pymupdf
 
 from oms_hub.artifact_writes import (
     ArtifactWriteClaim,
@@ -32,6 +35,8 @@ from oms_hub.routing import (
 )
 from oms_hub.transcripts.cleaner import TranscriptCleaner
 from oms_hub.transcripts.prompt import ApprovedPrompt, PromptSource
+
+logger = logging.getLogger(__name__)
 
 
 class TranscriptValidationError(RuntimeError):
@@ -313,7 +318,9 @@ class TranscriptPipeline:
         if revision_cleaner is not None:
             result = revision_cleaner(raw_text, approved_prompt, revision)
         else:
-            result = self.cleaner.clean(raw_text, approved_prompt)
+            result = self.cleaner.clean(
+                raw_text, approved_prompt, self._slide_text(revision.lecture_id)
+            )
         self._validate_cleaned(raw_text, result.text)
         try:
             cleaned_payload = result.text.encode("utf-8")
@@ -324,6 +331,27 @@ class TranscriptPipeline:
             cleaned_path,
         )
         return cleaned_sha256, result
+
+    def _slide_text(self, lecture_id: int) -> str:
+        """The filed slides' text, which settles misheard terms. Cleaning goes on without it."""
+        first_hour = self.catalog.lecture_group(lecture_id)[0].id
+        slides = next(
+            (
+                revision
+                for revision in self.repository.list_current_revisions(first_hour)
+                if revision.kind is UploadKind.SLIDES
+            ),
+            None,
+        )
+        if slides is None or slides.immutable_derived_path is None:
+            return ""
+        try:
+            with pymupdf.open(slides.immutable_derived_path) as document:  # type: ignore[no-untyped-call]
+                pages = [page.get_text().strip() for page in document]
+        except (OSError, RuntimeError, ValueError):
+            logger.warning("The slides of lecture %s could not be read", lecture_id, exc_info=True)
+            return ""
+        return "\n\n".join(page for page in pages if page)
 
     def _validate_cleaned(self, raw_text: str, cleaned: str) -> None:
         if not cleaned.strip():

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier, Lock
 
+import pymupdf
 import pytest
 from sqlalchemy import text
 
@@ -32,8 +33,9 @@ class CountingCleaner:
         self.calls = 0
         self.lock = Lock()
 
-    def clean(self, raw_text: str, prompt: ApprovedPrompt) -> CleanResult:
+    def clean(self, raw_text: str, prompt: ApprovedPrompt, slides: str = "") -> CleanResult:
         with self.lock:
+            self.slides = slides
             self.calls += 1
         return CleanResult(
             text=raw_text,
@@ -509,3 +511,33 @@ def test_recovery_parks_cleaning_owner_when_a_current_revision_exists(
     assert states[0] not in {"queued", "processing"}
 
 
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_the_cleaner_sees_the_filed_slides(tmp_path: Path, readable: bool) -> None:
+    database, repository, lecture_id = _prepared(tmp_path)
+    pdf = tmp_path / "slides.pdf"
+    with pymupdf.open() as document:
+        document.new_page().insert_text((50, 50), "Dobutamine")
+        pdf.write_bytes(document.tobytes() if readable else b"not a PDF")
+    _add(repository, tmp_path, "deck")
+    with database.session() as session:
+        session.add(
+            StudyRevisionModel(
+                upload_item_id="deck",
+                lecture_id=lecture_id,
+                kind=UploadKind.SLIDES.value,
+                source_sha256="a" * 64,
+                immutable_source_path=str(pdf),
+                immutable_derived_path=str(pdf),
+                state="current",
+                current=True,
+            )
+        )
+    _add(repository, tmp_path, "talk")
+    repository.set_manual_assignment("talk", lecture_id)
+    cleaner = CountingCleaner()
+
+    _pipeline(database, tmp_path, cleaner).process("talk")
+
+    assert cleaner.slides == ("Dobutamine" if readable else "")
