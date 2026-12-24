@@ -192,8 +192,11 @@ class LectureCardService:
             deck=deck,
         )
 
-    def problem(self, lecture_id: int) -> str | None:
-        """Why this lecture's deck cannot be built yet, or None when it can."""
+    def problem(self, lecture_id: int, *, without_video: bool = False) -> str | None:
+        """Why this lecture's deck cannot be built yet, or None when it can.
+
+        ``without_video`` is the owner saying that an EPC or OPP lecture has no prelab video.
+        """
         slides, transcripts = self._revisions(lecture_id)
         if slides is None:
             return "Upload the slides first."
@@ -201,7 +204,7 @@ class LectureCardService:
             return "Upload the transcript first."
         course = self._catalog.lecture_group(lecture_id)[0].subject
         if CUSTOM_COURSES.match(course):
-            if not self.videos(lecture_id):
+            if not without_video and not self.videos(lecture_id):
                 return f"Save the prelab video in {self.video_folder(lecture_id)} first."
         elif self._search.refreshed_at() is None:
             return "The searchable copy of your AnKing cards has not been built yet."
@@ -232,8 +235,8 @@ class LectureCardService:
 
     # -- building -----------------------------------------------------------
 
-    def start(self, lecture_id: int) -> None:
-        problem = self.problem(lecture_id)
+    def start(self, lecture_id: int, *, without_video: bool = False) -> None:
+        problem = self.problem(lecture_id, without_video=without_video)
         if problem:
             raise DeckNotReady(problem)
         self._begin(lecture_id, self._run, sources=self._sources(lecture_id))

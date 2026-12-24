@@ -38,6 +38,7 @@
       }
     });
     startOn("[data-build-deck]", url);
+    startOn("[data-build-without-video]", `${url}?without_video=true`);
     startOn("[data-make-clips]", url.replace(/cards$/, "clips"));
 
     if (page.dataset.status !== "building") return;

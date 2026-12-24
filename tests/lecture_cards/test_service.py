@@ -256,6 +256,24 @@ def test_a_saved_prelab_video_becomes_gifs_on_the_page(hub, cut):
     assert [path.name for path in folder.iterdir()] == [again.file] != [made.file]
 
 
+def test_the_owner_can_build_a_lecture_that_has_no_prelab_video(hub, cut):
+    app, ids, _, jobs = hub
+    client = TestClient(app, base_url="http://127.0.0.1")
+    page, api = f"/lectures/{ids[0]}/cards", f"/api/lectures/{ids[0]}/cards"
+    assert "data-build-without-video" in client.get(page).text
+    headers = {"X-CSRF-Token": client.cookies["study_hub_csrf"]}
+    assert client.post(api, headers=headers).status_code == 409
+    assert client.post(f"{api}?without_video=true", headers=headers).status_code == 202
+    jobs.pop()()
+    state = app.state.lecture_cards.state(ids[0])
+    assert (state.status, state.deck.custom_cards, cut) == ("ready", 1, [])
+    # The choice covers one build, and only a missing video.
+    assert client.post(api, headers=headers).status_code == 409
+    assert "data-build-without-video" not in client.get(f"/lectures/{ids[1]}/cards").text
+    refused = client.post(f"/api/lectures/{ids[1]}/cards?without_video=true", headers=headers)
+    assert refused.status_code == 409
+
+
 def test_an_unreadable_video_keeps_the_deck_and_the_next_video_is_tried(hub, cut):
     app, ids, _, _ = hub
     _save_video(app, ids[0], "bad.mp4")

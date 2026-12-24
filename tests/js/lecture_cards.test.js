@@ -10,10 +10,11 @@ const setup = (status, responses) => {
   });
   const button = makeButton();
   const gifs = makeButton();
+  const noVideo = makeButton();
   const page = { dataset: { lecture: "7", status } };
   const documentRef = {
     cookie: "study_hub_csrf=tok%3D",
-    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, "[data-make-clips]": gifs })[selector],
+    querySelector: (selector) => ({ "#lecture-cards": page, "[data-build-deck]": button, "[data-make-clips]": gifs, "[data-build-without-video]": noVideo })[selector],
   };
   const seen = { calls: [], reloads: 0, timers: [] };
   initialize(documentRef, {
@@ -26,7 +27,7 @@ const setup = (status, responses) => {
     location: { reload: () => { seen.reloads += 1; } },
     setTimer: (handler) => seen.timers.push(handler),
   });
-  return { ...seen, seen, button, line, click: () => button.click(), clickGifs: () => gifs.click() };
+  return { ...seen, seen, button, line, click: () => button.click(), clickGifs: () => gifs.click(), clickNoVideo: () => noVideo.click() };
 };
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
@@ -43,6 +44,12 @@ test("the GIF button asks for clips only", async () => {
   await page.clickGifs();
   assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/clips", "tok="]]);
   assert.equal(page.seen.reloads, 1);
+});
+
+test("the no-video button says so when it builds", async () => {
+  const page = setup("", [reply({ status: "building" }, 202)]);
+  await page.clickNoVideo();
+  assert.deepEqual(page.seen.calls, [["POST", "/api/lectures/7/cards?without_video=true", "tok="]]);
 });
 
 test("a refusal is shown and the button works again", async () => {

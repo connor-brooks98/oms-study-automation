@@ -1,6 +1,7 @@
 """The lecture's Anki deck page. It shows the deck; nothing is sent to Anki."""
 
 from collections.abc import Callable
+from functools import partial
 from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
@@ -39,6 +40,8 @@ def deck_page(request: Request, lecture_id: int) -> Response:
             ),
             "state": service.state(lecture_id),
             "problem": service.problem(lecture_id),
+            "only_video_missing": service.problem(lecture_id) is not None
+            and service.problem(lecture_id, without_video=True) is None,
             "videos": service.videos(lecture_id),
             "video_folder": service.video_folder(lecture_id),
         },
@@ -63,8 +66,9 @@ def clip(request: Request, lecture_id: int, file: str) -> FileResponse:
 
 
 @router.post("/api/lectures/{lecture_id}/cards")
-def build_deck(request: Request, lecture_id: int) -> JSONResponse:
-    return _start(request, lecture_id, _cards(request).start)
+def build_deck(request: Request, lecture_id: int, without_video: bool = False) -> JSONResponse:
+    start = partial(_cards(request).start, without_video=without_video)
+    return _start(request, lecture_id, start)
 
 
 @router.post("/api/lectures/{lecture_id}/clips")

@@ -216,7 +216,8 @@ EPC and OPP decks are written from scratch, since AnKing covers neither course: 
 search, no custom card limit, and up to 80 cards for spoken facts instead of 75. A card can name a movement it
 wants as a clip. Save the prelab video in the lecture's own OMS-II folder, under any
 name, and the Hub cuts those clips from it as GIFs, with `ffmpeg`. An EPC or OPP deck
-cannot be built until a video is there. **Make GIFs again** on the deck page cuts them
+cannot be built until a video is there, or until the owner presses **No prelab video for
+this lecture** for that one build. **Make GIFs again** on the deck page cuts them
 anew without rebuilding the deck. GIFs are kept in `lecture-clips` in the data folder.
 
 Lectures search their own copy, `anking-lecture-search.db`, which adds the Step 2

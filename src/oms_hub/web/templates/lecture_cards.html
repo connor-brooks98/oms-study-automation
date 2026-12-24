@@ -24,7 +24,7 @@
     {% if state and state.error %}<p class="l1-note" role="alert">{{ state.error }}</p>{% endif %}
     {% if state and state.deck and state.outdated %}<p class="l1-note">The slides or transcript changed after this deck was built.</p>{% endif %}
     {% if problem %}<p class="l1-note">{{ problem }}</p>{% endif %}
-    <div class="l1-actions"><button type="button" class="btn-primary" data-build-deck {{ "disabled" if problem }}>{{ "Build again" if state and state.deck else "Build deck" }}</button></div>
+    <div class="l1-actions"><button type="button" class="btn-primary" data-build-deck {{ "disabled" if problem }}>{{ "Build again" if state and state.deck else "Build deck" }}</button>{% if only_video_missing %}<button type="button" class="btn-outline" data-build-without-video>No prelab video for this lecture: build without GIFs</button>{% endif %}</div>
     <p class="l1-status" role="status" aria-live="polite"></p>
   </section>
   {% endif %}
