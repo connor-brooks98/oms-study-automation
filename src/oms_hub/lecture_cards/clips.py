@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,7 +103,15 @@ def make_clips(
                     fine = _frames(video, start, end, 1, work / f"fine-{number}")
                     moment = _exact(claude, text, fine)
             clips.append(_cut(video, length, text, moment, folder, name))
-    return clips
+    times = Counter((clip.start, clip.end) for clip in clips if clip.file)
+    # One moment cannot show two movements, and nothing here can tell which one is right.
+    twice = "The same moment was picked for two movements"
+    return [
+        clip.model_copy(update={"file": None, "start": None, "end": None, "reason": twice})
+        if times[(clip.start, clip.end)] > 1
+        else clip
+        for clip in clips
+    ]
 
 
 def _exact(claude: Claude, text: str, frames: Sequence[Frame]) -> Moment | None:

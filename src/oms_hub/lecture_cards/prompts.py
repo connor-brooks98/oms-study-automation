@@ -94,6 +94,14 @@ How a custom card looks:
 - image_note: a shown note whose own picture would help. Otherwise image_slide: a slide with a
   useful figure. Null when neither helps."""
 
+# Added to both fact prompts for EPC and OPP, where facts without an objective get no card.
+WRITTEN_FACTS = """
+
+This is an EPC or OPP lecture, where every card is written from your list. Give each fact the
+objective it falls under whenever one fits, even broadly, and null only when none does; direct
+still means that the fact itself answers it. List every treatment and exam maneuver that the
+lecture teaches, each as its own fact with position, barrier or hand placement, and force."""
+
 # From the owner's own card creator instructions (December 23, 2026).
 WRITE_SYSTEM = f"""Write the Anki cards for one lecture in EPC (clinical skills) or OPP
 (osteopathic practice). No shared deck covers these courses, so every card is yours. {_DATA}
@@ -113,6 +121,8 @@ drop one.
 - No two cards test the same thing, whether reworded or reversed.
 - EPC: skip interview scripts and communication steps unless the professor named them as
   testable. An exam maneuver needs a tested finding, structure or interpretation.
+- Among facts of equal strength, the treatments and exam maneuvers the lecture teaches come
+  first: one card for each of them before a second card on anything.
 - OPP: keep somatic dysfunction naming, TART findings, direct or indirect class,
   contraindications, viscerosomatic and sympathetic levels, and Chapman points. For a treatment,
   test patient position, the barrier engaged, the activating force and the reassessment where

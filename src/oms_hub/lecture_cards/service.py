@@ -54,6 +54,7 @@ from oms_hub.lecture_cards.prompts import (
     PICK_SYSTEM,
     REVIEW_MODEL,
     WRITE_SYSTEM,
+    WRITTEN_FACTS,
 )
 from oms_hub.lecture_cards.source import (
     Slides,
@@ -525,11 +526,14 @@ class LectureCardService:
 
     def _build(self, lecture: _Lecture) -> DeckOut:
         all_custom = CUSTOM_COURSES.match(lecture.course) is not None
+        course_rules = WRITTEN_FACTS if all_custom else ""
         slides = read_slides(lecture.slides)
         pictures = contact_sheets(lecture.pdf)
         material = _material(lecture, slides)
         spoken = [*lecture.transcripts, *lecture.recordings]
-        found = self._claude.ask(FACTS_MODEL, FACTS_SYSTEM, material, FactList, pictures)
+        found = self._claude.ask(
+            FACTS_MODEL, FACTS_SYSTEM + course_rules, material, FactList, pictures
+        )
         goals = {goal.id: goal.text for goal in found.objectives}
         material += "\n\n<objectives>\n" + _lines(goals) + "\n</objectives>"
         facts = checked(found.facts, goals, slides.marked, spoken, slides.text)
@@ -540,7 +544,7 @@ class LectureCardService:
         listed = _fact_lines(facts, notes, slides.heavy, full=True, all_custom=all_custom)
         check = self._claude.ask(
             REVIEW_MODEL,
-            CHECK_SYSTEM,
+            CHECK_SYSTEM + course_rules,
             f"{material}\n\n{listed}",
             Check,
             pictures,

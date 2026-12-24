@@ -56,6 +56,15 @@ def test_a_clip_is_found_then_cut_to_a_short_loop(video, tmp_path):
     assert min(picture.pixel(100, 60)) > 240
 
 
+def test_two_movements_never_share_one_moment(video, tmp_path):
+    names = ["Shear", "Rotation", "Rib raising"]
+    rough = [moment(name, 5, 15) for name in names]
+    exact = [[moment(name, start, start + 6)] for name, start in zip(names, (5, 5, 9), strict=True)]
+    made = make_clips(video, names, Watcher(rough, *exact), tmp_path / "out", NAME)
+    assert [clip.file is None for clip in made] == [True, True, False]
+    assert "two movements" in made[0].reason
+
+
 def test_each_frame_shows_its_own_second(video, tmp_path):
     frames = clips._frames(video, 12, 28, 1, tmp_path / "frames")
     shades = {frame.second: pymupdf.Pixmap(str(frame.picture)).pixel(9, 9)[0] for frame in frames}
