@@ -73,7 +73,8 @@ class Left:
 class Deck:
     kept: tuple[Item, ...]
     left: tuple[Left, ...]
-    # Stressed facts with neither a note nor a custom card, strongest first.
+    # Stressed facts with neither a note nor a custom card, strongest first. When objectives
+    # come first, also every fact under one.
     no_card: tuple[str, ...]
     objectives_without_card: tuple[str, ...]
 
@@ -125,7 +126,8 @@ def build(
         else:
             bare.append(objective)
     offered = {fact for item in items for fact in item.facts}
-    missing = [fact for fact in facts if strengths[fact] >= Strength.MARKED and fact not in offered]
+    weakest = Strength.OBJECTIVE if limits.objectives_first else Strength.MARKED
+    missing = [fact for fact in facts if strengths[fact] >= weakest and fact not in offered]
     return Deck(
         kept=tuple(kept),
         left=tuple(left),

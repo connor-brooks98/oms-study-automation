@@ -50,7 +50,7 @@
     <h2 id="deck-left-title">Not in the deck</h2>
     {% if deck.objectives_without_card %}<p class="l1-note">No card for: {{ deck.objectives_without_card | join("; ") }}</p>{% endif %}
     <details class="l1-report-more"><summary>Didn't fit ({{ deck.left | length }})</summary>{% for card in deck.left %}{{ row(card) }}{% endfor %}</details>
-    <details class="l1-report-more"><summary>Stressed facts with no card ({{ deck.no_card | length }})</summary>{% for fact in deck.no_card %}<div class="l1-kv"><span>{{ fact }}</span></div>{% endfor %}</details>
+    <details class="l1-report-more"><summary>Points with no card ({{ deck.no_card | length }})</summary>{% for fact in deck.no_card %}<div class="l1-kv"><span>{{ fact }}</span></div>{% endfor %}</details>
     {% if deck.note_ids %}<details class="l1-report-more"><summary>All AnKing notes the search found ({{ deck.note_ids | length }})</summary>
       <p class="l1-hint">{{ deck.note_ids_error or ("Saved in " ~ deck.note_ids_file if deck.note_ids_file else "Paste this into Anki's search to see them.") }}</p>
       <label class="l1-field">Note IDs<textarea readonly rows="4">{{ deck.nid_search }}</textarea></label></details>{% endif %}

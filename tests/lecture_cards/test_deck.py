@@ -208,4 +208,5 @@ def test_objectives_first_puts_them_ahead_and_gives_them_the_custom_cards():
     assert kept(*spoken, *goals[:20]) == [f"g{n}" for n in range(20)]
     assert kept(*spoken, *goals[:5]) == [f"g{n}" for n in range(5)] + [f"s{n}" for n in range(10)]
     assert len(kept(*goals)) == 70
-    assert Limits.for_hours(1).objectives_first is False
+    assert build(facts, strengths, [], {}, [], limits).no_card[-1] == "g69"
+    assert "g69" not in build(facts, strengths, [], {}, [], Limits()).no_card
