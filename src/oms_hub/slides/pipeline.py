@@ -24,6 +24,7 @@ from oms_hub.files.office import (
     OfficeTimeoutError,
     OfficeUnavailableError,
 )
+from oms_hub.files.originals import try_file_original
 from oms_hub.files.pdf import validate_pdf
 from oms_hub.files.promotion import (
     PromotionCoordinator,
@@ -412,6 +413,7 @@ class SlidePipeline:
             )
 
     def _mark_promoted(self, lecture_id: int) -> None:
+        try_file_original(self.database, lecture_id)
         details = {
             V2StepName.SLIDES_VALIDATED: "Original upload kept in the Hub and checksum verified",
             V2StepName.PDF_CONVERTED: "Converted PDF validated",

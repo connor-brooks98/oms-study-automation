@@ -20,6 +20,7 @@ from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.domain import LectureKey
 from oms_hub.files.atomic import sha256_file, verified_atomic_copy
+from oms_hub.files.originals import is_powerpoint
 from oms_hub.ingestion.domain import UploadKind
 from oms_hub.lecture_materials import LectureMaterials, MaterialConflict
 from oms_hub.models import LectureModel, StudyRevisionModel
@@ -47,6 +48,9 @@ class _Move:
     old: Path
     destination: Path
     copy: bool
+    # The uploaded PowerPoint, filed beside a slide PDF.
+    original: Path | None
+    original_sha256: str
 
 
 def lecture_key(lecture: LectureModel) -> LectureKey:
@@ -106,6 +110,12 @@ class LectureGroups:
         )
         return members[0].id
 
+    def refile(self, lecture_id: int) -> None:
+        """Move the lecture's OMS-II copies to where the settings and its title now put them."""
+        hours = [member.id for member in self.members(lecture_id)]
+        if self._plan_moves(hours):
+            self._regroup(hours, lambda session: None)
+
     @staticmethod
     def _link(session: Session, lecture_id: int, primary_id: int | None) -> None:
         lecture = session.get(LectureModel, lecture_id)
@@ -161,7 +171,24 @@ class LectureGroups:
                 raise
             for move in moves:
                 if move.copy:
+                    if move.original is not None:
+                        self._move_original(move, move.original)
                     self._remove_hub_copy(move.old, move.sha256)
+
+    def _move_original(self, move: _Move, original: Path) -> None:
+        """Take the PowerPoint along when the Hub had filed it beside the old PDF."""
+        old = move.old.with_suffix(original.suffix.casefold())
+        new = move.destination.with_suffix(original.suffix.casefold())
+        try:
+            if not old.is_file() or sha256_file(old) != move.original_sha256:
+                return
+            if not new.exists():
+                verified_atomic_copy(original, new)
+            if sha256_file(new) != move.original_sha256:
+                return
+        except OSError:
+            return
+        self._remove_hub_copy(old, move.original_sha256)
 
     def _require_settled(self, session: Session, lecture_id: int) -> None:
         try:
@@ -215,6 +242,7 @@ class LectureGroups:
                     # A removed file is not moved; restoring it files it at the new path.
                     if revision.current:
                         self._check_move(revision, old, destination)
+                    original = Path(revision.immutable_source_path)
                     moves.append(
                         _Move(
                             revision_id=revision.id,
@@ -223,6 +251,11 @@ class LectureGroups:
                             old=old,
                             destination=destination,
                             copy=bool(revision.current),
+                            original=original
+                            if revision.kind == UploadKind.SLIDES.value
+                            and is_powerpoint(original)
+                            else None,
+                            original_sha256=revision.source_sha256,
                         )
                     )
         return moves

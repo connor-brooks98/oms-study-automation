@@ -27,6 +27,7 @@ from oms_hub.lecture_cards.service import lecture_card_search
 from oms_hub.repositories import CatalogRepository
 from oms_hub.routing import expanded_path
 from oms_hub.security.secret_store import KeyringSecretStore, SecretStore
+from oms_hub.study_folder import file_lectures
 from oms_hub.tracker_import import TrackerImporter
 from oms_hub.transcripts.prompt import MAX_PROMPT_BYTES, PromptInvalid, TranscriptPromptStore
 
@@ -321,6 +322,24 @@ def validate_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def file_lectures_command(args: argparse.Namespace) -> int:
+    """Make each lecture's OMS-II folder and bring files filed elsewhere into it."""
+    del args
+    settings = Settings()
+    database = Database(settings.database_url)
+    try:
+        result = file_lectures(database, settings)
+    finally:
+        database.close()
+    print(
+        f"folders_made={result.folders_made} folders_kept={result.folders_kept} "
+        f"powerpoints={len(result.originals)} problems={len(result.problems)}"
+    )
+    for problem in result.problems:
+        print(f"problem: {problem}")
+    return 1 if result.problems else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="oms-hub")
     commands = parser.add_subparsers(required=True)
@@ -351,6 +370,10 @@ def build_parser() -> argparse.ArgumentParser:
     validate = commands.add_parser("validate-config")
     validate.set_defaults(handler=validate_config)
 
+    filing = commands.add_parser(
+        "file-lectures", help="make every lecture's OMS-II folder and move filed files into it"
+    )
+    filing.set_defaults(handler=file_lectures_command)
     boards = commands.add_parser("boards", help="Level 1 Hub commands")
     boards_commands = boards.add_subparsers(required=True)
     anki_export = boards_commands.add_parser("anki-export")

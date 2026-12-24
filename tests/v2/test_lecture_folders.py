@@ -2,7 +2,7 @@
 
 Owner, Dec 7 2026: new folders for each subject/lecture are "where each new
 cleaned lecture slide and transcript will go", and "only put the cleaned PDF's
-and cleaned transcripts in the OMS-II folder". Originals stay in the Hub's store.
+and cleaned transcripts in the OMS-II folder". On Dec 24 the owner added the PowerPoint.
 """
 
 import pytest

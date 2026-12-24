@@ -111,10 +111,12 @@ def test_format_reaches_filed_revision_and_duplicate_guard(tmp_path, kind, suffi
     assert revision.canonical_derived_path.is_file()
     if kind is UploadKind.SLIDES:
         assert len(converter.calls) == (1 if suffix == ".pptx" else 0)
-        # Only the cleaned PDF goes to OMS-II; the original stays in the Hub's store.
-        assert [p.name for p in revision.canonical_derived_path.parent.iterdir()] == [
-            revision.canonical_derived_path.name
-        ]
+        # A PowerPoint is filed beside its PDF (owner, Dec 24); other originals stay in the Hub.
+        filed = revision.canonical_derived_path
+        expected = {filed.name}
+        if suffix == ".pptx":
+            expected.add(filed.with_suffix(suffix).name)
+        assert {p.name for p in filed.parent.iterdir()} == expected
         assert len(PdfReader(revision.canonical_derived_path).pages) > 0
         if suffix == ".pdf":
             assert revision.canonical_derived_path.read_bytes() == original

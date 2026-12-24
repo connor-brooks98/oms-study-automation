@@ -11,8 +11,8 @@ Files live in two places:
 - **The Hub's store** (`~/Library/Application Support/OMSStudyHub`): every
   original upload, raw transcript and cleaned copy. The Hub's pages view and
   download from here.
-- **OMS-II** (`OMS_HUB_STUDY_ROOT`, `~/OMS-II` by default): only the cleaned
-  slide PDF and cleaned transcript, in one folder per lecture,
+- **OMS-II** (`OMS_HUB_STUDY_ROOT`, `~/OMS-II` by default): the uploaded
+  PowerPoint, its PDF and the cleaned transcript, in one folder per lecture,
   `<Subject>/Exam N/Lecture NN - Topic/`. A lecture delivered over several
   hours is combined into one lecture with one folder, for example
   `Lecture 22 & 23 - Chronic Kidney Disease I & II`.

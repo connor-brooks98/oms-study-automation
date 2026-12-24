@@ -16,6 +16,7 @@ from oms_hub.config import Settings
 from oms_hub.db import Database
 from oms_hub.domain import StepStatus, V2StepName
 from oms_hub.files.atomic import sha256_file, verified_atomic_copy
+from oms_hub.files.originals import try_file_original
 from oms_hub.files.pdf import validate_pdf
 from oms_hub.ingestion.domain import StudyRevision, UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
@@ -884,6 +885,8 @@ class ArtifactService:
             if revision.kind is UploadKind.SLIDES
             else (V2StepName.TRANSCRIPT_FILED,)
         )
+        if revision.kind is UploadKind.SLIDES:
+            try_file_original(self.database, revision.lecture_id)
         for step in steps:
             self.catalog.set_step_status(
                 revision.lecture_id,

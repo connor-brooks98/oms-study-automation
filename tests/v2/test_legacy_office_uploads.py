@@ -118,10 +118,12 @@ def test_legacy_slides_convert_to_pdf_and_keep_the_original(tmp_path, suffix):
 
     assert [path.suffix for path in converter.calls] == [suffix]
     assert revision.current
-    # Only the cleaned PDF goes to OMS-II; the original stays in the Hub's store.
-    assert [p.name for p in revision.canonical_derived_path.parent.iterdir()] == [
-        revision.canonical_derived_path.name
-    ]
+    # A PowerPoint is filed beside its PDF (owner, Dec 24); other originals stay in the Hub.
+    filed = revision.canonical_derived_path
+    expected = {filed.name}
+    if suffix in {".ppt", ".pps", ".ppsx"}:
+        expected.add(filed.with_suffix(suffix).name)
+    assert {p.name for p in filed.parent.iterdir()} == expected
     assert revision.immutable_source_path.suffix == suffix
     assert len(PdfReader(revision.canonical_derived_path).pages) == 1
     resolved = ArtifactService(database, settings).resolve(revision.id, ArtifactRole.ORIGINAL)

@@ -27,7 +27,7 @@ def lecture_folder(settings: Settings, lecture: LectureKey, group: LectureGroup 
     study_root = expanded_path(settings.study_root)
     folder = (
         study_root
-        / sanitize_filename(lecture.subject)
+        / sanitize_filename(settings.course_folders.get(lecture.subject, lecture.subject))
         / f"Exam {lecture.exam_number}"
         / _folder_name(lecture, group)
     )

@@ -30,7 +30,12 @@ cp .env.example .env
 
 Edit `.env`:
 
-- `OMS_HUB_STUDY_ROOT` — `~/OMS-II` now; the iCloud Drive path once OMS-II moves.
+- `OMS_HUB_STUDY_ROOT` — the iCloud Drive `OMS-II` folder.
+- `OMS_HUB_COURSE_FOLDERS` — course folders named differently from the tracker, as JSON:
+  `{"EPC":"EPC IV","OPP":"OPP IV"}`.
+
+  After changing either, stop the Hub and run `oms-hub file-lectures`: it makes a folder for
+  every lecture and moves the files already filed. It never replaces a file it did not make.
 - `OMS_HUB_PUBLIC_HOSTNAME` and the three `OMS_HUB_CLOUDFLARE_ACCESS_*` values —
   copy them from the NUC's `.env`; the hostname and Access application stay the same.
 
@@ -74,9 +79,9 @@ and the OMS-II folder).
 At `http://127.0.0.1:8787`:
 
 1. Upload a `.ppt`, a `.pptx`, a `.docx` and a `.pdf` as slides for test lectures.
-   Each becomes a PDF; only `Lecture NN - Topic.pdf` appears in
+   Each becomes a PDF; `Lecture NN - Topic.pdf` and the original PowerPoint appear in
    `OMS-II/<Subject>/Exam N/Lecture NN - Topic/`.
-2. Upload a transcript and let it clean. Only
+2. Upload a transcript and let it clean.
    `<Subject> - Lecture NN - Topic - Transcript.txt` is added to that folder.
 3. View and download both from the lecture page (served from the Hub's store).
 4. Update the lecture's exam tracker.
