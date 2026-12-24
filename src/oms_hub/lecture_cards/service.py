@@ -200,7 +200,10 @@ class LectureCardService:
         if any(transcript is None for transcript in transcripts):
             return "Upload the transcript first."
         course = self._catalog.lecture_group(lecture_id)[0].subject
-        if not CUSTOM_COURSES.match(course) and self._search.refreshed_at() is None:
+        if CUSTOM_COURSES.match(course):
+            if not self.videos(lecture_id):
+                return f"Save the prelab video in {self.video_folder(lecture_id)} first."
+        elif self._search.refreshed_at() is None:
             return "The searchable copy of your AnKing cards has not been built yet."
         return None
 

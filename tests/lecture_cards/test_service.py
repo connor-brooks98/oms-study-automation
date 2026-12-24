@@ -12,7 +12,12 @@ from oms_hub.lecture_cards.claude_cli import ClaudeError
 from oms_hub.lecture_cards.clips import Clip, ClipError
 from oms_hub.lecture_cards.facts import Check, FactList, Mark, Objective, Picks, SearchAgain
 from oms_hub.lecture_cards.models import LectureDeckModel
-from oms_hub.lecture_cards.service import INTERRUPTED, LectureCardService, card_html
+from oms_hub.lecture_cards.service import (
+    INTERRUPTED,
+    DeckNotReady,
+    LectureCardService,
+    card_html,
+)
 from oms_hub.lecture_cards.service import lecture_card_search as card_search
 from oms_hub.models import LectureModel
 from tests.boards.fake_models import FakeModels
@@ -173,6 +178,11 @@ def test_opp_and_epc_decks_are_written_without_anking(hub, monkeypatch, course):
     with app.state.database.session() as session:
         session.get(LectureModel, ids[0]).subject = course
     monkeypatch.setattr(app.state.lecture_cards, "_search", None)
+    monkeypatch.setattr(service, "make_clips", lambda *args: [])
+    with pytest.raises(DeckNotReady, match="Save the prelab video in .*Lecture"):
+        app.state.lecture_cards.start(ids[0])
+    assert claude.asked == [] and app.state.lecture_cards.state(ids[0]) is None
+    _save_video(app, ids[0], "prelab.mp4")
     drafts = [
         choice("f1").model_copy(update={"clip": "Rib raising", "image_note": 2}),
         choice("x1", 1),
@@ -217,16 +227,16 @@ def test_a_saved_prelab_video_becomes_gifs_on_the_page(hub, cut):
     app, ids, claude, jobs = hub
     client = TestClient(app, base_url="http://127.0.0.1")
     page, api = f"/lectures/{ids[0]}/cards", f"/api/lectures/{ids[0]}/clips"
-    _build(hub)
-    text = client.get(page).text
-    assert "Save the prelab video in" in text and "GIF wanted: Rib raising" in text
+    assert "Save the prelab video in" in client.get(page).text
     headers = {"X-CSRF-Token": client.cookies["study_hub_csrf"]}
     assert client.post(api).status_code == 403
     assert client.post(api, headers=headers).status_code == 409
     assert cut == []
 
     _save_video(app, ids[0], "Any name.MP4")
+    _build(hub)
     calls = len(claude.asked)
+    cut.clear()
     assert client.post(api, headers=headers).status_code == 202
     jobs.pop()()
     assert len(claude.asked) == calls
