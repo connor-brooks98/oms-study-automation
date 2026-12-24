@@ -35,8 +35,9 @@ COURSES = {
     "opp iv": "opp",
     "fmhc iii": "fmhc",
 }
-# "1K. Repro/GU: Review of Reproductive Anatomy | Lecturer"
-_TITLE = re.compile(r"\s*(\d+)\s*[A-Za-z]{0,3}\.\s*([^:|]+?)\s*:")
+# "1K. Repro/GU: Review of Reproductive Anatomy | Lecturer". The dot is sometimes a colon, or
+# missing, so the course name has to be a known one.
+_TITLE = re.compile(r"\s*(\d+)[A-Za-z]{0,3}\s*[.:\s]\s*([^:|]+?)\s*:")
 
 
 @dataclass(frozen=True)

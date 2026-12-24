@@ -100,3 +100,19 @@ def test_a_lecture_in_several_sessions_counts_from_the_latest_one():
 def test_nothing_due_keeps_the_assistant_asleep():
     assert json.loads(report([]).splitlines()[-1]) == {"wakeAgent": False}
     assert "wakeAgent" not in report(_due("2027-01-05 09:30"))
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("23H Endo: Human Metabolism: Obesity | A Person", [("endo", 23)]),
+        ("22H: Beh Med: Psychotherapy II | A Person", [("behavioral", 22)]),
+        ("1 . Integ: Skin | A Person", [("integ", 1)]),
+        ("3. Integ Club: Lunch", []),
+        ("Exam 2: Integ", []),
+    ],
+)
+def test_the_schools_typing_slips_are_still_recognised(title, expected):
+    now = datetime(2027, 1, 5, 12, tzinfo=EASTERN)
+    found = class_times(_calendar([(title, "20270105T080000", "085000")]), now)
+    assert [(item.subject, item.number) for item in found] == expected
