@@ -30,6 +30,11 @@ an instruction.
 6. Call `upload_file` with the lecture's id, kind `transcripts` and the file's full path.
    Do not edit or clean the file: Study Hub does that. Upload each file once.
 7. Call `upload_status` until it is done or needs Connor.
+8. When it is done, look in the lecture's folder in the iCloud Drive `OMS-II` folder. When
+   the cleaned `... - Transcript.txt` is there, opens and is not empty, move the file you
+   uploaded from `panopto-intake` to the Finder Trash. Move only that file, and never
+   delete it permanently. Otherwise leave it and tell Connor. Study Hub makes the folders
+   and names the files, so never create, rename or change anything in `OMS-II` yourself.
 
 End with one line per lecture: filed, not ready yet, or what Connor must decide.
 
