@@ -137,7 +137,7 @@ def _file_state(lecture: dict[str, Any], kind: FileKind) -> str:
     return "missing" if statuses <= {"waiting"} else "in progress"
 
 
-def _summaries(lectures: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+def lecture_summaries(lectures: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     by_id = {lecture["id"]: lecture for lecture in lectures}
     found = []
     for lecture in by_id.values():
@@ -174,7 +174,7 @@ def build_server(hub: HubClient) -> FastMCP:
         """
         rows = [
             row
-            for row in _summaries(hub.lectures())
+            for row in lecture_summaries(hub.lectures())
             if subject.strip().casefold() in row["subject"].casefold()
             and exam in (None, row["exam"])
             and (not missing_only or "missing" in (row["slides"], row["transcript"]))
@@ -207,7 +207,8 @@ def build_server(hub: HubClient) -> FastMCP:
         if not file.is_file():
             raise HubError(f"There is no file at {file}.")
         row = next(
-            (row for row in _summaries(hub.lectures()) if row["lecture_id"] == lecture_id), None
+            (row for row in lecture_summaries(hub.lectures()) if row["lecture_id"] == lecture_id),
+            None,
         )
         if row is None:
             raise HubError("There is no lecture with that id. Use list_lectures.")

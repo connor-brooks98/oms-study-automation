@@ -24,6 +24,16 @@ cleaned with the model chosen in Settings, as one uploaded by hand is.
 LMU has video downloads turned off in Panopto, so nothing here fetches videos. The owner
 saves a prelab video in the lecture's OMS-II folder instead.
 
+### Schedule
+
+`oms-hub panopto-due --calendar <file.ics>` reads the class times from the school calendar and
+prints the lectures whose transcript is missing and which ended at least 40 minutes ago. Run it
+as the `--script` of a Hermes cron job at `10,30,50 9-20 * * *`: a lecture that ends at 8:50 is
+looked for at 9:30, 9:50 and so on until 8:50 PM. When nothing is due its last line is
+`{"wakeAgent": false}`, and Hermes does not start the assistant. After that day, a missing
+transcript is looked for once each morning at 9:10 for a week. The owner is told the first
+morning and the last. `integrations/school-scout/panopto_due.sh` is the script.
+
 ## Connect Hermes
 
 Needs local access in the Hub (`allow_local_access`, on by default). On the mini the

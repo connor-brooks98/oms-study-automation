@@ -232,6 +232,19 @@ def mcp_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def panopto_due(args: argparse.Namespace) -> int:
+    """Print the lectures to look for on Panopto now, for School Scout's cron job."""
+    from oms_hub.hub_mcp import HubClient, lecture_summaries
+    from oms_hub.panopto_due import class_times, due, report
+
+    now = utc_now()
+    times = class_times(Path(args.calendar).expanduser().read_bytes(), now)
+    with HubClient(f"http://127.0.0.1:{Settings().dashboard_port}") as hub:
+        rows = lecture_summaries(hub.lectures())
+    print(report(due(times, rows, now)))
+    return 0
+
+
 def serve(args: argparse.Namespace) -> int:
     """Run the Hub in the foreground; launchd's KeepAlive restarts it if it exits."""
     del args
@@ -354,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = commands.add_parser("mcp", help="MCP server for an assistant on this computer")
     mcp.set_defaults(handler=mcp_serve)
 
+    panopto = commands.add_parser(
+        "panopto-due", help="lectures whose Panopto transcript should be looked for now"
+    )
+    panopto.add_argument("--calendar", required=True, help="the school calendar as an .ics file")
+    panopto.set_defaults(handler=panopto_due)
     worker = commands.add_parser("worker-once")
     worker.set_defaults(handler=worker_once)
 
