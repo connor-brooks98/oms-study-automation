@@ -1,0 +1,104 @@
+/* The lecture's Anki deck: a list of its cards beside an editor. Everything is below .deck-review. */
+.deck-review{--mark:#e6edff;--mark-ink:#1a4fe0;--bad:#a93431;--bad-soft:#ffefee;--good:#087c6a;--good-soft:#e0f5ef;font-size:15px;line-height:1.5}
+.deck-review *{min-width:0}
+.deck-review [hidden]{display:none!important}
+.deck-review button:not(.sh-btn){display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;min-height:36px;margin:0;padding:0 12px;border:1px solid var(--line-strong);border-radius:9px;background:var(--bg-page);color:var(--ink-strong);font-size:14px;font-weight:500;line-height:1.2}
+.deck-review button:not(.sh-btn):hover:enabled{border-color:var(--ink-secondary)}
+.deck-review button:disabled{opacity:.45}
+.deck-review button.go{min-height:44px;padding:0 20px;border-color:var(--blue);border-radius:12px;background:var(--blue);color:#fff;font-size:15px;font-weight:650}
+.deck-review button.go:hover:enabled{background:var(--blue-hover);border-color:var(--blue-hover)}
+.deck-review button.plain{min-height:40px;padding:0 14px;border-radius:10px;font-weight:600}
+.deck-review button.link{min-height:36px;padding:0 4px;border:0;background:none;color:var(--mark-ink);font-weight:600}
+.deck-review .bad{color:var(--bad);font-weight:600}
+.deck-review .note{margin:0 0 10px;color:var(--ink-muted);font-size:14px}
+
+.deck-review .finder{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line-strong);background:var(--bg-page)}
+.deck-review .finder button{min-height:38px;padding:0 13px;border-radius:20px}
+.deck-review .finder button[aria-pressed=true]{border-color:transparent;background:var(--mark);color:var(--mark-ink);font-weight:600}
+.deck-review .finder input{flex:1 1 170px;min-height:38px;padding:0 16px;border:1px solid var(--line-strong);border-radius:20px;background:var(--bg-card-soft)}
+.deck-review .anki-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}
+.deck-review .anki-note span{flex:1 1 240px}
+
+.deck-review .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:24px;align-items:start}
+.deck-review .group-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin:22px 0 8px}
+.deck-review .group-head h2{font-size:19px}
+.deck-review .group-head span{color:var(--ink-muted);font-size:14px}
+.deck-review .list{overflow:hidden;border:1px solid var(--line-strong);border-radius:14px}
+.deck-review .nothing{padding:30px 0;color:var(--ink-muted)}
+.deck-review .row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 6px;padding:3px 12px 3px 2px;border-bottom:1px solid var(--line-strong)}
+.deck-review .row:last-child{border-bottom:0}
+.deck-review .row.open{background:var(--mark)}
+.deck-review .tick{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
+.deck-review .tick input{width:20px;height:20px;margin:0;accent-color:var(--blue);cursor:inherit}
+.deck-review .row-body{padding:9px 0}
+.deck-review .text{overflow-wrap:break-word;cursor:pointer}
+.deck-review .text br+br{display:none}
+.deck-review .text img{display:block;max-width:200px;height:auto;margin:6px 0}
+.deck-review mark{padding:1px 5px;border-radius:5px;background:var(--mark);color:var(--mark-ink);font-weight:650;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.deck-review mark sup{margin-left:3px;font-size:10px}
+.deck-review .row.open mark{background:var(--bg-page)}
+.deck-review .labels{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.deck-review .label{padding:1px 8px;border-radius:6px;background:var(--bg-card-soft);color:var(--ink-muted);font-size:13px}
+.deck-review .label.stressed{background:var(--good-soft);color:var(--good)}
+.deck-review .label.edited{background:var(--mark);color:var(--mark-ink)}
+.deck-review .row.open .label.edited{background:var(--bg-page)}
+.deck-review .label.warning{background:var(--bad-soft);color:var(--bad)}
+.deck-review .row.off :is(.text,.labels){opacity:.5}
+.deck-review .row.off .text{text-decoration:line-through;text-decoration-color:var(--ink-muted)}
+.deck-review .reasons{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;color:var(--ink-muted);font-size:14px}
+.deck-review .reasons button{border-radius:18px}
+.deck-review .reasons button[aria-pressed=true]{border-color:transparent;background:var(--bad-soft);color:var(--bad);font-weight:600}
+.deck-review .reasons input{flex:1 1 160px;min-height:36px;padding:0 12px;border:1px solid var(--line-strong);border-radius:18px;background:var(--bg-page)}
+
+.deck-review .side{position:sticky;top:72px;max-height:calc(100vh - 160px);margin-top:22px;overflow:auto;border-radius:16px}
+.deck-review .editor{padding:14px 16px 16px;border:1px solid var(--line-strong);border-radius:16px;background:var(--bg-page)}
+.deck-review .editor.dropping{border-color:var(--blue);box-shadow:inset 0 0 0 2px var(--blue)}
+.deck-review .editor h3{margin:0 0 5px;font-size:15px;font-weight:650}
+.deck-review .editor .note:only-child{margin:0}
+.deck-review .tools{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.deck-review .tools button{min-width:38px;min-height:38px;padding:0 10px;background:var(--bg-card-soft)}
+.deck-review .tools button.main{padding:0 16px;border-color:var(--blue);background:var(--blue);color:#fff;font-weight:650}
+.deck-review .box{min-height:84px;margin-bottom:12px;padding:11px 13px;border:1px solid var(--line-strong);border-radius:10px;background:var(--bg-page);font:17px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}
+.deck-review .box[contenteditable=false]{background:var(--bg-card-soft)}
+.deck-review .box img{max-width:100%;height:auto;vertical-align:bottom}
+.deck-review .box[contenteditable=true] img{cursor:pointer}
+.deck-review .box img.chosen{outline:3px solid var(--blue)}
+.deck-review .box :is(ul,ol){padding-left:24px;list-style:revert}
+.deck-review .box :is(td,th){padding:3px 7px;border:1px solid var(--line-strong)}
+.deck-review ::highlight(cloze){background-color:var(--mark);color:var(--mark-ink)}
+.deck-review .pictures{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-4px 0 12px;color:var(--ink-muted);font-size:14px}
+.deck-review .where{margin:0 0 14px;color:var(--ink-muted);font-size:13px;overflow-wrap:anywhere}
+.deck-review .where b{color:var(--ink-strong)}
+.deck-review .where code{display:block;font:13px/1.45 ui-monospace,Menlo,monospace}
+.deck-review .foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+
+.deck-review .send{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:22px;padding:12px 0;border-top:1px solid var(--line-strong);background:var(--bg-page)}
+.deck-review .send p{flex:1 1 220px;color:var(--ink-muted)}
+.deck-review .send [data-saved]{margin-left:8px;font-size:13px}
+
+.deck-review dialog{width:calc(100% - 32px);margin:auto;padding:0;border:0;border-radius:16px;background:var(--bg-page);color:var(--ink-strong);box-shadow:0 24px 80px #0007}
+.deck-review dialog::backdrop{background:#0008}
+.deck-review .preview{max-width:860px;overflow:hidden}
+.deck-review .preview iframe{display:block;width:100%;height:56vh;border:0;background:#d1cfce}
+.deck-review .preview-head{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line-strong);background:var(--bg-card-soft);font-size:14px;font-weight:600}
+.deck-review .preview-head span{flex:1}
+.deck-review .preview .foot{justify-content:center;padding:10px;border-top:1px solid var(--line-strong);background:var(--bg-card-soft)}
+.deck-review .confirm{max-width:600px;max-height:84vh;overflow:auto}
+.deck-review .confirm>div{padding:24px}
+.deck-review .confirm h2{margin-bottom:10px;font-size:20px}
+.deck-review .confirm p{margin:12px 0 4px}
+.deck-review .confirm summary{margin-top:12px;font-weight:600;cursor:pointer}
+.deck-review .confirm ul{padding-left:20px;list-style:disc}
+.deck-review .confirm li{margin:6px 0}
+.deck-review .confirm .foot{margin-top:18px}
+
+@media(max-width:1080px){
+.deck-review .columns{grid-template-columns:minmax(0,1fr)}
+.deck-review .side{display:none}
+.deck-review .row.open{background:none}
+}
+@media(max-width:640px){
+.deck-review .finder{position:static}
+.deck-review .send p{flex-basis:100%}
+.deck-review .send .go{flex:1}
+}

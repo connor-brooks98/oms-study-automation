@@ -42,6 +42,7 @@ class DeckAnki:
         self.next_id += 10
         self.notes[self.next_id] = {
             "noteId": self.next_id,
+            "modelName": "AnKingOverhaul",
             "fields": {"Text": {"value": text}, "Extra": {"value": extra}},
             "tags": list(tags),
             "cards": [self.next_id + number for number in range(1, cards + 1)],
@@ -58,6 +59,10 @@ class DeckAnki:
             return list(self.models)
         if action == "modelFieldNames":
             return self.models[params["modelName"]]
+        if action == "modelStyling":
+            if params["modelName"] not in self.models:
+                raise LookupError("model was not found")
+            return {"css": ".cloze { color: blue; }"}
         if action == "createDeck":
             self.decks.add(params["deck"])
             return 1

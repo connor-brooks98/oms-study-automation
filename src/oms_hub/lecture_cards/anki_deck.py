@@ -55,6 +55,7 @@ class DeckAnkiConnect(SafeAnkiConnect):
         "getTags",
         "modelFieldNames",
         "modelNames",
+        "modelStyling",
         "retrieveMediaFile",
         "storeMediaFile",
     }
@@ -74,9 +75,8 @@ class NewNote:
     text: str
     back: str
     cards: int
-    # Files made by the Hub, and the names of pictures that Anki already has.
+    # The pictures and GIFs on the card that Anki doesn't have yet.
     files: tuple[Path, ...] = ()
-    in_anki: tuple[str, ...] = ()
 
 
 class Receipt(BaseModel):
@@ -154,20 +154,34 @@ def note_picture(anki: SafeAnkiConnect, note_id: int) -> tuple[str, bytes] | Non
     """The first picture on the back of an AnKing note: Anki's file name, and the file."""
     [note] = anki.invoke("notesInfo", notes=[note_id]) or [{}]
     extra = str((note or {}).get("fields", {}).get("Extra", {}).get("value", ""))
-    for match in _IMAGE.finditer(extra):
-        source = html.unescape(next(filter(None, match.groups())))
+    for source in image_names(extra):
         for name in dict.fromkeys((source, unquote(source))):
-            if "/" in name or Path(name).suffix.casefold() not in PICTURE_TYPES:
-                continue
-            data = anki.invoke("retrieveMediaFile", filename=name)
+            data = media_file(anki, name)
             if data:
-                return name, base64.b64decode(data)
+                return name, data
     return None
 
 
-def image_tag(name: str) -> str:
-    source = html.escape(name, quote=False).replace('"', "&quot;")
-    return f'<img src="{source}" style="max-width:100%;height:auto;">'
+def media_file(anki: SafeAnkiConnect, name: str) -> bytes | None:
+    """A picture from Anki's media folder."""
+    if re.search(r"[/\\]", name) or Path(name).suffix.casefold() not in PICTURE_TYPES:
+        return None
+    data = anki.invoke("retrieveMediaFile", filename=name)
+    return base64.b64decode(data) if data else None
+
+
+def image_names(field: str) -> list[str]:
+    """The files that the pictures in a note's field point to."""
+    return [html.unescape(next(filter(None, match.groups()))) for match in _IMAGE.finditer(field)]
+
+
+def image_tag(name: str, width: str = "") -> str:
+    size = f"width:{width};" if width else ""
+    return f'<img src="{_attribute(name)}" style="{size}max-width:100%;height:auto;">'
+
+
+def _attribute(name: str) -> str:
+    return html.escape(name, quote=False).replace('"', "&quot;")
 
 
 def add_deck(
@@ -189,19 +203,16 @@ def add_deck(
     if waiting and where.deck not in anki.invoke("deckNames"):
         anki.invoke("createDeck", deck=where.deck)
     for note in waiting:
-        names = [
-            # Anki renames a file whose name is taken by a different one.
-            anki.invoke(
+        back = note.back
+        for file in note.files:
+            stored = anki.invoke(
                 "storeMediaFile",
                 filename=file.name,
                 data=base64.b64encode(file.read_bytes()).decode(),
                 deleteExisting=False,
             )
-            for file in note.files
-        ]
-        back = "<br><br>".join(
-            filter(None, [note.back, *(image_tag(name) for name in (*note.in_anki, *names))])
-        )
+            # Anki renames a file whose name is taken by a different one.
+            back = back.replace(f'src="{_attribute(file.name)}"', f'src="{_attribute(stored)}"')
         try:
             note_id = anki.invoke(
                 "addNote",

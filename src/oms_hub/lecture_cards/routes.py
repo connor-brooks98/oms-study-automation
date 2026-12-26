@@ -6,12 +6,19 @@ from functools import partial
 from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from oms_hub.boards.anki_sync import AnkiError
-from oms_hub.lecture_cards.anki_deck import NOTE_TYPE
-from oms_hub.lecture_cards.service import CUSTOM_COURSES, DeckNotReady, LectureCardService
+from oms_hub.boards.anki_sync import AnkiError, AnkiUnavailable
+from oms_hub.lecture_cards.anki_deck import NOTE_TYPE, Target
+from oms_hub.lecture_cards.review import ChoiceProblem, Draft, clean
+from oms_hub.lecture_cards.service import (
+    CUSTOM_COURSES,
+    DeckNotReady,
+    DeckState,
+    LectureCardService,
+)
 from oms_hub.lecture_groups import lecture_key
 from oms_hub.naming import group_display_title
 from oms_hub.web.csrf import require_form_csrf
@@ -19,12 +26,19 @@ from oms_hub.web.routes import templates
 
 router = APIRouter()
 _NO_STORE = {"Cache-Control": "private, no-store"}
+MAX_PICTURE_BYTES = 20 * 1024 * 1024
 
 
-class Approval(BaseModel):
-    """What the page showed when the owner pressed the button."""
+class Choices(BaseModel):
+    """What the owner chose on the deck that the page showed."""
 
     version: str
+    draft: Draft
+
+
+class Approval(Choices):
+    """What the page showed when the owner pressed the button."""
+
     deck: str
     tag: str
 
@@ -61,6 +75,7 @@ def deck_page(request: Request, lecture_id: int) -> Response:
             "where": where,
             "where_problem": where_problem,
             "note_type": NOTE_TYPE,
+            "review": _review(service, lecture_id, state, where) if state and state.deck else None,
             "all_custom": CUSTOM_COURSES.match(lecture.subject) is not None,
             "problem": service.problem(lecture_id),
             "only_video_missing": service.problem(lecture_id) is not None
@@ -72,6 +87,43 @@ def deck_page(request: Request, lecture_id: int) -> Response:
     )
 
 
+def _review(
+    service: LectureCardService, lecture_id: int, state: DeckState, where: Target | None
+) -> dict[str, object]:
+    """The deck as ``deck_editor.js`` reads it."""
+    deck = state.deck
+    assert deck is not None
+    in_anki = service.in_anki(lecture_id, deck)
+    closed = state.status == "building" or (deck.anki is not None and deck.anki.done)
+    cards = []
+    for card, proposed in zip(deck.kept, deck.proposed(), strict=True):
+        clip = deck.clip(card.clip) if card.clip else None
+        cards.append(
+            {
+                "key": proposed.key,
+                "kind": "custom" if card.note_id is None else "anking",
+                "text": clean(proposed.text),
+                "extra": clean(proposed.extra),
+                "cards": card.cards,
+                "why": card.why,
+                "picture": card.image if not card.picture else "",
+                "clip": card.clip if not (clip and clip.file) else "",
+                "clipProblem": clip.reason or "not in the video" if clip and not clip.file else "",
+            }
+        )
+    return {
+        "version": state.started_at,
+        "closed": closed,
+        "inAnki": sorted(in_anki),
+        "cards": cards,
+        "draft": service.draft(lecture_id).model_dump(exclude_defaults=True),
+        "deck": where.deck if where else "",
+        "tag": where.anking_tag if where else "",
+        "customTags": where.custom_tags if where else [],
+        "noteType": NOTE_TYPE,
+    }
+
+
 @router.get("/api/lectures/{lecture_id}/cards")
 def deck_status(request: Request, lecture_id: int) -> JSONResponse:
     state = _cards(request).state(lecture_id)
@@ -81,11 +133,54 @@ def deck_status(request: Request, lecture_id: int) -> JSONResponse:
 
 
 @router.get("/lectures/{lecture_id}/media/{file}")
-def media(request: Request, lecture_id: int, file: str) -> FileResponse:
-    path = _cards(request).media_path(lecture_id, file)
-    if path is None:
+def media(request: Request, lecture_id: int, file: str) -> Response:
+    data = _cards(request).media(lecture_id, file)
+    if data is None:
         raise HTTPException(404, "Picture not found.")
-    return FileResponse(path, media_type=mimetypes.guess_type(file)[0], headers=_NO_STORE)
+    # A name always means the same picture, and the editor draws its pictures again and again.
+    return Response(
+        data,
+        media_type=mimetypes.guess_type(file)[0],
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get("/api/lectures/{lecture_id}/cards/anking")
+def anking_cards(request: Request, lecture_id: int) -> JSONResponse:
+    """The deck's AnKing notes with their clozes, and Anki's card styles."""
+    try:
+        found = _cards(request).anking_cards(lecture_id)
+    except DeckNotReady as error:
+        raise HTTPException(409, str(error)) from error
+    except (AnkiError, AnkiUnavailable) as error:
+        raise HTTPException(503, str(error)) from error
+    return JSONResponse(found.model_dump(), headers=_NO_STORE)
+
+
+@router.put("/api/lectures/{lecture_id}/cards/draft")
+def save_draft(request: Request, lecture_id: int, choices: Choices) -> JSONResponse:
+    require_form_csrf(request, None)
+    try:
+        _cards(request).save_draft(lecture_id, choices.version, choices.draft)
+    except (DeckNotReady, ChoiceProblem) as error:
+        raise HTTPException(409, str(error)) from error
+    return JSONResponse({"saved": True}, headers=_NO_STORE)
+
+
+@router.post("/api/lectures/{lecture_id}/cards/pictures")
+async def add_picture(request: Request, lecture_id: int) -> JSONResponse:
+    """Takes the picture itself as the request's body."""
+    require_form_csrf(request, None)
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_PICTURE_BYTES:
+            raise HTTPException(413, "That picture is larger than 20 MB.")
+    try:
+        name = await run_in_threadpool(_cards(request).add_picture, lecture_id, bytes(data))
+    except (DeckNotReady, ChoiceProblem) as error:
+        raise HTTPException(409, str(error)) from error
+    return JSONResponse({"name": name}, status_code=201, headers=_NO_STORE)
 
 
 @router.post("/api/lectures/{lecture_id}/cards")
@@ -106,6 +201,7 @@ def add_to_anki(request: Request, lecture_id: int, approval: Approval) -> JSONRe
         version=approval.version,
         deck_name=approval.deck,
         tag=approval.tag,
+        draft=approval.draft,
     )
     return _start(request, lecture_id, start)
 
@@ -117,6 +213,6 @@ def _start(request: Request, lecture_id: int, start: Callable[[int], None]) -> J
         raise HTTPException(404, "Lecture not found.")
     try:
         start(lecture.combined_into_id or lecture.id)
-    except DeckNotReady as error:
+    except (DeckNotReady, ChoiceProblem) as error:
         raise HTTPException(409, str(error)) from error
     return JSONResponse({"status": "building"}, status_code=202, headers=_NO_STORE)

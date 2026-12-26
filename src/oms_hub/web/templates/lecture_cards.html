@@ -1,53 +1,96 @@
 {% extends "base.html" %}
 {% import "boards_macros.html" as l1 %}
-{% macro row(card, clip=none) %}
+{% macro row(card) %}
 <div class="l1-review">
   <p>{{ card.text_html | safe }}</p>
   {% for line in card.back_html %}<p class="l1-hint">- {{ line | safe }}</p>{% endfor %}
-  {% if card.picture %}<img class="l1-clip" src="/lectures/{{ lecture.id }}/media/{{ card.picture }}" alt="{{ card.image }}" loading="lazy" width="400">{% endif %}
-  {% if clip and clip.file %}<img class="l1-clip" src="/lectures/{{ lecture.id }}/media/{{ clip.file }}" alt="{{ clip.clip }}" loading="lazy" width="400">{% endif %}
-  <p class="l1-hint">{{ card.reason ~ " · " if card.reason }}{{ card.why }} · {{ card.cards }} card{{ "" if card.cards == 1 else "s" }}{{ " · " ~ card.image if card.image }}{% if card.clip %} · {{ "GIF" if clip and clip.file else "No GIF in the video" if clip else "GIF wanted" }}: {{ card.clip }}{{ " (" ~ clip.reason ~ ")" if clip and not clip.file and clip.reason }}{% endif %}{{ " · Custom" if card.reason and card.note_id is none }}</p>
+  <p class="l1-hint">{{ card.reason ~ " · " if card.reason }}{{ card.why }} · {{ card.cards }} card{{ "" if card.cards == 1 else "s" }}{{ " · Custom" if card.note_id is none }}</p>
 </div>
 {% endmacro %}
-{% block title %}Anki deck · {{ title }} · Study Hub{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">{% endblock %}
-{% block page_title %}Anki deck{% endblock %}
-{% block page_subtitle %}{{ lecture.subject }} · Exam {{ lecture.exam_number }} · {{ title }}{% endblock %}
-{% block topbar_actions %}<a class="btn-outline" href="/lectures/{{ lecture.id }}">Back to lecture</a>{% endblock %}
-{% block content %}
-<div class="hub l1-page" id="lecture-cards" data-lecture="{{ lecture.id }}" data-status="{{ state.status if state else '' }}">
-  {% if state and state.status == "building" %}
-  <p class="l1-note" role="status">Working on the deck. This can take several minutes. You can leave this page.</p>
-  {% else %}
+{% macro build(state) %}
   <section class="card-white" aria-labelledby="deck-build-title">
     <h2 id="deck-build-title">{{ "Build again" if state and state.deck else "Build the deck" }}</h2>
-    <p class="l1-hint">Claude reads the slides and transcript, then picks AnKing notes and drafts custom cards for what your professor stressed. Nothing is added to Anki until you approve the deck.</p>
-    {% if state and state.error %}<p class="l1-note" role="alert">{{ state.error }}</p>{% endif %}
-    {% if state and state.deck and state.outdated %}<p class="l1-note">The slides or transcript changed after this deck was built.</p>{% endif %}
+    <p class="l1-hint">Claude reads the slides and transcript, then picks AnKing notes and drafts custom cards for what your professor stressed. Nothing is added to Anki until you approve the deck.{% if state and state.deck %} A new deck replaces this one, with your choices and edits on it.{% endif %}</p>
     {% if problem %}<p class="l1-note">{{ problem }}</p>{% endif %}
-    <div class="l1-actions"><button type="button" class="btn-primary" data-build-deck {{ "disabled" if problem }}>{{ "Build again" if state and state.deck else "Build deck" }}</button>{% if only_video_missing %}<button type="button" class="btn-outline" data-build-without-video>No prelab video for this lecture: build without GIFs</button>{% endif %}</div>
+    <div class="l1-actions"><button type="button" class="{{ "btn-outline" if state and state.deck else "btn-primary" }}" data-build-deck {{ "disabled" if problem }}>{{ "Build again" if state and state.deck else "Build deck" }}</button>{% if only_video_missing %}<button type="button" class="btn-outline" data-build-without-video>No prelab video for this lecture: build without GIFs</button>{% endif %}</div>
     <p class="l1-status" role="status" aria-live="polite"></p>
   </section>
-  {% endif %}
-  {% if state and state.deck %}{% set deck = state.deck %}
-  <section class="card-white" aria-labelledby="deck-notes-title">
-    <h2 id="deck-notes-title">{{ deck.anking_cards + deck.custom_cards }} cards</h2>
-    <p class="l1-hint">{{ deck.anking_cards }} from AnKing and {{ deck.custom_cards }} custom. The deck stops at {{ deck.soft_limit }}, or {{ deck.hard_limit }} {{ "when more points are worth a card" if all_custom else "for what your professor tests most" }}.</p>
-    {% if deck.notes %}<details class="l1-report-more" open><summary>AnKing notes ({{ deck.notes | length }})</summary>{% for card in deck.notes %}{{ row(card) }}{% endfor %}</details>{% endif %}
-    <details class="l1-report-more" open><summary>Custom card drafts ({{ deck.customs | length }})</summary>{% for card in deck.customs %}{{ row(card, deck.clip(card.clip)) }}{% endfor %}</details>
+{% endmacro %}
+{% block title %}Anki deck · {{ title }} · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/boards.css?v={{ shell_asset_version }}">
+  <link rel="stylesheet" href="/static/deck_editor.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}Anki deck · {{ lecture.subject }} · Exam {{ lecture.exam_number }}{% endblock %}
+{% block topbar_actions %}<a class="btn-outline" href="/lectures/{{ lecture.id }}">Back to lecture</a>{% endblock %}
+{% block content %}
+{% set deck = state.deck if state else none %}
+{% set building = state and state.status == "building" %}
+<div class="hub l1-page" id="lecture-cards" data-lecture="{{ lecture.id }}" data-status="{{ state.status if state else '' }}">
+  {% if building %}<p class="l1-note" role="status">Working on the deck. This can take several minutes. You can leave this page.</p>{% endif %}
+  {% if state and state.error and not building %}<p class="l1-note" role="alert">{{ state.error }}</p>{% endif %}
+  {% if deck and state.outdated and not building and not (deck.anki and deck.anki.done) %}<p class="l1-note">The slides or transcript changed after this deck was built.</p>{% endif %}
+  {% if not deck and not building %}{{ build(state) }}{% endif %}
+  {% if deck %}
+  {% if deck.anki and deck.anki.done %}
+  <section class="card-white" aria-labelledby="deck-anki-title">
+    <h2 id="deck-anki-title">In Anki</h2>
+    <p>{{ deck.anki.added | length }} custom notes added{{ " and " ~ deck.anki.tagged ~ " AnKing notes tagged" if deck.anki.tagged }}.{{ "" if deck.anki.synced else " Anki didn't start its sync, so sync it on the mini." }}</p>
+    {% if deck.anki.added %}<div class="l1-kv"><span>Deck</span><span>{{ deck.anki.deck }}</span></div>{% endif %}
+    {% if deck.anki.tagged %}<div class="l1-kv"><span>Tag for your lecture scheduler</span><span>{{ deck.anki.anking_tag }}</span></div>
+    <p class="l1-hint">Sync Anki on your MacBook, then press Build in the scheduler with this tag to bring in the AnKing cards.</p>{% endif %}
   </section>
+  {% elif deck.anki and not building %}
+  <section class="card-white" aria-labelledby="deck-anki-title">
+    <h2 id="deck-anki-title">Partly in Anki</h2>
+    <p>{{ deck.anki.added | length }} custom notes are in Anki{{ ", and " ~ deck.anki.tagged ~ " AnKing notes are tagged" if deck.anki.tagged }}. Trying again adds only what is missing.</p>
+    {% for item in deck.anki.failed %}<div class="l1-kv"><span>{{ item }}</span></div>{% endfor %}
+  </section>
+  {% endif %}
+  {% if where_problem %}<p class="l1-note" role="alert">{{ where_problem }}</p>{% endif %}
+  {% if deck.kept %}
+  <section class="deck-review" id="deck-review" data-lecture="{{ lecture.id }}" aria-label="Cards">
+    {% if not review.closed %}<p class="note">{{ deck.anking_cards }} cards from AnKing and {{ deck.custom_cards }} custom. Every card starts selected. Unselect the ones you don't want, or click one to edit it.</p>{% endif %}
+    <div class="finder">
+      <button type="button" data-filter="all">All <span></span></button><button type="button" data-filter="anking">AnKing <span></span></button><button type="button" data-filter="custom">Custom <span></span></button><button type="button" data-filter="off">Removed <span></span></button><button type="button" data-filter="edited">Edited <span></span></button>
+      <input type="search" data-search placeholder="Search cards" aria-label="Search cards">
+    </div>
+    <p class="l1-note anki-note" data-anki-note role="status" hidden><span></span><button type="button" class="plain" data-do="anki">Try again</button></p>
+    <div class="columns"><div data-lists></div><aside class="side" data-side aria-label="Card editor"></aside></div>
+    {% if not review.closed %}
+    <div class="send" data-bar>
+      <p><span data-summary role="status" aria-live="polite"></span><span data-saved role="status"></span></p>
+      <button type="button" class="plain" data-do="undo">Undo</button>
+      <button type="button" class="go" data-do="review"></button>
+    </div>
+    <dialog class="confirm" data-confirm aria-labelledby="deck-confirm-title"><div>
+      <h2 id="deck-confirm-title" data-confirm-title></h2>
+      <div data-confirm-body></div>
+      <div class="foot"><button type="button" class="go" data-do="add">Approve and add to Anki</button><button type="button" class="plain" data-do="cancel">Back to the cards</button></div>
+      <p class="note" data-confirm-status role="status"></p>
+    </div></dialog>
+    {% endif %}
+    <input type="file" data-files accept="image/*" multiple hidden aria-label="Add image">
+    <dialog class="preview" data-preview aria-label="Anki preview">
+      <div class="preview-head"><span data-preview-title></span><button type="button" class="plain" data-do="night"></button><button type="button" class="plain" data-do="close-preview">Close</button></div>
+      <iframe sandbox="allow-same-origin" title="The card as Anki shows it"></iframe>
+      <div class="foot"><button type="button" class="plain" data-do="next">Next card</button><button type="button" class="go" data-do="flip"></button></div>
+    </dialog>
+    <script type="application/json" id="deck-review-data">{{ review | tojson }}</script>
+  </section>
+  {% endif %}
   {% if deck.clips_wanted %}
   <section class="card-white" aria-labelledby="deck-clips-title">
     <h2 id="deck-clips-title">Treatment GIFs</h2>
     <p class="l1-hint">{% if deck.clips %}{{ deck.clips | selectattr("file") | list | length }} of {{ deck.clips_wanted | length }} made from the prelab video.{% else %}{{ deck.clips_wanted | length }} card{{ "" if deck.clips_wanted | length == 1 else "s" }} can show a treatment from the prelab video.{% endif %}</p>
     {% if deck.clips_error %}<p class="l1-note" role="alert">{{ deck.clips_error }}</p>{% endif %}
     {% if videos %}<p class="l1-hint">Video: {{ videos | map(attribute="name") | join(", ") }}</p>{% else %}<p class="l1-note">Save the prelab video in {{ video_folder }}, then reload this page.</p>{% endif %}
-    {% if state.status != "building" and not deck.anki %}<div class="l1-actions"><button type="button" class="btn-outline" data-make-clips {{ "disabled" if not videos }}>{{ "Make GIFs again" if deck.clips else "Make GIFs" }}</button></div>
+    {% if not building and not deck.anki %}<div class="l1-actions"><button type="button" class="btn-outline" data-make-clips {{ "disabled" if not videos }}>{{ "Make GIFs again" if deck.clips else "Make GIFs" }}</button></div>
     <p class="l1-status" role="status" aria-live="polite"></p>{% endif %}
   </section>
   {% endif %}
   <section class="card-white" aria-labelledby="deck-left-title">
     <h2 id="deck-left-title">Not in the deck</h2>
+    <p class="l1-hint">The deck stops at {{ deck.soft_limit }} cards, or {{ deck.hard_limit }} {{ "when more points are worth a card" if all_custom else "for what your professor tests most" }}.</p>
     {% if deck.objectives_without_card %}<p class="l1-note">No card for: {{ deck.objectives_without_card | join("; ") }}</p>{% endif %}
     <details class="l1-report-more"><summary>Didn't fit ({{ deck.left | length }})</summary>{% for card in deck.left %}{{ row(card) }}{% endfor %}</details>
     <details class="l1-report-more"><summary>Points with no card ({{ deck.no_card | length }})</summary>{% for fact in deck.no_card %}<div class="l1-kv"><span>{{ fact }}</span></div>{% endfor %}</details>
@@ -56,31 +99,9 @@
       <label class="l1-field">Note IDs<textarea readonly rows="4">{{ deck.nid_search }}</textarea></label></details>{% endif %}
     {% if deck.conflicts %}<details class="l1-report-more"><summary>Transcript and slides disagree ({{ deck.conflicts | length }})</summary>{% for conflict in deck.conflicts %}<div class="l1-kv"><span>{{ conflict }}</span></div>{% endfor %}</details>{% endif %}
   </section>
-  {% if deck.kept and state.status != "building" %}
-  <section class="card-white" aria-labelledby="deck-anki-title">
-    {% if deck.anki and deck.anki.done %}
-    <h2 id="deck-anki-title">In Anki</h2>
-    <p>{{ deck.anki.added | length }} custom notes added{{ " and " ~ deck.anki.tagged ~ " AnKing notes tagged" if deck.notes }}.{{ "" if deck.anki.synced else " Anki didn't start its sync, so sync it on the mini." }}</p>
-    {% if deck.customs %}<div class="l1-kv"><span>Deck</span><span>{{ deck.anki.deck }}</span></div>{% endif %}
-    {% if deck.notes %}<div class="l1-kv"><span>Tag for your lecture scheduler</span><span>{{ deck.anki.anking_tag }}</span></div>
-    <p class="l1-hint">Sync Anki on your MacBook, then press Build in the scheduler with this tag to bring in the AnKing cards.</p>{% endif %}
-    {% else %}
-    <h2 id="deck-anki-title">Add to Anki</h2>
-    {% if deck.anki %}<p class="l1-note" role="alert">{{ deck.anki.added | length }} of {{ deck.customs | length }} custom notes are in Anki{{ ", and " ~ deck.anki.tagged ~ " of " ~ (deck.notes | length) ~ " AnKing notes are tagged" if deck.notes }}. Trying again adds only what is missing.</p>
-    {% for item in deck.anki.failed %}<div class="l1-kv"><span>{{ item }}</span></div>{% endfor %}{% endif %}
-    {% if where %}
-    <p class="l1-hint">One approval covers this whole deck: {{ deck.customs | length }} new custom notes with their pictures and GIFs{{ ", and a tag on " ~ (deck.notes | length) ~ " AnKing notes" if deck.notes }}. Anki then syncs to AnkiWeb. Nothing goes to AnkiHub, and no note is changed or deleted.</p>
-    {% if deck.customs %}<div class="l1-kv"><span>Deck (made if it isn't there)</span><span>{{ where.deck }}</span></div>
-    <div class="l1-kv"><span>Tags on the custom notes</span><span>{{ where.custom_tags | join(", ") }}</span></div>
-    <div class="l1-kv"><span>Note type</span><span>{{ note_type }}</span></div>{% endif %}
-    {% if deck.notes %}<div class="l1-kv"><span>Tag on the AnKing notes</span><span>{{ where.anking_tag }}</span></div>{% endif %}
-    <div class="l1-actions"><button type="button" class="btn-primary" data-add-to-anki data-version="{{ state.started_at }}" data-deck="{{ where.deck }}" data-tag="{{ where.anking_tag }}">Approve and add to Anki</button></div>
-    <p class="l1-status" role="status" aria-live="polite"></p>
-    {% else %}<p class="l1-note" role="alert">{{ where_problem }}</p>{% endif %}
-    {% endif %}
-  </section>
-  {% endif %}
+  {% if not building %}{{ build(state) }}{% endif %}
   {% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/lecture_cards.js?v={{ shell_asset_version }}" defer></script>{% endblock %}
+{% block scripts %}<script src="/static/lecture_cards.js?v={{ shell_asset_version }}" defer></script>
+  <script src="/static/deck_editor.js?v={{ shell_asset_version }}" defer></script>{% endblock %}

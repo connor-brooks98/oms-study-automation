@@ -7,6 +7,7 @@ from oms_hub.lecture_cards.anki_deck import (
     NewNote,
     Receipt,
     add_deck,
+    image_tag,
     note_picture,
     target,
 )
@@ -25,8 +26,8 @@ def notes(tmp_path):
     gif = tmp_path / "lmu_gi_exam1_lec02_abc.gif"
     gif.write_bytes(b"GIF89a")
     return [
-        NewNote("<b>A</b> is {{c1::one}}", "why", 1, files=(gif,)),
-        NewNote("B has {{c1::x}} and {{c2::y}}", "", 2, in_anki=("it's.png",)),
+        NewNote("<b>A</b> is {{c1::one}}", f"why<br><br>{image_tag(gif.name)}", 1, files=(gif,)),
+        NewNote("B has {{c1::x}} and {{c2::y}}", image_tag("it's.png"), 2),
     ]
 
 
@@ -94,6 +95,14 @@ def test_custom_notes_are_added_and_anking_notes_only_tagged(anki, notes):
     assert all(set(note["fields"]) == {"Text", "Extra"} for note in added)
     assert anki.notes[kept]["tags"] == ["#AK", GI.anking_tag]
     assert anki.notes[kept]["deck"] == "AnKing Step Deck"
+
+
+def test_a_picture_that_anki_renames_is_still_found(anki, notes):
+    anki.media[notes[0].files[0].name] = b"another picture"
+    receipt = _receipt()
+    add_deck(anki.client(), GI, notes, [], receipt)
+    back = anki.notes[receipt.added[notes[0].text]]["fields"]["Extra"]["value"]
+    assert 'src="renamed-lmu_gi_exam1_lec02_abc.gif"' in back
 
 
 def test_a_second_try_adds_only_what_is_missing(anki, notes):

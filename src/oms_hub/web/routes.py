@@ -308,6 +308,7 @@ def lecture_detail(request: Request, lecture_id: int) -> Response:
         name="lecture.html",
         context={
             "lecture": lecture,
+            "anki_deck": request.app.state.lecture_cards.overview(lecture_id),
             "title": group_display_title([lecture_key(hour) for hour in group]),
             "group_members": group,
             "combine_candidate": combine_candidate,

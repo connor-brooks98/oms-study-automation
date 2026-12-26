@@ -201,9 +201,9 @@ The launch agent refreshes the copy at 03:30 each night. If Anki is closed then,
 the last copies stay in use. `boards-cards.out.log` gets one line per copy, for
 example `reports: notes=25951 embedded=12 removed=0`.
 
-### Lecture Anki decks (schema version 49)
+### Lecture Anki decks (schema versions 49 and 50)
 
-**Anki deck for this lecture**, on a lecture's page, builds a proposed deck from
+The **Anki deck** card at the top of a lecture's page opens the deck's page, which builds a proposed deck from
 the slides and transcripts of every hour. Nothing goes to Anki until the owner approves
 the deck ([Adding a deck to Anki](#adding-a-deck-to-anki)). Claude
 Sonnet lists the facts, the embedding model above finds the closest notes, and
@@ -255,6 +255,20 @@ An existing file with "Smart Search" in its name is used whatever else it is cal
 only added, and nothing else in the file changes.
 
 ### Adding a deck to Anki
+
+The deck page lists every card, all selected. The owner unselects cards, with a reason if they
+like, edits the front and back as Anki stores them, drops pictures on the back, adds cards, and
+previews each one in the note type's own style. The page opens Anki to read the clozes of the
+AnKing notes; while Anki doesn't answer, those can be kept or unselected but not edited. Choices
+are saved as they are made (`lecture_card_draft`) and last until the deck is built again.
+
+An edited AnKing note goes in as a custom card with the owner's version. The AnKing note itself
+is left as it is and gets no tag. Pictures that the owner adds are kept in `lecture-clips` until
+the next build.
+
+On approval the Hub saves what the owner changed: `lecture_card_review` counts what was shown and
+kept, and `lecture_card_feedback` has one row for each card that was rejected, edited or added,
+with its text before and after. Both keep earlier decks (schema version 50).
 
 "Approve and add to Anki" on the deck page is the one approval for that deck. It adds the
 custom cards to `LMU_OMS_II::<Course>::Exam_<N>::Lecture_<NN>_<Title>` with their pictures and

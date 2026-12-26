@@ -391,6 +391,21 @@
 .hub .sub,
 .hub .hint { font-size: 12px; line-height: 1.6; color: var(--ink-muted); }
 
+.hub [data-material-reviews]:not(:has(*)) { display: none; }
+
+.hub .anki-deck-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 18px 24px;
+}
+
+.hub .anki-deck-card h2 { font-size: 17px; font-weight: 700; }
+.hub .anki-deck-card p { margin-top: 2px; font-size: 13px; color: var(--ink-muted); }
+.hub .anki-deck-card .btn-primary { padding: 13px 24px; font-size: 15px; }
+
 .hub .text-link {
   display: inline-flex;
   align-items: center;

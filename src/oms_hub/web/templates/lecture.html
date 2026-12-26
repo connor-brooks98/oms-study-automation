@@ -18,6 +18,14 @@
     </nav>
   </div>
 
+  <section class="card-white anki-deck-card" aria-labelledby="anki-deck-title">
+    <div>
+      <h2 id="anki-deck-title">Anki deck</h2>
+      <p>{{ anki_deck.line }}</p>
+    </div>
+    <a class="btn-primary" href="/lectures/{{ lecture.id }}/cards">{{ anki_deck.button }} <span aria-hidden="true">→</span></a>
+  </section>
+
   <div data-material-reviews>
   {% for revision in proposed_revisions %}
   <section class="notice review-card">
@@ -43,7 +51,6 @@
         {% endif %}
       </div>
       </div>
-    <p class="card-bottom"><a class="text-link" href="/lectures/{{ lecture.id }}/cards">Anki deck for this lecture →</a></p>
     <details class="pass-tracker card-white t-accordion" id="pass-tracker" data-pass-tracker open>
       <summary class="lecture-panel-summary pass-tracker-summary">
         <span class="lecture-panel-summary__copy">

@@ -1,8 +1,13 @@
 """A deck built end to end, with stand-ins for Claude, Anki and the local models."""
 
+import json
+import re
+from io import BytesIO
+
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from pptx import Presentation
 
 from oms_hub.boards.clock import utc_now
@@ -11,7 +16,11 @@ from oms_hub.lecture_cards import service
 from oms_hub.lecture_cards.claude_cli import ClaudeError
 from oms_hub.lecture_cards.clips import Clip, ClipError
 from oms_hub.lecture_cards.facts import Check, FactList, Mark, Objective, Picks, SearchAgain
-from oms_hub.lecture_cards.models import LectureDeckModel
+from oms_hub.lecture_cards.models import (
+    LectureCardFeedbackModel,
+    LectureCardReviewModel,
+    LectureDeckModel,
+)
 from oms_hub.lecture_cards.service import (
     INTERRUPTED,
     DeckNotReady,
@@ -115,6 +124,12 @@ def _real_slides(app, revision_id):
             Path(path).write_bytes(payload)
         row.derived_sha256 = hashlib.sha256(payload).hexdigest()
         row.source_sha256 = hashlib.sha256(Path(row.immutable_source_path).read_bytes()).hexdigest()
+
+
+def _shown(page):
+    """The deck that the page hands to its editor."""
+    found = re.search(r'id="deck-review-data">(.*?)</script>', page.text, re.DOTALL)
+    return json.loads(found[1])
 
 
 def _build(hub, lecture_id=None):
@@ -264,7 +279,8 @@ def test_a_saved_prelab_video_becomes_gifs_on_the_page(hub, cut):
     assert cut[0][2].startswith("lmu_opp_iv_exam")
     [made] = app.state.lecture_cards.state(ids[0]).deck.clips
     url = f"/lectures/{ids[0]}/media/{made.file}"
-    assert f'src="{url}"' in client.get(page).text
+    [card] = _shown(client.get(page))["cards"]
+    assert f'<img src="{made.file}"' in card["extra"] and card["clip"] == ""
     answer = client.get(url)
     assert (answer.content, answer.headers["content-type"]) == (b"GIF89a", "image/gif")
     assert client.get(f"/lectures/{ids[0]}/media/other.gif").status_code == 404
@@ -332,10 +348,34 @@ def test_the_page_builds_and_shows_the_deck_safely(hub):
     jobs.pop()()
 
     assert client.get(api).json() == {"status": "ready"}
-    page = client.get(url).text
-    assert "3 cards" in page and "2 from AnKing and 1 custom" in page
-    assert "<b>X</b> &lt;script&gt;{{c1::y}}" in page
+    answer = client.get(url)
+    page = answer.text
+    assert "2 cards from AnKing and 1 custom" in page
+    assert "<script>{{" not in page
+    anking, custom = _shown(answer)["cards"]
+    assert (anking["key"], anking["kind"], anking["cards"]) == ("nid:1", "anking", 2)
+    assert custom["text"] == "<b>X</b> &lt;script&gt;{{c1::y}}"
     assert "No card for: Murmurs" in page
+
+
+def test_the_lecture_page_has_a_button_to_its_deck(hub):
+    app, ids, _, jobs = hub
+    client = TestClient(app, base_url="http://127.0.0.1")
+
+    def button(lecture_id):
+        text = client.get(f"/lectures/{lecture_id}").text
+        link = f'<a class="btn-primary" href="/lectures/{lecture_id}/cards">'
+        assert text.count(link) == 1
+        return text.split(link)[1].split("<")[0].strip()
+
+    assert button(ids[0]) == "Build Anki deck"
+    assert button(ids[1]) == "Open Anki deck"
+    assert "No deck yet. Upload the slides first." in client.get(f"/lectures/{ids[1]}").text
+    app.state.lecture_cards.start(ids[0])
+    assert "working on this deck" in client.get(f"/lectures/{ids[0]}").text
+    jobs.pop()()
+    assert button(ids[0]) == "Review Anki cards"
+    assert "3 cards are ready" in client.get(f"/lectures/{ids[0]}").text
 
 
 def test_a_lecture_without_files_says_what_is_missing(hub):
@@ -370,7 +410,12 @@ def test_an_approved_deck_goes_into_anki_once(hub):
     where = app.state.lecture_cards.anki_target(ids[0])
     text = client.get(page).text
     assert "Approve and add to Anki" in text and where.deck in text and where.anking_tag in text
-    approval = {"version": state.started_at, "deck": where.deck, "tag": where.anking_tag}
+    approval = {
+        "version": state.started_at,
+        "deck": where.deck,
+        "tag": where.anking_tag,
+        "draft": {},
+    }
     assert client.post(api, json=approval).status_code == 403
     stale = client.post(api, json=approval | {"version": "older"}, headers=headers)
     assert stale.status_code == 409 and "changed" in stale.json()["detail"]
@@ -385,7 +430,9 @@ def test_an_approved_deck_goes_into_anki_once(hub):
     backs = [anki.notes[note]["fields"]["Extra"]["value"] for note in receipt.added.values()]
     assert backs[0].startswith('<i>z</i><br><br><img src="heart.png"')
     assert "_s01_" in backs[1] and len(anki.media) == 2
-    assert "Tag for your lecture scheduler" in client.get(page).text
+    done = client.get(page)
+    assert "Tag for your lecture scheduler" in done.text and _shown(done)["closed"]
+    assert "3 notes are in Anki." in client.get(f"/lectures/{ids[0]}").text
     again = client.post(api, json=approval | {"version": state.started_at}, headers=headers)
     assert again.status_code == 409
 
@@ -413,6 +460,202 @@ def test_a_deck_that_anki_can_not_take_can_be_tried_again(hub):
     assert "AnKing note 1 (no longer in Anki)" in state.deck.anki.failed
     page = TestClient(app, base_url="http://127.0.0.1").get(f"/lectures/{ids[0]}/cards").text
     assert "Trying again adds only what is missing" in page
+
+
+@pytest.fixture
+def review(hub):
+    """A built deck of one AnKing note and two custom cards, open on its page."""
+    app, ids, claude, jobs = hub
+    anki = app.state.deck_anki
+    note = anki.add("Pericarditis after {{c1::MI}}", extra='<span style="color:red">raw</span>')
+    anki.notes[1] = anki.notes.pop(note) | {"noteId": 1}
+    good = PICKS.choices[1].model_copy(update={"front": "X is {{c1::y}}", "image_note": None})
+    other = choice("f1").model_copy(update={"front": "Z is {{c1::z}}", "back": ["zed"]})
+    claude.answers[Picks] = Picks(choices=[PICKS.choices[0], good, other])
+    _build(hub)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    client.get("/")
+    client.headers["X-CSRF-Token"] = client.cookies["study_hub_csrf"]
+    api = f"/api/lectures/{ids[0]}"
+
+    def shown():
+        return _shown(client.get(f"/lectures/{ids[0]}/cards"))
+
+    def approve(draft):
+        page = shown()
+        body = {key: page[key] for key in ("version", "deck", "tag")} | {"draft": draft}
+        answer = client.post(f"{api}/anki", json=body)
+        if answer.status_code == 202:
+            jobs.pop()()
+        return answer
+
+    return client, api, shown, approve
+
+
+def _rows(app, model):
+    with app.state.database.session() as session:
+        rows = session.query(model).all()
+        return [
+            {column.name: getattr(row, column.name) for column in model.__table__.columns}
+            for row in rows
+        ]
+
+
+def test_choices_are_kept_until_the_deck_is_built_again(hub, review):
+    client, api, shown, _ = review
+    page = shown()
+    keys = [card["key"] for card in page["cards"]]
+    assert keys == ["nid:1", "custom:1", "custom:2"] and page["draft"] == {}
+    draft = {
+        "cards": {
+            "nid:1": {"off": True, "reason": "duplicate"},
+            "custom:1": {"text": "X <script>is</script><i onclick=a>{{c1::y}}</i>"},
+        },
+        "added": ["new:a1"],
+    }
+    saved = {"version": page["version"], "draft": draft}
+    assert client.put(f"{api}/cards/draft", json=saved).json() == {"saved": True}
+    draft["cards"]["custom:1"]["text"] = "X <i>{{c1::y}}</i>"
+    assert shown()["draft"] == draft
+
+    stale = client.put(f"{api}/cards/draft", json=saved | {"version": "older"})
+    assert stale.status_code == 409 and "changed" in stale.json()["detail"]
+    unsigned = client.put(f"{api}/cards/draft", json=saved, headers={"X-CSRF-Token": "no"})
+    assert unsigned.status_code == 403
+    for wrong in ({"cards": {"id": {}}}, {"cards": {"nid:1": {"reason": "bored"}}}):
+        assert client.put(f"{api}/cards/draft", json=saved | {"draft": wrong}).status_code == 422
+
+    claude = hub[2]
+    claude.error = ClaudeError("usage limit reached")
+    _build(hub)
+    assert shown()["draft"] == draft
+    claude.error = None
+    _build(hub)
+    assert shown()["draft"] == {}
+
+
+def test_only_the_chosen_and_edited_cards_go_into_anki(hub, review):
+    client, _, _, approve = review
+    app, anki = hub[0], hub[0].state.deck_anki
+    version = app.state.lecture_cards.state(hub[1][0]).started_at
+    answer = approve(
+        {
+            "cards": {
+                "nid:1": {"text": "Pericarditis after {{c1::a heart attack}}"},
+                "custom:1": {"off": True, "reason": "other", "note": " Too obvious "},
+                "custom:2": {"extra": "<b>zed</b>"},
+                "new:a": {"text": "Mine is {{c1::new}}", "extra": "back"},
+            },
+            "added": ["new:a"],
+        }
+    )
+    assert answer.status_code == 202
+    receipt = app.state.lecture_cards.state(hub[1][0]).deck.anki
+    assert receipt.done and receipt.tagged == 0
+    added = [anki.notes[note]["fields"] for note in receipt.added.values()]
+    assert [(note["Text"]["value"], note["Extra"]["value"]) for note in added] == [
+        ("Pericarditis after {{c1::a heart attack}}", '<span style="color:red">raw</span>'),
+        ("Z is {{c1::z}}", "<b>zed</b>"),
+        ("Mine is {{c1::new}}", "back"),
+    ]
+    # The edited AnKing note itself is left alone.
+    assert anki.notes[1]["tags"] == []
+    assert anki.notes[1]["fields"]["Text"]["value"] == "Pericarditis after {{c1::MI}}"
+
+    rows = {row["card_key"]: row for row in _rows(app, LectureCardFeedbackModel)}
+    assert {key: (row["kind"], row["action"]) for key, row in rows.items()} == {
+        "nid:1": ("anking", "edited"),
+        "custom:1": ("custom", "rejected"),
+        "custom:2": ("custom", "edited"),
+        "new:a": ("custom", "added"),
+    }
+    assert rows["nid:1"]["text_before"] == "Pericarditis after {{c1::MI}}"
+    assert (rows["nid:1"]["extra_after"], rows["nid:1"]["fact"]) == (None, "fact f1")
+    assert (rows["custom:1"]["reason"], rows["custom:1"]["note"]) == ("other", "Too obvious")
+    assert (rows["custom:2"]["extra_before"], rows["custom:2"]["text_after"]) == ("zed", None)
+    [counts] = _rows(app, LectureCardReviewModel)
+    assert counts.pop("decided_at") and counts == {
+        "lecture_id": hub[1][0],
+        "deck_version": version,
+        "anking_shown": 1,
+        "anking_kept": 1,
+        "custom_shown": 2,
+        "custom_kept": 1,
+    }
+
+
+def test_a_deck_that_anki_would_refuse_is_not_sent(hub, review):
+    _, _, _, approve = review
+    cards = ("nid:1", "custom:1", "custom:2")
+    for draft, problem in (
+        ({"cards": {key: {"off": True} for key in cards}}, "Select at least one card"),
+        ({"cards": {"custom:1": {"text": "No blank"}}}, "needs a working cloze: No blank"),
+        ({"cards": {"custom:1": {"text": "{{c1::a}} {{c2::b"}}}, "needs a working cloze"),
+        ({"cards": {"custom:1": {"text": "Z is {{c1::z}}"}}}, "Two cards have the same front"),
+    ):
+        answer = approve(draft)
+        assert answer.status_code == 409 and problem in answer.json()["detail"]
+    assert hub[3] == [] and _rows(hub[0], LectureCardFeedbackModel) == []
+
+
+def test_after_a_partial_import_only_the_missing_cards_can_change(hub, review):
+    client, api, shown, approve = review
+    app, anki = hub[0], hub[0].state.deck_anki
+    anki.add("Z is {{c1::z}}")  # The owner has this card already, so Anki refuses it.
+    assert approve({}).status_code == 202
+    page = shown()
+    assert (page["closed"], page["inAnki"]) == (False, ["custom:1", "nid:1"])
+    page_text = client.get(f"/lectures/{hub[1][0]}").text
+    assert "Only part of this deck is in Anki." in page_text
+    taken_back = {"version": page["version"], "draft": {"cards": {"custom:1": {"off": True}}}}
+    assert client.put(f"{api}/cards/draft", json=taken_back).status_code == 409
+
+    assert approve({"cards": {"custom:2": {"off": True, "reason": "duplicate"}}}).status_code == 202
+    state = app.state.lecture_cards.state(hub[1][0])
+    assert (state.status, state.deck.anki.done, len(state.deck.anki.added)) == ("ready", True, 1)
+    # The second approval of the same deck replaces what the first one saved.
+    [row] = _rows(app, LectureCardFeedbackModel)
+    assert (row["card_key"], row["reason"]) == ("custom:2", "duplicate")
+    assert len(_rows(app, LectureCardReviewModel)) == 1
+
+
+def test_a_picture_put_on_a_card_reaches_anki(hub, review):
+    client, api, shown, approve = review
+    anki = hub[0].state.deck_anki
+    picture = BytesIO()
+    Image.new("RGB", (4, 4), "red").save(picture, "PNG")
+    assert client.post(f"{api}/cards/pictures", content=b"<svg/>").status_code == 409
+    name = client.post(f"{api}/cards/pictures", content=picture.getvalue()).json()["name"]
+    assert name.startswith("lmu_") and name.endswith(".png")
+    shown_picture = client.get(f"/lectures/{hub[1][0]}/media/{name}")
+    assert shown_picture.content == picture.getvalue()
+    assert shown_picture.headers["content-type"] == "image/png"
+
+    back = f'zed<br><img src="{name}" style="width:30%;max-width:100%;height:auto;">'
+    assert approve({"cards": {"custom:2": {"extra": back}}}).status_code == 202
+    assert anki.media == {name: picture.getvalue()}
+    assert back in [note["fields"]["Extra"]["value"] for note in anki.notes.values()]
+
+
+def test_the_page_gets_clozes_styles_and_pictures_from_anki(hub, review):
+    client, api, _, _ = review
+    anki = hub[0].state.deck_anki
+    anki.media["a b.png"] = b"png"
+    found = client.get(f"{api}/cards/anking").json()
+    assert found["notes"] == {
+        "nid:1": {
+            "text": "Pericarditis after {{c1::MI}}",
+            "extra": '<span style="color:red">raw</span>',
+            "note_type": "AnKingOverhaul",
+        }
+    }
+    assert list(found["styles"].values()) == [".cloze { color: blue; }"]
+    media = f"/lectures/{hub[1][0]}/media"
+    assert client.get(f"{media}/a%20b.png").content == b"png"
+    assert client.get(f"{media}/collection.anki2").status_code == 404
+    hub[0].state.lecture_cards._wait = lambda anki: None
+    refused = client.get(f"{api}/cards/anking")
+    assert refused.status_code == 503 and "didn't open" in refused.json()["detail"]
 
 
 def test_found_notes_go_into_the_owners_list(hub, tmp_path):
