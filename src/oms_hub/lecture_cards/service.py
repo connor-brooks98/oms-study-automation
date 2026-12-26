@@ -52,6 +52,7 @@ from oms_hub.lecture_cards.facts import (
     checked,
     strength,
 )
+from oms_hub.lecture_cards.feedback import past_choices
 from oms_hub.lecture_cards.models import (
     LectureCardDraftModel,
     LectureCardFeedbackModel,
@@ -65,6 +66,7 @@ from oms_hub.lecture_cards.prompts import (
     FACTS_SYSTEM,
     OBJECTIVE_CARDS,
     OBJECTIVE_FACTS,
+    PAST_CHOICES,
     PICK_SYSTEM,
     REVIEW_MODEL,
     WRITE_SYSTEM,
@@ -610,7 +612,9 @@ class LectureCardService:
     def _run(self, lecture_id: int) -> None:
         try:
             lecture = self._lecture(lecture_id)
-            deck = self._with_note_ids(lecture_id, self._build(lecture))
+            deck = self._with_note_ids(
+                lecture_id, self._build(lecture, past_choices(self._database, lecture_id))
+            )
             deck = self._with_pictures(lecture_id, deck, lecture.pdf)
             deck = self._with_clips(lecture_id, deck)
             self._save(lecture_id, status="ready", error=None, deck=deck.model_dump_json())
@@ -805,7 +809,7 @@ class LectureCardService:
     def _media_folder(self, lecture_id: int) -> Path:
         return self._settings.data_dir / "lecture-clips" / str(lecture_id)
 
-    def _build(self, lecture: _Lecture) -> DeckOut:
+    def _build(self, lecture: _Lecture, past: str = "") -> DeckOut:
         all_custom = CUSTOM_COURSES.match(lecture.course) is not None
         objectives_first = not all_custom and bool(OBJECTIVE_LECTURERS.search(lecture.lecturers))
         broad = all_custom or objectives_first
@@ -813,6 +817,8 @@ class LectureCardService:
         pick_system = WRITE_SYSTEM if all_custom else PICK_SYSTEM
         if objectives_first:
             pick_system += OBJECTIVE_CARDS
+        if past:
+            pick_system += PAST_CHOICES
         slides = read_slides(lecture.slides)
         pictures = contact_sheets(lecture.pdf)
         material = _material(lecture, slides)
@@ -852,7 +858,11 @@ class LectureCardService:
         picks = self._claude.ask(
             REVIEW_MODEL,
             pick_system,
-            f"{material}\n\n{_fact_lines(facts, notes, slides.heavy, broad=broad)}",
+            "\n\n".join(
+                filter(
+                    None, [material, past, _fact_lines(facts, notes, slides.heavy, broad=broad)]
+                )
+            ),
             Picks,
             pictures,
         )

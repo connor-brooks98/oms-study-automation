@@ -270,6 +270,11 @@ On approval the Hub saves what the owner changed: `lecture_card_review` counts w
 kept, and `lecture_card_feedback` has one row for each card that was rejected, edited or added,
 with its text before and after. Both keep earlier decks (schema version 50).
 
+The next build shows Claude those cards when it chooses and writes the new ones
+(`lecture_cards/feedback.py`): up to 30 rejected, 20 changed and 10 added, this lecture's
+first, then its course's, then the newest. EPC and OPP learn only from each other. The Gemma
+search model is not retrained.
+
 "Approve and add to Anki" on the deck page is the one approval for that deck. It adds the
 custom cards to `LMU_OMS_II::<Course>::Exam_<N>::Lecture_<NN>_<Title>` with their pictures and
 GIFs, tags the chosen AnKing notes `Picks` below the

@@ -120,6 +120,19 @@ This professor writes the exam from the learning objectives, which changes two r
   objective, write a custom card, however many that takes. The limit of 10 does not apply to
   them, but the deck limit does, so combine related facts and skip minor detail."""
 
+# Added to the choice of cards once the student has been through a deck.
+PAST_CHOICES = """
+
+<past_choices> shows cards from earlier decks that this student rejected, changed or wrote.
+Learn their taste from it: how much detail is too much, which kinds of cards they leave out or
+miss, and how they like a card worded and formatted.
+- A change reads "before => after". Write your own cards the way the "after" looks.
+- Never choose or rewrite a card rejected for this same lecture, unless a better card for its
+  fact is possible; then give that one.
+- They are examples of taste, not of content. Take no fact from them. A rejected card does not
+  make its topic unimportant: a stressed fact or an objective still gets its card.
+- Follow a pattern, not a single card. The rules above and the lecture come first."""
+
 # From the owner's own card creator instructions (December 23, 2026).
 WRITE_SYSTEM = f"""Write the Anki cards for one lecture in EPC (clinical skills) or OPP
 (osteopathic practice). No shared deck covers these courses, so every card is yours. {_DATA}
