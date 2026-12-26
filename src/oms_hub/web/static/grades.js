@@ -31,6 +31,14 @@
     score: needed.score === 0 ? "Already there" : needed.score === undefined ? "" : showNeeded(needed.score),
   })[needed.state];
 
+  /* A change in percentage points, in words. */
+  const effectText = (change) => {
+    const size = Math.abs(change).toFixed(1);
+    if (size === "0.0") return "No real change";
+    return `${change > 0 ? "Helped" : "Hurt"} by ${size}%`;
+  };
+  const effectTag = (change) => (Math.abs(change).toFixed(1) === "0.0" ? "status-tag" : `status-tag ${change > 0 ? "converted" : "attention"}`);
+
   const targetsFor = (course) => [...new Set([course.overall_gate || 70, 80, 90])].sort((a, b) => a - b);
 
   const initialize = (documentRef, fetchImpl) => {
@@ -92,10 +100,28 @@
       return [h("span", { class: anyScore ? "status-tag converted" : "status-tag" }, anyScore ? "On track" : "No scores yet")];
     };
 
+    /* Whether dropped questions help or hurt, exam by exam. */
+    const renderDrops = (drops) => h("section", { class: "card-white" },
+      h("h2", { class: "card-title" }, "Do dropped questions hurt you?"),
+      h("p", { class: "sub grades-verdict" }, drops.known
+        ? `Drops helped on ${drops.helped} and hurt on ${drops.hurt} of ${drops.known} ${drops.known === 1 ? "exam" : "exams"}. On average they ${drops.average < 0 ? "cost" : "gave"} you ${Math.abs(drops.average).toFixed(1)}% per exam.`
+        : "Enter how many of the dropped questions you had right, from your exam reports, to see."),
+      h("table", { class: "grades-table grades-overview" },
+        h("thead", {}, h("tr", {}, ["Exam", "Dropped", "You had right", "Your score", "Without drops", "Effect"].map((label) => h("th", { scope: "col" }, label)))),
+        h("tbody", {}, drops.exams.map(({ course, item, dropped, effect }) => h("tr", {},
+          h("th", { scope: "row" }, h("a", { href: `/grades/${course.slug}` }, `${course.name} · ${item.name}`)),
+          h("td", { "data-label": "Dropped" }, showPoints(dropped)),
+          h("td", { "data-label": "You had right" }, item.dropped_right === null ? "Not entered" : showPoints(item.dropped_right)),
+          h("td", { "data-label": "Your score" }, item.earned === null ? "—" : showPercent(math.scoreOf(item))),
+          h("td", { "data-label": "Without drops" }, effect ? showPercent(effect.without) : "—"),
+          h("td", { "data-label": "Effect" }, effect ? h("span", { class: effectTag(effect.change) }, effectText(effect.change)) : "—"))))),
+      h("p", { class: "hint" }, "“Without drops” puts the dropped questions back and gives you credit for the ones you had right."));
+
     /* ---- /grades ---- */
     const renderOverview = (data) => {
       const { courses, new_subjects: newSubjects } = data;
       const total = math.semester(courses);
+      const drops = math.dropReport(courses);
       let target = 80;
       try { target = Number(root.localStorage.getItem(TARGET_KEY)) || 80; } catch (_) { /* Storage is optional. */ }
 
@@ -138,9 +164,9 @@
 
       page.replaceChildren(...[
         courses.length ? h("div", { class: "mini-stats" },
-          metric("Semester grade", showPercent(total.grade), "All points earned across classes"),
           metric("Average class grade", showPercent(total.average), `${total.graded} of ${courses.length} classes have scores`),
-          metric("Below a requirement", String(total.attention), total.attention === 1 ? "class" : "classes")) : null,
+          metric("Below a requirement", String(total.attention), total.attention === 1 ? "class" : "classes"),
+          metric("Points dropped from exams", showPoints(drops.dropped), drops.known ? `You had ${showPoints(drops.right)} of ${showPoints(drops.knownDropped)} right` : "Add your exam reports to compare")) : null,
         addFromTracker,
         courses.length ? h("section", { class: "card-white" },
           h("div", { class: "card-header" },
@@ -150,6 +176,7 @@
             h("thead", {}, h("tr", {}, ["Class", "Class grade", "Exam average", "Next exam", "Needed on it", "Status"].map((label) => h("th", { scope: "col" }, label)))),
             body),
           h("p", { class: "hint" }, "“Needed on it” is the score that puts the class at your target right after that exam, with a passing exam average.")) : null,
+        drops.exams.length ? renderDrops(drops) : null,
         h("section", { class: "card-white" }, h("h2", { class: "card-title" }, courses.length ? "Add another class" : "Or add a class by name"), addByHand),
       ].filter(Boolean));
     };
@@ -181,11 +208,11 @@
       const renderSummary = () => {
         const result = math.current(course);
         const left = math.pending(course).filter((item) => item.counts);
-        const unknown = left.filter((item) => !item.points).length;
+        const unknown = left.filter((item) => !math.worth(item)).length;
         stats.replaceChildren(
           metric("Class grade", showPercent(result.grade), `${showPoints(result.earned)} of ${showPoints(result.points)} points`),
           metric("Exam average", showPercent(result.examAverage), course.exam_gate ? `${course.exam_gate}% needed to pass` : "No exam rule"),
-          metric("Still to come", String(left.length), unknown ? `${unknown} without points yet` : `${showPoints(left.reduce((total, item) => total + item.points, 0))} points`));
+          metric("Still to come", String(left.length), unknown ? `${unknown} without points yet` : `${showPoints(left.reduce((total, item) => total + math.worth(item), 0))} points`));
         status.replaceChildren(...statusTags(course));
 
         const exam = math.nextExam(course);
@@ -220,7 +247,7 @@
             const score = readScore(String(guess.percent ?? "").replace("%", ""));
             if (score === null || Number.isNaN(score)) return [];
             return row.items.flatMap((item) => {
-              const points = row.items.length === 1 && guess.points !== undefined ? Number(guess.points) : item.points;
+              const points = row.items.length === 1 && guess.points !== undefined ? Number(guess.points) : math.worth(item);
               return points > 0 ? [{ id: item.id, percent: score, points }] : [];
             });
           });
@@ -250,8 +277,8 @@
             h("div", { class: "grades-guesses" }, rows.map((row) => {
               const guess = guesses.get(row.key) || {};
               const points = row.items.length === 1
-                ? input(row, "points", guess.points ?? (row.items[0].points === null ? "" : showPoints(row.items[0].points)), "Points")
-                : h("span", { class: "sub" }, showPoints(row.items.reduce((total, item) => total + (item.points || 0), 0)));
+                ? input(row, "points", guess.points ?? (math.worth(row.items[0]) === null ? "" : showPoints(math.worth(row.items[0]))), "Points")
+                : h("span", { class: "sub" }, showPoints(row.items.reduce((total, item) => total + (math.worth(item) || 0), 0)));
               return h("div", { class: "grades-guess" }, h("span", {}, row.label), points, input(row, "percent", guess.percent ?? "", "Score percent"));
             })),
             h("div", { class: "action-row" },
@@ -271,32 +298,58 @@
         const name = h("input", { class: "sh-input grades-name", maxlength: "100", "aria-label": `Name of ${item.name}` });
         const score = h("span", { class: "grades-score" });
         const note = h("span", { class: "sub" });
-        const row = h("div", { class: "grades-item" });
+        const isExam = item.category === "exam";
+        const row = h("div", { class: isExam ? "grades-item grades-exam" : "grades-item" });
+        const box = (label) => h("input", { class: "sh-input", inputmode: "decimal", autocomplete: "off", placeholder: "—", "aria-label": `${label} on ${item.name}` });
+        const dropped = box("Points dropped");
+        const counted = box("Points counted after drops");
+        const droppedRight = box("Dropped points you had right");
+        const effectNote = h("p", { class: "grades-effect", "aria-live": "polite" });
+        /* Keeps what is being typed when another box's save comes back. */
+        const show = (input, value) => {
+          if (documentRef.activeElement === input && input.value !== input.dataset.shown) return;
+          input.value = value;
+          input.dataset.shown = value;
+        };
+        for (const input of [earned, points, name, dropped, counted, droppedRight]) {
+          input.addEventListener("change", () => { input.dataset.shown = input.value; });
+        }
         const update = () => {
           const fresh = live(item.id);
           if (!fresh) return;
-          const active = documentRef.activeElement;
-          if (active !== earned) earned.value = fresh.earned === null ? "" : showPoints(fresh.earned);
-          if (active !== points) points.value = fresh.points === null ? "" : showPoints(fresh.points);
-          if (active !== name) name.value = fresh.name;
-          const dropped = math.current(course).droppedIds.includes(item.id);
+          show(earned, fresh.earned === null ? "" : showPoints(fresh.earned));
+          show(points, fresh.points === null ? "" : showPoints(fresh.points));
+          show(name, fresh.name);
+          const isDropped = math.current(course).droppedIds.includes(item.id);
+          if (isExam) {
+            const out = math.droppedFrom(fresh);
+            const effect = math.dropEffect(fresh);
+            show(dropped, out === null ? "" : showPoints(out));
+            show(counted, fresh.counted_points === null ? "" : showPoints(fresh.counted_points));
+            show(droppedRight, fresh.dropped_right === null ? "" : showPoints(fresh.dropped_right));
+            effectNote.replaceChildren(...(effect ? [
+              h("span", { class: effectTag(effect.change) }, effectText(effect.change)),
+              h("span", { class: "sub" }, `${showPercent(effect.graded)} with the drops, ${showPercent(effect.without)} without them`),
+            ] : []));
+          }
           score.textContent = fresh.earned === null ? "" : showPercent(math.scoreOf(fresh));
-          note.textContent = [fresh.date && showDate(fresh.date), dropped && "Dropped", !fresh.counts && "Not in the class grade"].filter(Boolean).join(" · ");
-          row.classList.toggle("is-dropped", dropped);
+          note.textContent = [fresh.date && showDate(fresh.date), isDropped && "Dropped", !fresh.counts && "Not in the class grade"].filter(Boolean).join(" · ");
+          row.classList.toggle("is-dropped", isDropped);
         };
         const reset = () => { documentRef.activeElement?.blur?.(); update(); };
         earned.addEventListener("change", async () => {
           const fresh = live(item.id);
-          const value = readScore(earned.value, fresh.points);
+          const worth = math.worth(fresh);
+          const value = readScore(earned.value, worth);
           if (Number.isNaN(value)) {
-            toast(fresh.points ? "Enter points like 31, or a percent like 93%." : "Enter points like 31. A percent needs the points first.");
+            toast(worth ? "Enter points like 31, or a percent like 93%." : "Enter points like 31. A percent needs the points first.");
             return reset();
           }
-          if (value !== null && !fresh.points) {
+          if (value !== null && !worth) {
             toast("Enter how many points it is worth first.");
             return reset();
           }
-          if (value !== null && value > fresh.points) toast(`That is more than the ${showPoints(fresh.points)} points it is worth. Saved as extra credit.`, "warning");
+          if (value !== null && value > worth) toast(`That is more than the ${showPoints(worth)} points it is worth. Saved as extra credit.`, "warning");
           if (!(await save(item, { earned: value }))) update();
         });
         points.addEventListener("change", async () => {
@@ -307,6 +360,28 @@
           }
           if (!(await save(item, { points: value }))) update();
         });
+        /* Reads a box as points, and saves the change that goes with them. */
+        const saveBox = (input, changesFor) => input.addEventListener("change", async () => {
+          const value = readScore(input.value);
+          if (Number.isNaN(value)) {
+            toast("Enter the points as a number.");
+            return reset();
+          }
+          const changes = changesFor(value, live(item.id));
+          if (typeof changes === "string") {
+            toast(changes);
+            return reset();
+          }
+          if (!(await save(item, changes))) reset();
+        });
+        saveBox(counted, (value) => (value === 0 ? "Enter the points as a number above 0." : { counted_points: value }));
+        saveBox(droppedRight, (value) => ({ dropped_right: value }));
+        saveBox(dropped, (value, fresh) => {
+          if (value === null) return { counted_points: null };
+          if (!fresh.points) return "Enter the syllabus points first.";
+          if (value >= fresh.points) return `Only ${showPoints(fresh.points)} points are on the syllabus.`;
+          return { counted_points: Math.round((fresh.points - value) * 10000) / 10000 };
+        });
         name.addEventListener("change", async () => {
           if (!name.value.trim() || !(await save(item, { name: name.value }))) reset();
         });
@@ -315,7 +390,16 @@
           if (fresh.earned !== null && !(await confirmDelete(`Delete ${fresh.name} and its score?`))) return;
           attempt(async () => { apply(await api("DELETE", `/items/${item.id}`)); renderTable(); });
         } }, "×");
-        row.append(h("div", { class: "grades-item-name" }, name, note), earned, h("span", { class: "sub" }, "of"), points, score, remove);
+        const labelled = (label, input) => h("label", {}, h("span", {}, label), input);
+        if (isExam) {
+          row.append(h("div", { class: "grades-item-name" }, name, note), score, remove,
+            h("div", { class: "grades-exam-boxes" },
+              labelled("Syllabus points", points), labelled("Dropped", dropped), labelled("Counted", counted),
+              labelled("You earned", earned), labelled("Dropped, had right", droppedRight)),
+            effectNote);
+        } else {
+          row.append(h("div", { class: "grades-item-name" }, name, note), earned, h("span", { class: "sub" }, "of"), points, score, remove);
+        }
         rowUpdates.push(update);
         update();
         return row;
@@ -419,6 +503,6 @@
     });
   };
 
-  if (typeof module === "object" && module.exports) module.exports = { neededText, readScore, showNeeded, targetsFor };
+  if (typeof module === "object" && module.exports) module.exports = { effectText, neededText, readScore, showNeeded, targetsFor };
   else initialize(root.document, root.fetch.bind(root));
 })(globalThis);

@@ -80,6 +80,22 @@ def test_a_score_needs_its_points(hub):
     assert hub.get("/api/grades").json()["courses"][0]["items"][0]["points"] == 40
 
 
+def test_dropped_questions_are_kept_beside_the_syllabus_points(hub):
+    (exam,) = _items(hub, _class(hub), category="exam", name="Exam", points=40)
+    url = f"/api/grades/items/{exam['id']}"
+
+    refused = hub.patch(url, json={"dropped_right": 1})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Only 0 dropped, so 1 of them can't be right."
+
+    report = {"counted_points": 38, "earned": 30, "dropped_right": 2}
+    saved = hub.patch(url, json=report).json()["items"][0]
+    assert {key: saved[key] for key in report} == report
+    assert saved["points"] == 40
+    assert hub.patch(url, json={"dropped_right": 3}).status_code == 409
+    assert hub.patch(url, json={"counted_points": 39}).status_code == 409
+
+
 @pytest.mark.parametrize("body", [{"earned": -1}, {"points": 0}, {"name": " "}, {"grade": 1}])
 def test_bad_scores_are_refused(hub, body):
     (exam,) = _items(hub, _class(hub), category="exam", name="Exam", points=40)

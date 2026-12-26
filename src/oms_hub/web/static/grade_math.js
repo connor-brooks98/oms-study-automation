@@ -12,13 +12,16 @@
     const points = sum(items, "points");
     return points ? (100 * sum(items, "earned")) / points : null;
   };
-  const scoreOf = (item) => (100 * item.earned) / item.points;
+  const scoreOf = (item) => (100 * item.earned) / (item.counted_points ?? item.points);
   const below = (value, gate) => value !== null && gate !== null && value < gate - EPSILON;
+  /* What it is graded out of: the points left after drops, or the syllabus points until then. */
+  const worth = (item) => item.counted_points ?? item.points;
   const isGraded = (item) => item.earned !== null;
 
   /* The class with exactly these scored items. The lowest quizzes are dropped as soon as they
      are scored, like the owner's fall spreadsheet. */
-  const tally = (course, scored) => {
+  const tally = (course, items) => {
+    const scored = items.map((item) => ({ ...item, points: worth(item) }));
     const quizzes = scored.filter((item) => item.category === "quiz" && item.counts);
     const dropped = quizzes
       .sort((a, b) => scoreOf(a) - scoreOf(b))
@@ -53,7 +56,7 @@
     const scored = course.items.flatMap((item) => {
       if (isGraded(item)) return [item];
       const guess = byId.get(item.id);
-      return guess ? [{ ...item, points: guess.points, earned: (guess.points * guess.percent) / 100 }] : [];
+      return guess ? [{ ...item, points: guess.points, counted_points: null, earned: (guess.points * guess.percent) / 100 }] : [];
     });
     return tally(course, scored);
   };
@@ -87,9 +90,9 @@
   const neededOnNextExam = (course, target) => {
     const exam = nextExam(course);
     if (!exam) return { state: "none" };
-    if (!exam.points) return { state: "points", exam };
+    if (!worth(exam)) return { state: "points", exam };
     const score = lowestScore((value) =>
-      meets(course, whatIf(course, [{ id: exam.id, percent: value, points: exam.points }]), target));
+      meets(course, whatIf(course, [{ id: exam.id, percent: value, points: worth(exam) }]), target));
     return score === null ? { state: "impossible", exam } : { state: "score", exam, score };
   };
 
@@ -97,22 +100,53 @@
   const neededOnRest = (course, target) => {
     const left = pending(course).filter((item) => item.counts);
     if (!left.length) return { state: "none" };
-    if (left.some((item) => !item.points)) return { state: "points" };
+    if (left.some((item) => !worth(item))) return { state: "points" };
     const score = lowestScore((value) =>
-      meets(course, whatIf(course, left.map((item) => ({ id: item.id, percent: value, points: item.points }))), target));
+      meets(course, whatIf(course, left.map((item) => ({ id: item.id, percent: value, points: worth(item) }))), target));
     return score === null ? { state: "impossible" } : { state: "score", score };
   };
 
-  /* All classes together, by points, and the plain average of the class grades. */
+  /* Points dropped from an exam, or null until both totals are known. */
+  const droppedFrom = (item) =>
+    item.points !== null && item.counted_points !== null && item.counted_points <= item.points
+      ? item.points - item.counted_points : null;
+
+  /* The score as graded against the score had nothing been dropped. A positive change means the
+     drops helped. Null without drops, a score, or the count of dropped questions answered right. */
+  const dropEffect = (item) => {
+    const dropped = droppedFrom(item);
+    if (!dropped || item.earned === null || item.dropped_right === null) return null;
+    const without = (100 * (item.earned + item.dropped_right)) / item.points;
+    return { dropped, right: item.dropped_right, graded: scoreOf(item), without, change: scoreOf(item) - without };
+  };
+
+  /* Every exam with drops, and the total for those whose report has been entered. */
+  const dropReport = (courses) => {
+    const exams = courses.flatMap((course) => course.items
+      .filter((item) => item.category === "exam" && droppedFrom(item) > 0)
+      .map((item) => ({ course, item, dropped: droppedFrom(item), effect: dropEffect(item) })));
+    const known = exams.map((exam) => exam.effect).filter(Boolean);
+    return {
+      exams,
+      dropped: sum(exams, "dropped"),
+      known: known.length,
+      knownDropped: sum(known, "dropped"),
+      right: sum(known, "right"),
+      helped: known.filter((effect) => effect.change > EPSILON).length,
+      hurt: known.filter((effect) => effect.change < -EPSILON).length,
+      average: known.length ? sum(known, "change") / known.length : null,
+    };
+  };
+
+  /* The plain average of the class grades. */
   const semester = (courses) => {
     const results = courses.map(current).filter((result) => result.grade !== null);
     return {
       graded: results.length,
-      grade: percent(results),
       average: results.length ? sum(results, "grade") / results.length : null,
       attention: courses.filter((course) => current(course).problems.length).length,
     };
   };
 
-  return { current, neededOnNextExam, neededOnRest, nextExam, pending, scoreOf, semester, whatIf };
+  return { current, dropEffect, droppedFrom, dropReport, neededOnNextExam, neededOnRest, nextExam, pending, scoreOf, semester, whatIf, worth };
 });

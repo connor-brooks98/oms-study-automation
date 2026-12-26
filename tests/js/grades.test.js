@@ -2,11 +2,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const math = require("../../src/oms_hub/web/static/grade_math.js");
-const { neededText, readScore, showNeeded, targetsFor } = require("../../src/oms_hub/web/static/grades.js");
+const { effectText, neededText, readScore, showNeeded, targetsFor } = require("../../src/oms_hub/web/static/grades.js");
 
 let nextId = 1;
 const item = (category, points, earned = null, extra = {}) => ({
-  id: nextId++, category, name: `${category} ${nextId}`, points, earned, counts: true, date: null, ...extra,
+  id: nextId++, category, name: `${category} ${nextId}`, points, earned, counts: true, date: null, counted_points: null, dropped_right: null, ...extra,
 });
 const course = (items, rules = {}) => ({
   overall_gate: 70, exam_gate: 70, practical_gate: null, quizzes_dropped: 0, items, ...rules,
@@ -90,9 +90,8 @@ test("needed scores say when they cannot be worked out", () => {
   assert.equal(neededText({ state: "score", score: 0 }), "Already there");
 });
 
-test("the semester grade is points earned out of points taken", () => {
+test("the average class grade leaves out classes without scores", () => {
   const result = math.semester([course([item("exam", 100, 90)]), course([item("exam", 50, 30)]), course([item("exam", 40)])]);
-  close(result.grade, 80);
   close(result.average, 75);
   assert.equal(result.graded, 2);
   assert.equal(result.attention, 1);
@@ -110,4 +109,45 @@ test("needed scores are rounded up", () => {
   assert.equal(showNeeded(81.21), "81.3%");
   assert.equal(showNeeded(90.0000000001), "90%");
   assert.deepEqual(targetsFor(course([])), [70, 80, 90]);
+});
+
+const dropped = (earned, right) => item("exam", 40, earned, { counted_points: 38, dropped_right: right });
+
+test("an exam with drops is graded out of the points that still count", () => {
+  const result = math.current(course([dropped(30, null)]));
+  close(result.grade, (100 * 30) / 38);
+  close(result.examAverage, (100 * 30) / 38);
+  assert.equal(result.points, 38);
+  assert.equal(math.droppedFrom(dropped(30, null)), 2);
+});
+
+test("a what-if score uses the calculator's points, not the counted ones", () => {
+  const exam = item("exam", 40, null, { counted_points: 38 });
+  assert.equal(math.whatIf(course([exam]), [{ id: exam.id, percent: 50, points: 20 }]).points, 20);
+});
+
+test("drops hurt when more of the dropped questions were right than the exam as a whole", () => {
+  const hurt = math.dropEffect(dropped(30, 2));
+  close(hurt.without, 80);
+  close(hurt.change, (100 * 30) / 38 - 80);
+  assert.equal(effectText(hurt.change), "Hurt by 1.1%");
+  assert.equal(effectText(math.dropEffect(dropped(30, 1)).change), "Helped by 1.4%");
+  assert.equal(effectText(math.dropEffect(dropped(38, 2)).change), "No real change");
+});
+
+test("the drop effect waits for a score, a drop and the exam report", () => {
+  assert.equal(math.dropEffect(dropped(30, null)), null);
+  assert.equal(math.dropEffect(dropped(null, 1)), null);
+  assert.equal(math.dropEffect(item("exam", 40, 30, { counted_points: 40, dropped_right: 0 })), null);
+  assert.equal(math.droppedFrom(item("exam", 40, 30)), null);
+  assert.equal(math.droppedFrom(item("exam", 40, 30, { counted_points: 42 })), null);
+});
+
+test("the drop report covers every class", () => {
+  const report = math.dropReport([course([dropped(30, 2), item("exam", 40, 30)]), course([dropped(30, 1), dropped(30, null)])]);
+  assert.deepEqual(
+    [report.dropped, report.known, report.knownDropped, report.right, report.helped, report.hurt],
+    [6, 2, 4, 3, 1, 1],
+  );
+  close(report.average, ((100 * 30) / 38 - 80 + (100 * 30) / 38 - 77.5) / 2);
 });

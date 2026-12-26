@@ -35,8 +35,12 @@ class GradeItemModel(Base):
         ),
         CheckConstraint("points > 0", name="ck_grade_items_points"),
         CheckConstraint(
-            "earned IS NULL OR (earned >= 0 AND points IS NOT NULL)", name="ck_grade_items_earned"
+            "earned IS NULL OR"
+            " (earned >= 0 AND (points IS NOT NULL OR counted_points IS NOT NULL))",
+            name="ck_grade_items_earned",
         ),
+        CheckConstraint("counted_points > 0", name="ck_grade_items_counted_points"),
+        CheckConstraint("dropped_right >= 0", name="ck_grade_items_dropped_right"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -47,7 +51,12 @@ class GradeItemModel(Base):
     name: Mapped[str] = mapped_column(String(100))
     # Links an exam to the date in the exam tracker.
     exam_number: Mapped[int | None] = mapped_column(nullable=True)
+    # What the syllabus says it is worth.
     points: Mapped[float | None] = mapped_column(nullable=True)
+    # What an exam was graded out of once its bad questions were dropped; null until known.
+    counted_points: Mapped[float | None] = mapped_column(nullable=True)
+    # Points for dropped questions the owner had answered correctly, from the exam report.
+    dropped_right: Mapped[float | None] = mapped_column(nullable=True)
     earned: Mapped[float | None] = mapped_column(nullable=True)
     # False for pass/fail work that is not part of the point total.
     counts: Mapped[bool] = mapped_column(default=True)

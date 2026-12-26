@@ -55,6 +55,8 @@ class ItemsIn(_Body):
 class ItemPatch(_Body):
     name: str = Field(default="", min_length=1, max_length=100)
     points: float | None = Field(default=None, gt=0, le=10_000)
+    counted_points: float | None = Field(default=None, gt=0, le=10_000)
+    dropped_right: float | None = Field(default=None, ge=0, le=10_000)
     earned: float | None = Field(default=None, ge=0, le=10_000)
     counts: bool = True
 
@@ -64,6 +66,8 @@ class ItemOut(BaseModel):
     category: Category
     name: str
     points: float | None
+    counted_points: float | None
+    dropped_right: float | None
     earned: float | None
     counts: bool
     date: str | None
@@ -163,8 +167,7 @@ class GradesService:
             item = _item(session, item_id)
             for key, value in patch.model_dump(exclude_unset=True).items():
                 setattr(item, key, value)
-            if item.earned is not None and item.points is None:
-                raise GradesInvalid("Enter how many points it is worth first.")
+            _check_item(item)
             session.flush()
             return _course_out(_course(session, item.course_id), _tracker_exams(session))
 
@@ -175,6 +178,18 @@ class GradesService:
             course.items.remove(item)
             session.flush()
             return _course_out(course, _tracker_exams(session))
+
+
+def _check_item(item: GradeItemModel) -> None:
+    if item.earned is not None and item.points is None and item.counted_points is None:
+        raise GradesInvalid("Enter how many points it is worth first.")
+    if item.dropped_right is None:
+        return
+    dropped = (item.points or 0) - (item.counted_points or item.points or 0)
+    if item.dropped_right > dropped + 1e-9:
+        raise GradesInvalid(
+            f"Only {max(dropped, 0):g} dropped, so {item.dropped_right:g} of them can't be right."
+        )
 
 
 def _exam_number(name: str) -> int | None:
@@ -261,6 +276,8 @@ def _course_out(
                     "category": item.category,
                     "name": item.name,
                     "points": item.points,
+                    "counted_points": item.counted_points,
+                    "dropped_right": item.dropped_right,
                     "earned": item.earned,
                     "counts": item.counts,
                     "date": dates.get(item.exam_number) if item.exam_number else None,
