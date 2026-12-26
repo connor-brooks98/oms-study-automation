@@ -27,6 +27,8 @@ from oms_hub.document_processing.pptx_locator import PptxLocatorEnricher
 from oms_hub.document_processing.shadow import DocumentShadowEvaluator, LegacyPptxProcessor
 from oms_hub.files.cli_converter import office_worker_for
 from oms_hub.files.office import SerialOfficeConverter
+from oms_hub.grades.routes import router as grades_router
+from oms_hub.grades.service import GradesService
 from oms_hub.ingestion.matcher import UploadMatcher
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.service import (
@@ -315,6 +317,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         submit=matching.submit,
         anki=DeckAnkiConnect(),
     )
+    app.state.grades = GradesService(database)
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(
@@ -368,6 +371,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(router)
     app.include_router(lecture_cards_router)
+    app.include_router(grades_router)
     app.include_router(artifact_router)
     app.include_router(material_router)
     app.include_router(process_router)

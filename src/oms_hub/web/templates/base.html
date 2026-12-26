@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  {% set shell_asset_version = "20261210.2" %}
+  {% set shell_asset_version = "20261226.2" %}
   <link rel="stylesheet" href="/static/reset.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/tokens.css?v={{ shell_asset_version }}">
   <link rel="stylesheet" href="/static/shell.css?v={{ shell_asset_version }}">
@@ -22,10 +22,11 @@
   {% set current_path = request.url.path %}
   {% if current_path == "/" %}{% set section = "dashboard" %}
   {% elif current_path == "/boards" or current_path.startswith("/boards/") %}{% set section = "level1" %}
+  {% elif current_path.startswith("/grades") %}{% set section = "grades" %}
   {% elif current_path.startswith("/settings") %}{% set section = "settings" %}
   {% elif current_path.startswith(("/lectures", "/uploads", "/processes", "/quarantine", "/review", "/artifacts")) %}{% set section = "lectures" %}
   {% else %}{% set section = "" %}{% endif %}
-  {% set section_names = {"dashboard": "Dashboard", "lectures": "Lectures", "level1": "Level 1 Hub", "settings": "Settings"} %}
+  {% set section_names = {"dashboard": "Dashboard", "lectures": "Lectures", "grades": "Grades", "level1": "Level 1 Hub", "settings": "Settings"} %}
   {% set level1_pages = [
     ("/boards", "Today / Overview"),
     ("/boards/log", "Block Logger & Review"),
@@ -38,6 +39,7 @@
   <svg class="sr-only" aria-hidden="true" focusable="false">
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5 9.5V20h14V9.5M10 20v-6h4v6"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5v15M3 4h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3z"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5m5 5V5m5 11V9"/></symbol>
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
@@ -59,6 +61,7 @@
         <div class="nav-group">
           <a class="nav-item{% if section == 'dashboard' %} active{% endif %}" href="/" data-nav="dashboard"{% if section == 'dashboard' %} aria-current="page"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-home"/></svg>Dashboard</a>
           <a class="nav-item{% if section == 'lectures' %} active{% endif %}" href="/lectures" data-nav="lectures"{% if section == 'lectures' %} aria-current="page"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-book"/></svg>Lectures</a>
+          <a class="nav-item{% if section == 'grades' %} active{% endif %}" href="/grades" data-nav="grades"{% if section == 'grades' %} aria-current="page"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chart"/></svg>Grades</a>
           <div class="l1-nav-head{% if section == 'level1' %} is-level{% endif %}">
             <a class="nav-item" href="/boards" data-nav="level1"{% if section == 'level1' %} aria-current="true"{% endif %}><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-target"/></svg>Level 1 Hub</a>
             <button class="l1-chevron" type="button" aria-label="Show Level 1 pages" aria-controls="l1Subnav" aria-expanded="{{ 'true' if section == 'level1' else 'false' }}" data-level1-toggle>⌄</button>
@@ -102,6 +105,7 @@
     <nav class="sh-command__results" aria-label="Study Hub destinations" data-command-results>
       <a href="/" data-command-item>Dashboard <span>Upload materials and resume recent lectures</span></a>
       <a href="/lectures" data-command-item>Lectures <span>Browse courses and exams</span></a>
+      <a href="/grades" data-command-item>Grades <span>Class grades, scores needed, and what-if calculators</span></a>
       <a href="/boards" data-command-item>Level 1 Hub <span>DOSYS 790, block log, and Anki queue</span></a>
       <a href="/settings" data-command-item>Settings <span>OpenAI key, transcript prompt, and exam tracker</span></a>
       <a href="/processes" data-command-item>Uploads &amp; processing <span>Unmatched uploads, replacements and processing</span></a>
@@ -117,6 +121,7 @@
     <nav aria-label="Mobile navigation">
       <a href="/" data-dialog-initial-focus>Dashboard</a>
       <a href="/lectures">Lectures</a>
+      <a href="/grades">Grades</a>
       <a href="/boards">Level 1 Hub</a>
       <a href="/settings">Settings</a>
       <a href="/uploads">Upload materials</a>
