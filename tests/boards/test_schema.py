@@ -43,7 +43,7 @@ V45_TABLES = {"boards_assessment", "boards_related_suggestion"}
 V46_TABLES = {"boards_dedicated_day_plan"}
 V48_TABLES = {"boards_truelearn_report", "boards_report_miss", "boards_report_match"}
 V49_TABLES = {"lecture_card_deck"}
-V50_TABLES = {"grade_courses", "grade_items"}
+V50_TABLES = {"grade_courses", "grade_items", "grade_syllabi"}
 LATER_TABLES = V46_TABLES | V48_TABLES | V49_TABLES | V50_TABLES
 NEW_V46_CONFIG = {
     "dedicated_start_date": "2027-04-13",

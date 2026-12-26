@@ -171,4 +171,11 @@ def test_the_command_speaks_mcp_over_stdio(tmp_path):
             await session.initialize()
             return {tool.name for tool in (await session.list_tools()).tools}
 
-    assert anyio.run(tools) == {"list_lectures", "upload_file", "upload_status"}
+    assert anyio.run(tools) == {
+        "list_lectures",
+        "upload_file",
+        "upload_status",
+        "waiting_syllabi",
+        "read_syllabus",
+        "save_syllabus",
+    }

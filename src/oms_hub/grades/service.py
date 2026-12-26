@@ -9,11 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from oms_hub.db import Database
-from oms_hub.grades.models import GradeCourseModel, GradeItemModel
+from oms_hub.grades.models import GradeCourseModel, GradeItemModel, GradeSyllabusModel
 from oms_hub.models import LectureModel
 
 Category = Literal["exam", "quiz", "practical", "other"]
 _PASS_PERCENT = 70.0
+RULES = ("overall_gate", "exam_gate", "practical_gate", "quizzes_dropped")
 _CATEGORY_ORDER = {"exam": 0, "practical": 1, "quiz": 2, "other": 3}
 
 
@@ -25,11 +26,11 @@ class GradesNotFound(LookupError):
     pass
 
 
-class _Body(BaseModel):
+class GradesBody(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
 
 
-class CourseIn(_Body):
+class CourseIn(GradesBody):
     name: str = Field(min_length=1, max_length=100)
     subject: str | None = Field(default=None, max_length=100)
     overall_gate: float | None = Field(default=_PASS_PERCENT, gt=0, le=100)
@@ -42,7 +43,7 @@ class CoursePatch(CourseIn):
     name: str = Field(default="", min_length=1, max_length=100)
 
 
-class ItemsIn(_Body):
+class ItemsIn(GradesBody):
     """One assignment, or several alike: "Quiz" with count 3 makes Quiz 1 to Quiz 3."""
 
     category: Category
@@ -52,7 +53,7 @@ class ItemsIn(_Body):
     counts: bool = True
 
 
-class ItemPatch(_Body):
+class ItemPatch(GradesBody):
     name: str = Field(default="", min_length=1, max_length=100)
     points: float | None = Field(default=None, gt=0, le=10_000)
     counted_points: float | None = Field(default=None, gt=0, le=10_000)
@@ -73,6 +74,15 @@ class ItemOut(BaseModel):
     date: str | None
 
 
+class SyllabusOut(BaseModel):
+    id: str
+    filename: str
+    uploaded_at: str
+    read_at: str | None
+    filled: list[str]
+    to_check: list[str]
+
+
 class CourseOut(BaseModel):
     id: int
     name: str
@@ -83,6 +93,7 @@ class CourseOut(BaseModel):
     practical_gate: float | None
     quizzes_dropped: int
     items: list[ItemOut]
+    syllabus: SyllabusOut | None
 
 
 class GradesOut(BaseModel):
@@ -102,17 +113,17 @@ class GradesService:
 
     def overview(self) -> GradesOut:
         with self._database.session() as session:
-            exams = _tracker_exams(session)
+            exams = tracker_exams(session)
             rows = session.scalars(select(GradeCourseModel).order_by(GradeCourseModel.name)).all()
             return GradesOut(
-                courses=[_course_out(row, exams) for row in rows],
+                courses=[course_out(row, exams) for row in rows],
                 new_subjects=_new_subjects(session, exams),
             )
 
     def add_tracker_courses(self) -> None:
         """One class for each lecture subject without one, with the tracker's exams."""
         with self._database.session() as session:
-            exams = _tracker_exams(session)
+            exams = tracker_exams(session)
             for subject in _new_subjects(session, exams):
                 course = _add_course(session, CourseIn(name=subject, subject=subject))
                 course.items = [
@@ -124,26 +135,27 @@ class GradesService:
         with self._database.session() as session:
             course = _add_course(session, body)
             session.flush()
-            return _course_out(course, _tracker_exams(session))
+            return course_out(course, tracker_exams(session))
 
     def update_course(self, course_id: int, patch: CoursePatch) -> CourseOut:
         with self._database.session() as session:
-            course = _course(session, course_id)
+            course = find_course(session, course_id)
             changes = patch.model_dump(exclude_unset=True)
             if "name" in changes:
                 changes["slug"] = _free_slug(session, changes["name"], course_id)
             for key, value in changes.items():
                 setattr(course, key, value)
+            course.rules_set = course.rules_set or not changes.keys().isdisjoint(RULES)
             session.flush()
-            return _course_out(course, _tracker_exams(session))
+            return course_out(course, tracker_exams(session))
 
     def delete_course(self, course_id: int) -> None:
         with self._database.session() as session:
-            session.delete(_course(session, course_id))
+            session.delete(find_course(session, course_id))
 
     def add_items(self, course_id: int, body: ItemsIn) -> CourseOut:
         with self._database.session() as session:
-            course = _course(session, course_id)
+            course = find_course(session, course_id)
             first = 1 + sum(
                 re.fullmatch(re.escape(body.name) + r" \d+", item.name) is not None
                 for item in course.items
@@ -154,13 +166,13 @@ class GradesService:
                     GradeItemModel(
                         category=body.category,
                         name=name,
-                        exam_number=_exam_number(name) if body.category == "exam" else None,
+                        exam_number=exam_number(name) if body.category == "exam" else None,
                         points=body.points,
                         counts=body.counts,
                     )
                 )
             session.flush()
-            return _course_out(course, _tracker_exams(session))
+            return course_out(course, tracker_exams(session))
 
     def update_item(self, item_id: int, patch: ItemPatch) -> CourseOut:
         with self._database.session() as session:
@@ -169,15 +181,15 @@ class GradesService:
                 setattr(item, key, value)
             _check_item(item)
             session.flush()
-            return _course_out(_course(session, item.course_id), _tracker_exams(session))
+            return course_out(find_course(session, item.course_id), tracker_exams(session))
 
     def delete_item(self, item_id: int) -> CourseOut:
         with self._database.session() as session:
             item = _item(session, item_id)
-            course = _course(session, item.course_id)
+            course = find_course(session, item.course_id)
             course.items.remove(item)
             session.flush()
-            return _course_out(course, _tracker_exams(session))
+            return course_out(course, tracker_exams(session))
 
 
 def _check_item(item: GradeItemModel) -> None:
@@ -192,13 +204,13 @@ def _check_item(item: GradeItemModel) -> None:
         )
 
 
-def _exam_number(name: str) -> int | None:
+def exam_number(name: str) -> int | None:
     """"Written Exam 2" is the tracker's exam 2."""
     match = re.search(r"\bexam (\d{1,2})$", name, re.IGNORECASE)
     return int(match[1]) if match else None
 
 
-def _course(session: Session, course_id: int) -> GradeCourseModel:
+def find_course(session: Session, course_id: int) -> GradeCourseModel:
     course = session.get(GradeCourseModel, course_id)
     if course is None:
         raise GradesNotFound("That class is no longer here.")
@@ -214,6 +226,7 @@ def _item(session: Session, item_id: int) -> GradeItemModel:
 
 def _add_course(session: Session, body: CourseIn) -> GradeCourseModel:
     course = GradeCourseModel(slug=_free_slug(session, body.name), **body.model_dump())
+    course.rules_set = not body.model_fields_set.isdisjoint(RULES)
     session.add(course)
     return course
 
@@ -226,7 +239,7 @@ def _free_slug(session: Session, name: str, course_id: int | None = None) -> str
     return slug
 
 
-def _tracker_exams(session: Session) -> dict[str, dict[int, str | None]]:
+def tracker_exams(session: Session) -> dict[str, dict[int, str | None]]:
     """Exam number to date, per lecture subject. Dates that differ count as no date."""
     dates: dict[str, dict[int, set[str]]] = {}
     for subject, number, date in session.execute(
@@ -255,7 +268,7 @@ def _new_subjects(session: Session, exams: dict[str, dict[int, str | None]]) -> 
     )
 
 
-def _course_out(
+def course_out(
     course: GradeCourseModel, exams: dict[str, dict[int, str | None]]
 ) -> CourseOut:
     dates = exams.get(course.subject or "", {})
@@ -285,4 +298,18 @@ def _course_out(
             )
             for item in items
         ],
+        syllabus=_syllabus_out(course.syllabus),
+    )
+
+
+def _syllabus_out(syllabus: GradeSyllabusModel | None) -> SyllabusOut | None:
+    if syllabus is None:
+        return None
+    return SyllabusOut(
+        id=syllabus.id,
+        filename=syllabus.filename,
+        uploaded_at=syllabus.uploaded_at,
+        read_at=syllabus.read_at,
+        filled=syllabus.filled.splitlines(),
+        to_check=syllabus.to_check.splitlines(),
     )

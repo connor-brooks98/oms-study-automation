@@ -41,6 +41,14 @@
 
   const targetsFor = (course) => [...new Set([course.overall_gate || 70, 80, 90])].sort((a, b) => a - b);
 
+  const DAY = 24 * 60 * 60 * 1000;
+  /* "none", "waiting", "stuck" (School Scout stops trying after a day) or "read". */
+  const syllabusState = (syllabus, now = Date.now()) => {
+    if (!syllabus) return "none";
+    if (syllabus.read_at) return "read";
+    return now - Date.parse(syllabus.uploaded_at) < DAY ? "waiting" : "stuck";
+  };
+
   const initialize = (documentRef, fetchImpl) => {
     const page = documentRef.querySelector("[data-grades-page]");
     if (!page) return null;
@@ -64,11 +72,12 @@
     };
 
     const api = async (method, path, body) => {
+      const isFile = body instanceof root.FormData;
       const response = await fetchImpl(`/api/grades${path}`, {
         method,
         cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { ...(isFile ? {} : { "Content-Type": "application/json" }), "X-CSRF-Token": csrfToken() },
+        body: body === undefined || isFile ? body : JSON.stringify(body),
       });
       if (response.status === 204) return null;
       const payload = await response.json().catch(() => ({}));
@@ -182,6 +191,10 @@
     };
 
     /* ---- /grades/<class> ---- */
+    /* Set while a syllabus waits: shows what School Scout filled in when the owner comes back. */
+    let refresh = null;
+    documentRef.addEventListener("visibilitychange", () => { if (!documentRef.hidden) refresh?.(); });
+
     const renderCourse = (initial) => {
       let course = initial;
       /* The calculator's entries, by item ID ("quizzes" for all quizzes left). Never saved. */
@@ -475,6 +488,45 @@
               attempt(async () => { await api("DELETE", `/courses/${course.id}`); root.location.assign("/grades"); });
             } }, "Delete class"))));
 
+      const syllabusCard = h("section", { class: "card-white grades-syllabus", "aria-labelledby": "syllabus-heading" });
+      const renderSyllabus = () => {
+        const { syllabus } = course;
+        const state = syllabusState(syllabus);
+        const picker = h("input", { type: "file", class: "sr-only", id: "grades-syllabus-file", accept: ".docx,.pdf", tabindex: "-1", "aria-hidden": "true", onchange: async () => {
+          const [file] = picker.files;
+          if (!file) return;
+          const form = new root.FormData();
+          form.append("file", file);
+          choose.disabled = true;
+          choose.textContent = "Uploading…";
+          await attempt(async () => { course = await api("POST", `/courses/${course.id}/syllabus`, form); });
+          renderSyllabus();
+        } });
+        const choose = h("button", { class: `sh-btn ${syllabus ? "sh-btn--secondary" : "sh-btn--primary"}`, type: "button", onclick: () => picker.click() }, syllabus ? "Replace" : "Upload syllabus");
+        const list = (heading, lines) => (lines.length ? [h("h3", { class: "section-label" }, heading), h("ul", {}, lines.map((line) => h("li", {}, line)))] : []);
+        const tag = { waiting: ["status-tag", "Waiting for School Scout"], stuck: ["status-tag attention", "Not read"], read: ["status-tag converted", "Filled in"] }[state];
+        const explain = {
+          none: "Upload the Word or PDF file. School Scout reads it and fills in the exam points, quizzes and passing rules.",
+          waiting: "School Scout will read it and fill in what is missing. Your scores and anything you entered stay as they are.",
+          stuck: "School Scout did not get to this one. Upload it again to have it tried again.",
+          read: syllabus?.filled.length ? "" : "Nothing needed filling in.",
+        }[state];
+        syllabusCard.replaceChildren(
+          h("div", { class: "card-header" }, h("h2", { class: "card-title", id: "syllabus-heading" }, "Syllabus"), tag ? h("span", { class: tag[0] }, tag[1]) : ""),
+          ...(syllabus ? [h("p", {}, h("a", { class: "text-link", href: `/api/grades/courses/${course.id}/syllabus/file` }, syllabus.filename), h("span", { class: "sub" }, ` · ${new Date(syllabus.uploaded_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`))] : []),
+          ...(explain ? [h("p", { class: "sub" }, explain)] : []),
+          ...(state === "read" ? [...list("Check these", syllabus.to_check), ...list("Filled in from the syllabus", syllabus.filled)] : []),
+          h("div", { class: "action-row" }, picker, choose, syllabus ? h("button", { class: "sh-btn sh-btn--secondary", type: "button", onclick: async () => {
+            if (!(await confirmDelete("Delete this syllabus? The points and rules it filled in stay."))) return;
+            attempt(async () => { course = await api("DELETE", `/courses/${course.id}/syllabus`); renderSyllabus(); });
+          } }, "Delete") : ""));
+        refresh = state === "waiting" ? async () => {
+          const data = await api("GET", "").catch(() => null);
+          const fresh = data?.courses.find((row) => row.id === course.id);
+          if (fresh?.syllabus?.read_at) renderCourse(fresh);
+        } : null;
+      };
+
       page.replaceChildren(
         h("nav", { class: "lecture-breadcrumb", "aria-label": "Breadcrumb" }, h("a", { class: "text-link", href: "/grades" }, "← Grades"), h("span", { "aria-hidden": "true" }, "/"), h("span", {}, course.name), status),
         stats,
@@ -484,11 +536,13 @@
               h("div", { class: "card-header" }, h("h2", { class: "card-title" }, "Scores"), h("span", { class: "sub" }, "Enter points, or a percent like 93%. Saves by itself.")),
               table),
             h("section", { class: "card-white" }, h("h2", { class: "card-title" }, "Add assignments"), addForm),
-            rules),
+            rules,
+            syllabusCard),
           h("div", { class: "stack" }, calculator, needs)));
       renderSummary();
       renderCalculator();
       renderTable();
+      renderSyllabus();
     };
 
     return attempt(async () => {
@@ -503,6 +557,6 @@
     });
   };
 
-  if (typeof module === "object" && module.exports) module.exports = { effectText, neededText, readScore, showNeeded, targetsFor };
+  if (typeof module === "object" && module.exports) module.exports = { effectText, neededText, readScore, showNeeded, syllabusState, targetsFor };
   else initialize(root.document, root.fetch.bind(root));
 })(globalThis);

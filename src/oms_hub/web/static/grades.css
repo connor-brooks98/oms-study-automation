@@ -68,6 +68,9 @@
 .grades-page .grades-fields .sh-select { width: 100%; min-width: 0; }
 .grades-page .grades-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-meta); }
 .grades-page .grades-rules > summary { font-size: 16px; font-weight: 700; letter-spacing: -.3px; cursor: pointer; }
+.grades-page .grades-syllabus { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.grades-page .grades-syllabus p { margin: 0; }
+.grades-page .grades-syllabus ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
 
 @media (max-width: 768px) {
   .grades-page .grades-overview thead { display: none; }

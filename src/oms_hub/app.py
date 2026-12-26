@@ -29,6 +29,7 @@ from oms_hub.files.cli_converter import office_worker_for
 from oms_hub.files.office import SerialOfficeConverter
 from oms_hub.grades.routes import router as grades_router
 from oms_hub.grades.service import GradesService
+from oms_hub.grades.syllabus import SyllabusService
 from oms_hub.ingestion.matcher import UploadMatcher
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.ingestion.service import (
@@ -318,6 +319,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         anki=DeckAnkiConnect(),
     )
     app.state.grades = GradesService(database)
+    app.state.syllabi = SyllabusService(database)
     app.state.assessments_service = AssessmentsService(database, clock=boards_clock)
     app.state.ingestion_repository = IngestionRepository(database)
     app.state.upload_staging = StagingService(

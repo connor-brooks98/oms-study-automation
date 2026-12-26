@@ -245,6 +245,17 @@ def panopto_due(args: argparse.Namespace) -> int:
     return 0
 
 
+def syllabi_due(args: argparse.Namespace) -> int:
+    """Print the syllabi waiting to be read, for School Scout's cron job."""
+    del args
+    from oms_hub.hub_mcp import HubClient
+    from oms_hub.syllabi_due import due, report
+
+    with HubClient(f"http://127.0.0.1:{Settings().dashboard_port}") as hub:
+        print(report(due(hub.syllabi(), utc_now())))
+    return 0
+
+
 def serve(args: argparse.Namespace) -> int:
     """Run the Hub in the foreground; launchd's KeepAlive restarts it if it exits."""
     del args
@@ -372,6 +383,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     panopto.add_argument("--calendar", required=True, help="the school calendar as an .ics file")
     panopto.set_defaults(handler=panopto_due)
+
+    syllabi = commands.add_parser("syllabi-due", help="uploaded syllabi waiting to be read")
+    syllabi.set_defaults(handler=syllabi_due)
+
     worker = commands.add_parser("worker-once")
     worker.set_defaults(handler=worker_once)
 

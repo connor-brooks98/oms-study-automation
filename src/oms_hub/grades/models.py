@@ -1,6 +1,6 @@
 """Classes and their graded work. Every figure shown is worked out from these rows."""
 
-from sqlalchemy import CheckConstraint, ForeignKey, String
+from sqlalchemy import CheckConstraint, ForeignKey, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from oms_hub.models import Base, utc_now
@@ -21,10 +21,13 @@ class GradeCourseModel(Base):
     # Every practical must reach this one by itself.
     practical_gate: Mapped[float | None] = mapped_column(nullable=True)
     quizzes_dropped: Mapped[int] = mapped_column(default=0)
+    # True once the owner or a syllabus has set the rules above; a syllabus then leaves them alone.
+    rules_set: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[str] = mapped_column(String(40), default=utc_now)
     items: Mapped[list["GradeItemModel"]] = relationship(
         cascade="all, delete-orphan", order_by="GradeItemModel.id"
     )
+    syllabus: Mapped["GradeSyllabusModel | None"] = relationship(cascade="all, delete-orphan")
 
 
 class GradeItemModel(Base):
@@ -62,4 +65,24 @@ class GradeItemModel(Base):
     counts: Mapped[bool] = mapped_column(default=True)
 
 
-GRADE_MODELS = (GradeCourseModel, GradeItemModel)
+class GradeSyllabusModel(Base):
+    """A class's current syllabus. An upload that replaces it gets a new ID."""
+
+    __tablename__ = "grade_syllabi"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("grade_courses.id", ondelete="CASCADE"), unique=True
+    )
+    filename: Mapped[str] = mapped_column(String(200))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    text: Mapped[str] = mapped_column(Text, deferred=True)
+    uploaded_at: Mapped[str] = mapped_column(String(40), default=utc_now)
+    # Null until School Scout has read it.
+    read_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # One line each: what the reading filled in, and what the owner should check.
+    filled: Mapped[str] = mapped_column(Text, default="")
+    to_check: Mapped[str] = mapped_column(Text, default="")
+
+
+GRADE_MODELS = (GradeCourseModel, GradeItemModel, GradeSyllabusModel)

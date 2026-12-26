@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const math = require("../../src/oms_hub/web/static/grade_math.js");
-const { effectText, neededText, readScore, showNeeded, targetsFor } = require("../../src/oms_hub/web/static/grades.js");
+const { effectText, neededText, readScore, showNeeded, syllabusState, targetsFor } = require("../../src/oms_hub/web/static/grades.js");
 
 let nextId = 1;
 const item = (category, points, earned = null, extra = {}) => ({
@@ -150,4 +150,13 @@ test("the drop report covers every class", () => {
     [6, 2, 4, 3, 1, 1],
   );
   close(report.average, ((100 * 30) / 38 - 80 + (100 * 30) / 38 - 77.5) / 2);
+});
+
+test("a syllabus waits for a day, then asks to be uploaded again", () => {
+  const uploaded = Date.parse("2027-01-04T12:00:00+00:00");
+  const syllabus = { uploaded_at: "2027-01-04T12:00:00+00:00", read_at: null };
+  assert.equal(syllabusState(null), "none");
+  assert.equal(syllabusState(syllabus, uploaded + 3600e3), "waiting");
+  assert.equal(syllabusState(syllabus, uploaded + 25 * 3600e3), "stuck");
+  assert.equal(syllabusState({ ...syllabus, read_at: syllabus.uploaded_at }, uploaded + 25 * 3600e3), "read");
 });
