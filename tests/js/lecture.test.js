@@ -105,6 +105,7 @@ class FakeLectureDocument {
   }
 
   querySelector(selector) {
+    if (selector === "[data-lecture-context]") return { dataset: { lectureContext: "{\"id\": 42, \"title\": \"T\"}" } };
     if (selector === "[data-pass-count]") return this.passCount;
     if (selector === "[data-add-pass]") return this.addPass;
     if (selector === "[data-pass-feedback]") return this.feedback;
@@ -195,7 +196,7 @@ test("pass completion, date edits, and resource changes PATCH independently with
   };
   const originalLocation = global.location;
   const OriginalDate = global.Date;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
   global.Date = class extends OriginalDate {
     constructor(...args) {
       return args.length ? new OriginalDate(...args) : new OriginalDate(2026, 7, 31, 23, 30);
@@ -279,7 +280,7 @@ test("failed pass updates restore the prior completion, editable date, count, an
     return { ok: false, async json() { return { detail: "Pass update failed." }; } };
   };
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, fetchImpl);
@@ -330,7 +331,7 @@ test("overlapping pass responses update only their owned fields", async () => {
     return new Promise((resolve) => pending.push({ options, resolve }));
   };
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, fetchImpl);
@@ -371,7 +372,7 @@ test("a pending completion keeps its date input from starting a competing save",
     addPass: new FakeLectureElement(),
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async (_url, options = {}) => {
@@ -413,7 +414,7 @@ test("a pending date save gates adding a pass until it settles", async () => {
     addPass,
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async (_url, options = {}) => {
@@ -465,7 +466,7 @@ test("a pending date save ignores a competing checkbox change", async () => {
     addPass: new FakeLectureElement(),
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async (_url, options = {}) => {
@@ -503,7 +504,7 @@ test("selecting Other reveals the inline editor without saving a sentinel", asyn
     addPass: new FakeLectureElement(),
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async (_url, options = {}) => {
@@ -530,7 +531,7 @@ test("a legacy Other resource reveals the inline editor during initialization", 
     addPass: new FakeLectureElement(),
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async () => ({ ok: true, async json() { return {}; } }));
@@ -556,7 +557,7 @@ test("adding a custom resource trims, saves, and shares a text-safe option", asy
     addPass: new FakeLectureElement(),
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async (_url, options = {}) => {
@@ -599,7 +600,7 @@ test("custom resource validation and save failures keep the editor available", a
     feedback,
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, async (_url, options = {}) => {
@@ -657,7 +658,7 @@ test("add pass stays inert until every current pass is complete, then POSTs with
     };
   };
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42", reload() {} };
+  global.location = { pathname: "/lectures/renal/3", reload() {} };
 
   try {
     lecture.initialize(documentRef, fetchImpl);
@@ -703,7 +704,7 @@ test("failed add pass restores the control and announces the server detail", asy
       : { ok: true, async json() { return {}; } }
   );
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42", reload() {} };
+  global.location = { pathname: "/lectures/renal/3", reload() {} };
 
   try {
     lecture.initialize(documentRef, fetchImpl);
@@ -735,7 +736,7 @@ test("the pass progress bar follows the completed count", async () => {
     async json() { return options.method ? { position: 1, completed_on: "2026-12-07", resource: "" } : {}; },
   });
   const originalLocation = global.location;
-  global.location = { pathname: "/lectures/42" };
+  global.location = { pathname: "/lectures/renal/3" };
 
   try {
     lecture.initialize(documentRef, fetchImpl);

@@ -256,6 +256,10 @@ only added, and nothing else in the file changes.
 
 ### Adding a deck to Anki
 
+Lecture pages have readable addresses: `/lectures/endocrine/1`, and `/lectures/endocrine/1/anki`
+for the deck. Addresses with a lecture's ID lead there. Where two exams of a course share a
+lecture number, `?exam=2` tells them apart (`web/lecture_urls.py`).
+
 The deck page lists every card, all selected. The owner unselects cards, with a reason if they
 like, edits the front and back as Anki stores them, drops pictures on the back, adds cards, and
 previews each one in the note type's own style. The page opens Anki to read the clozes of the

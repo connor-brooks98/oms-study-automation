@@ -256,12 +256,11 @@
   };
 
   const initialize = (documentRef, fetchImpl = root.fetch.bind(root)) => {
-    const match = root.location.pathname.match(/^\/lectures\/(\d+)/);
-    if (!match) return;
-    const lectureId = match[1];
+    const context = documentRef.querySelector("[data-lecture-context]");
+    if (!context) return;
+    const lectureId = String(JSON.parse(context.dataset.lectureContext).id);
     try {
-      const context = documentRef.querySelector("[data-lecture-context]");
-      if (context) root.localStorage?.setItem("study-hub:recent-lecture", context.dataset.lectureContext);
+      root.localStorage?.setItem("study-hub:recent-lecture", context.dataset.lectureContext);
     } catch (_) {
       // Lecture study controls remain usable when storage is unavailable.
     }

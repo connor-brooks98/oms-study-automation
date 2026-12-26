@@ -294,7 +294,7 @@ def test_lecture_pages_show_one_lecture_with_a_transcript_per_hour(tmp_path):
     page = client.get(f"/lectures/{first}").text
     library = client.get("/lectures").text
 
-    assert redirect.status_code == 303 and redirect.headers["location"] == f"/lectures/{first}"
+    assert redirect.status_code == 303 and redirect.headers["location"] == "/lectures/renal/22"
     assert "Lectures 22 &amp; 23: Chronic Kidney Disease I &amp; II" in page
     assert page.count('data-kind="slides"') == 1
     assert page.count('data-kind="transcripts"') == 2

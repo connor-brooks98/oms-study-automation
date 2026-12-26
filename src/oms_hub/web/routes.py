@@ -24,6 +24,7 @@ from oms_hub.progress import overall_status
 from oms_hub.repositories import CatalogRepository, LectureInput
 from oms_hub.web.csrf import require_form_csrf
 from oms_hub.web.lecture_labels import lecture_label
+from oms_hub.web.lecture_urls import find_lecture, readable_url
 from oms_hub.web.schemas import ExamDateUpdate, LectureApi, LecturePassUpdate, StepApi
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -217,15 +218,22 @@ def exam_passes(request: Request, exam_number: int, subject: str) -> HTMLRespons
     )
 
 
-@router.get("/lectures/{lecture_id}", response_class=HTMLResponse)
-def lecture_detail(request: Request, lecture_id: int) -> Response:
+@router.get("/lectures/{lecture_id}")
+def lecture_by_id(request: Request, lecture_id: int) -> RedirectResponse:
+    return RedirectResponse(readable_url(request, lecture_id), status_code=303)
+
+
+@router.get("/lectures/{course}/{number:int}", response_class=HTMLResponse)
+def lecture_detail(
+    request: Request, course: str, number: int, exam: int | None = None
+) -> Response:
+    lecture_id = find_lecture(request, course, number, exam)
+    if isinstance(lecture_id, RedirectResponse):
+        return lecture_id
     repository = _repo(request)
     lecture = repository.get_lecture(lecture_id)
     if lecture is None:
-        return HTMLResponse("Lecture not found", status_code=404)
-    if lecture.combined_into_id is not None:
-        # A later hour of a combined lecture is shown on the first hour's page.
-        return RedirectResponse(f"/lectures/{lecture.combined_into_id}", status_code=303)
+        raise HTTPException(404, "Lecture not found.")
     group = repository.lecture_group(lecture_id)
     v2_steps = {
         step.name: step.status

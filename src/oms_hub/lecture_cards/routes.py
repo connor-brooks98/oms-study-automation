@@ -22,6 +22,7 @@ from oms_hub.lecture_cards.service import (
 from oms_hub.lecture_groups import lecture_key
 from oms_hub.naming import group_display_title
 from oms_hub.web.csrf import require_form_csrf
+from oms_hub.web.lecture_urls import find_lecture, readable_url
 from oms_hub.web.routes import templates
 
 router = APIRouter()
@@ -47,14 +48,20 @@ def _cards(request: Request) -> LectureCardService:
     return cast(LectureCardService, request.app.state.lecture_cards)
 
 
-@router.get("/lectures/{lecture_id}/cards", response_class=HTMLResponse)
-def deck_page(request: Request, lecture_id: int) -> Response:
+@router.get("/lectures/{lecture_id}/cards")
+def deck_by_id(request: Request, lecture_id: int) -> RedirectResponse:
+    return RedirectResponse(readable_url(request, lecture_id, "/anki"), status_code=303)
+
+
+@router.get("/lectures/{course}/{number:int}/anki", response_class=HTMLResponse)
+def deck_page(request: Request, course: str, number: int, exam: int | None = None) -> Response:
+    lecture_id = find_lecture(request, course, number, exam, "/anki")
+    if isinstance(lecture_id, RedirectResponse):
+        return lecture_id
     repository = request.app.state.catalog_repository
     lecture = repository.get_lecture(lecture_id)
     if lecture is None:
         raise HTTPException(404, "Lecture not found.")
-    if lecture.combined_into_id is not None:
-        return RedirectResponse(f"/lectures/{lecture.combined_into_id}/cards", status_code=303)
     service = _cards(request)
     state = service.state(lecture_id)
     where, where_problem = None, ""
