@@ -21,7 +21,7 @@ from oms_hub.boards.anki_sync import (
     AnkiUnavailable,
     SafeAnkiConnect,
     wait_for_anki,
-    wait_for_anki_job,
+    wait_for_anki_worker,
 )
 from oms_hub.boards.card_search import CARDS_QUERY, CardCopyMissing, CardSearch, SearchNote
 from oms_hub.boards.clock import to_utc_iso
@@ -108,6 +108,13 @@ SHOWN_NOTES = 12
 UPLOADS = {"GIF": ".gif", "JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 VIDEO_SUFFIXES = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
 INTERRUPTED = "Building was interrupted. Try again."
+DID_NOT_OPEN = (
+    "Anki didn't open on this computer. Nothing was added, and your choices are saved. Try again."
+)
+STOPPED_ANSWERING = (
+    "Anki stopped answering. Some cards may not have been added, and your choices are saved. "
+    "Try again: it adds only what is missing."
+)
 # AnKing has nothing for these courses, so their decks are written from scratch.
 CUSTOM_COURSES = WRITTEN_COURSES
 # Professors whose exam questions come straight from their objectives, according to the owner.
@@ -286,7 +293,7 @@ class LectureCardService:
         submit: Callable[[Callable[[], None]], object],
         anki: SafeAnkiConnect,
         wait: Callable[[SafeAnkiConnect], int | None] = wait_for_anki,
-        wait_job: Callable[[SafeAnkiConnect], int | None] = wait_for_anki_job,
+        wait_job: Callable[[SafeAnkiConnect], int | None] = wait_for_anki_worker,
     ) -> None:
         self._database = database
         self._settings = settings
@@ -360,6 +367,11 @@ class LectureCardService:
         elif self._search.refreshed_at() is None:
             return "The searchable copy of your AnKing cards has not been built yet."
         return None
+
+    def cards_stale(self, lecture_id: int) -> bool:
+        """Whether a deck built now would use an AnKing copy that missed its nightly refresh."""
+        course = self._catalog.lecture_group(lecture_id)[0].subject
+        return not CUSTOM_COURSES.match(course) and self._search.is_stale(self._clock())
 
     def video_folder(self, lecture_id: int) -> Path:
         """The lecture's own iCloud folder, where its prelab video is saved."""
@@ -509,11 +521,17 @@ class LectureCardService:
         if not deck.anki.added.keys() <= texts:
             raise ChoiceProblem("A card that is already in Anki can't be changed here.")
 
-    def _keep_review(self, lecture_id: int, deck: DeckOut, version: str, draft: Draft) -> None:
-        """Save what the owner changed, for the next deck to learn from. Anki must be open."""
+    def _keep_review(
+        self, lecture_id: int, deck: DeckOut, version: str, draft: Draft, *, anki_open: bool
+    ) -> None:
+        """Save what the owner changed, for the next deck to learn from.
+
+        Without Anki the AnKing notes are saved as the plain text that the Hub has, because a new
+        deck drops the draft. The next try that finds Anki open replaces them.
+        """
         proposed = deck.proposed()
         touched = [card.note_id for card in proposed if card.note_id and card.key in draft.cards]
-        fields = self._anking_fields(touched)
+        fields = self._anking_fields(touched) if anki_open else {}
         decision = decide(
             [
                 replace(card, text=clean(note.text), extra=clean(note.extra))
@@ -659,16 +677,18 @@ class LectureCardService:
     def _run_adding(self, lecture_id: int, deck_name: str, tag: str) -> None:
         error: str | None = None
         receipt = None
+        anki_open = False
         try:
             state = self.state(lecture_id)
             assert state is not None and state.deck is not None
             deck = state.deck
+            draft = self.draft(lecture_id)
+            # First as plain text, so that the review is kept whatever Anki does next.
+            self._keep_review(lecture_id, deck, state.started_at, draft, anki_open=False)
             if self._wait_job(self._anki) is None:
-                raise AnkiUnavailable(
-                    "Anki didn't open on this computer. Nothing was added, and your choices are "
-                    "saved. Try again."
-                )
-            self._keep_review(lecture_id, deck, state.started_at, self.draft(lecture_id))
+                raise AnkiUnavailable("Anki did not open")
+            anki_open = True
+            self._keep_review(lecture_id, deck, state.started_at, draft, anki_open=True)
             where = self._target(lecture_id)
             if (where.deck, where.anking_tag) != (deck_name, tag):
                 raise AnkiError(
@@ -676,7 +696,7 @@ class LectureCardService:
                     "Look at the names below and approve again."
                 )
             receipt = deck.anki or Receipt(deck=where.deck, anking_tag=where.anking_tag)
-            decision = decide(deck.proposed(), self.draft(lecture_id))
+            decision = decide(deck.proposed(), draft)
             customs = list(decision.customs.values())
             backs = self._anking_fields(
                 [note.copy_of for note in customs if note.extra is None and note.copy_of]
@@ -685,14 +705,18 @@ class LectureCardService:
             add_deck(self._anki, where, notes, decision.anking, receipt)
             if not receipt.done:
                 error = "Not everything was added. See what is missing below, then try again."
-        except (AnkiError, AnkiUnavailable) as problem:
+        except AnkiUnavailable:
+            logger.warning("Anki was not there for lecture %s", lecture_id, exc_info=True)
+            error = STOPPED_ANSWERING if anki_open else DID_NOT_OPEN
+            anki_open = False
+        except AnkiError as problem:
             error = str(problem)[:300]
         except Exception:
             logger.exception("Adding the deck for lecture %s to Anki failed", lecture_id)
             error = "The deck could not be added to Anki. Try again."
         try:
             if receipt is not None and (receipt.added or receipt.tagged or receipt.failed):
-                receipt.synced = self._sync()
+                receipt.synced = anki_open and self._sync()
                 deck = deck.model_copy(update={"anki": receipt})
                 self._save(lecture_id, deck=deck.model_dump_json())
             self._save(lecture_id, status="failed" if error else "ready", error=error)

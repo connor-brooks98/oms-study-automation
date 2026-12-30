@@ -55,6 +55,19 @@
     return { cards: saved, added: [...state.added] };
   };
 
+  // Runs `tell` when the page is used, at most once in KEEP_OPEN_MS. The page itself has just told Anki.
+  const onUse = (view, page, tell, now = Date.now) => {
+    let toldAt = now();
+    const used = () => {
+      if (now() - toldAt < KEEP_OPEN_MS) return;
+      toldAt = now();
+      tell();
+    };
+    for (const kind of ["click", "input", "keydown"]) page.addEventListener(kind, used);
+    // Scrolling doesn't bubble, so capture it: the page scrolls, and so do the lists inside it.
+    view.addEventListener("scroll", used, { capture: true, passive: true });
+  };
+
   // ---- Card text and the page's own elements. ----
   const TAGS = { B: "b", STRONG: "b", I: "i", EM: "i", U: "u", SUP: "sup", SUB: "sub", UL: "ul", OL: "ol", LI: "li", TABLE: "table", THEAD: "thead", TBODY: "tbody", TR: "tr", TH: "th", TD: "td" };
   /** Turn an edit box back into card text, keeping only simple formatting and pictures. */
@@ -577,13 +590,7 @@
       }
     };
 
-    let askedAt = Date.now();
-    const keepAnkiOpen = () => {
-      if (data.closed || Date.now() - askedAt < KEEP_OPEN_MS) return;
-      askedAt = Date.now();
-      send("/cards/anking", { method: "POST" }).catch(() => {});
-    };
-    for (const kind of ["click", "input", "keydown"]) page.addEventListener(kind, keepAnkiOpen);
+    if (!data.closed) onUse(root, page, () => { send("/cards/anking", { method: "POST" }).catch(() => {}); });
 
     const loadAnking = async () => {
       if (!proposed.some((card) => card.kind === "anking") && data.closed) return;
@@ -741,7 +748,7 @@
     loadAnking();
   };
 
-  const api = { cardFace, clozeNumbers, draftOf, imageTag, isBroken, plain };
+  const api = { cardFace, clozeNumbers, draftOf, imageTag, isBroken, onUse, plain };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", () => start(root.document), { once: true });

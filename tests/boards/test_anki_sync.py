@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from oms_hub.boards import anki_sync
 from oms_hub.boards.anki_sync import (
     ANKING_QUERIES,
     OVERDUE_QUERY,
@@ -532,3 +533,11 @@ def test_a_long_job_keeps_asking_anki():
 def test_a_closed_anki_does_not_stop_the_job_that_keeps_it_open():
     with anki_kept_open(FakeAnki(closed=True).client(), every=0.001):
         time.sleep(0.02)
+
+
+def test_the_shared_worker_waits_less_than_a_job_of_its_own(monkeypatch):
+    waited = []
+    monkeypatch.setattr(anki_sync, "wait_for_anki", lambda anki, seconds: waited.append(seconds))
+    anki_sync.wait_for_anki_worker(None)
+    anki_sync.wait_for_anki_job(None)
+    assert waited == [90.0, 300.0]

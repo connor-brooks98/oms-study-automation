@@ -85,6 +85,7 @@ def deck_page(request: Request, course: str, number: int, exam: int | None = Non
             "review": _review(service, lecture_id, state, where) if state and state.deck else None,
             "all_custom": CUSTOM_COURSES.match(lecture.subject) is not None,
             "problem": service.problem(lecture_id),
+            "cards_stale": service.cards_stale(lecture_id),
             "only_video_missing": service.problem(lecture_id) is not None
             and service.problem(lecture_id, without_video=True) is None,
             "videos": service.videos(lecture_id),

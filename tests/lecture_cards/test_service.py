@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import timedelta
 from io import BytesIO
 
 import pymupdf
@@ -714,18 +715,79 @@ def test_a_deck_can_be_built_and_added_after_an_idle_anki_closed(hub, review):
     assert (row["text_before"], row["extra_before"]) == ("Pericarditis after {{c1::MI}}", "raw")
 
 
-def test_a_review_waits_for_anki_instead_of_losing_its_clozes(hub, review):
+def test_a_review_is_kept_when_anki_does_not_open(hub, review):
+    """Without Anki as plain text, so a rebuild can't lose it. The next try replaces that."""
     client, api, shown, approve = review
+    app, ids, _, _ = hub
+    cards, anki = app.state.lecture_cards, app.state.deck_anki
+    anki.closed, cards._wait_job = True, lambda anki: None
+    draft = {
+        "cards": {
+            "nid:1": {"text": "Pericarditis after {{c1::a heart attack}}", "extra": "mine"},
+            "custom:1": {"off": True, "reason": "wrong"},
+        }
+    }
+    assert approve(draft).status_code == 202
+    state = cards.state(ids[0])
+    assert state.status == "failed" and "didn't open" in state.error
+    assert "Nothing was added, and your choices are saved" in state.error
+    assert "extra" in shown()["draft"]["cards"]["nid:1"]
+    rows = {row["kind"]: row for row in _rows(app, LectureCardFeedbackModel)}
+    assert rows["anking"]["text_before"] == "Pericarditis after MI is fibrinous"
+    assert len(rows) == 2
+
+    anki.closed, cards._wait_job = False, lambda anki: 0
+    assert approve(draft).status_code == 202
+    after = _rows(app, LectureCardFeedbackModel)
+    assert len(after) == 2
+    assert "Pericarditis after {{c1::MI}}" in [row["text_before"] for row in after]
+
+
+def test_a_review_survives_a_rebuild_after_anki_did_not_open(hub, review):
+    _, _, shown, approve = review
     app = hub[0]
     app.state.deck_anki.closed = True
     app.state.lecture_cards._wait_job = lambda anki: None
-    draft = {"cards": {"nid:1": {"text": "Pericarditis after {{c1::MI}}", "extra": "mine"}}}
+    approve({"cards": {"custom:1": {"off": True, "reason": "wrong"}}})
+    _build(hub)
+    assert shown()["draft"] == {}
+    assert [row["reason"] for row in _rows(app, LectureCardFeedbackModel)] == ["wrong"]
+
+
+@pytest.mark.parametrize(
+    "drop_on", [("notesInfo", 0), ("deckNames", 0), ("addNote", 0), ("addNote", 1)]
+)
+def test_anki_that_stops_answering_is_said_plainly(hub, review, drop_on):
+    app, ids, _, _ = hub
+    _, _, shown, approve = review
+    cards, anki = app.state.lecture_cards, app.state.deck_anki
+    draft = {"cards": {"nid:1": {"text": "Pericarditis after {{c1::a heart attack}}"}}}
+    where = cards.anki_target(ids[0])
+    version = cards.state(ids[0]).started_at
+    choices = service.Draft.model_validate(draft)
+    cards.start_adding(ids[0], version, where.deck, where.anking_tag, choices)
+    anki.drop_on = drop_on
+    hub[3].pop()()
+    state = cards.state(ids[0])
+    assert state.status == "failed" and state.error == service.STOPPED_ANSWERING
+    assert "AnkiConnect" not in state.error and "Some cards may not" in state.error
+    assert shown()["draft"]["cards"]["nid:1"]
+    assert len(_rows(app, LectureCardFeedbackModel)) == 1
+    anki.closed, anki.drop_on = False, None
     assert approve(draft).status_code == 202
-    state = app.state.lecture_cards.state(hub[1][0])
-    assert state.status == "failed" and "didn't open" in state.error
-    assert "your choices are saved" in state.error
-    assert _rows(app, LectureCardFeedbackModel) == []
-    assert "extra" in shown()["draft"]["cards"]["nid:1"]
+    texts = [note["fields"]["Text"]["value"] for note in anki.notes.values()]
+    assert len(texts) == len(set(texts))
+
+
+def test_an_old_card_copy_is_said_on_the_lecture_page(hub, monkeypatch):
+    app, ids, _, _ = hub
+    client = TestClient(app, base_url="http://127.0.0.1")
+    page, cards = f"/lectures/{ids[0]}/cards", app.state.lecture_cards
+    assert "copy of your AnKing cards is out of date" not in client.get(page).text
+    monkeypatch.setattr(cards, "_clock", lambda: utc_now() + timedelta(hours=31))
+    assert "copy of your AnKing cards is out of date" in client.get(page).text
+    monkeypatch.setattr(service, "CUSTOM_COURSES", re.compile(""))
+    assert not cards.cards_stale(ids[0])
 
 
 def test_the_page_learns_the_decks_names_once_anki_is_open(hub, review):

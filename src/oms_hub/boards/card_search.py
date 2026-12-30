@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +21,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from oms_hub.boards.anki_sync import NOTES_INFO_BATCH, SafeAnkiConnect
-from oms_hub.boards.clock import to_utc_iso
+from oms_hub.boards.clock import parse_utc_iso, to_utc_iso
 from oms_hub.boards.local_models import EMBED_BATCH, LocalModels
 
 # In the Hub's data folder.
 CARD_COPY_NAME = "anking-search.db"
+# The copy is made every night at 3:30, so one missed night shows by late morning.
+CARDS_STALE_AFTER = timedelta(hours=30)
 CARDS_QUERY = "tag:#AK_Step1_v12::*"
 EXTRA_CHARS = 1200
 FIRST_AID_CHARS = 300
@@ -133,6 +135,11 @@ class CardSearch:
         with self._open() as connection:
             row = connection.execute("SELECT value FROM meta WHERE key='refreshed_at'").fetchone()
         return str(row[0]) if row else None
+
+    def is_stale(self, now: datetime) -> bool:
+        """Whether a nightly refresh was missed. A copy that was never made is not stale."""
+        value = self.refreshed_at()
+        return value is not None and now - parse_utc_iso(value) > CARDS_STALE_AFTER
 
     def refresh(
         self, anki: SafeAnkiConnect, models: LocalModels, clock: Callable[[], datetime]

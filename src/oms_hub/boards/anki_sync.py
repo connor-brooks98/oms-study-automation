@@ -44,8 +44,10 @@ PREVIEW_CHARS = 120
 # A send counts its 60 s from before the wait, so both stay under Cloudflare's 100 s.
 WAIT_SECONDS = 60.0
 SEND_SECONDS = 60.0
-# Work that no web request waits for. Anki may first have to finish a sync and close.
+# Jobs of their own, which hold up nothing else. Anki may first have to finish a sync and close.
 JOB_WAIT_SECONDS = 300.0
+# Work on the Hub's one card worker, where a stuck Anki must not hold up the next job for long.
+WORKER_WAIT_SECONDS = 90.0
 RELAUNCH_SECONDS = 10.0
 # Well inside the 15 idle minutes after which Anki closes itself.
 KEEP_OPEN_SECONDS = 240.0
@@ -364,6 +366,11 @@ def wait_for_anki(
 def wait_for_anki_job(anki: SafeAnkiConnect) -> int | None:
     """``wait_for_anki`` with the patience of a background job."""
     return wait_for_anki(anki, seconds=JOB_WAIT_SECONDS)
+
+
+def wait_for_anki_worker(anki: SafeAnkiConnect) -> int | None:
+    """``wait_for_anki`` for the worker that deck builds, adding and matching share."""
+    return wait_for_anki(anki, seconds=WORKER_WAIT_SECONDS)
 
 
 @contextmanager
