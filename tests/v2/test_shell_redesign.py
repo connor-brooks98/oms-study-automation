@@ -45,10 +45,11 @@ def test_sidebar_lists_exactly_the_approved_destinations(hub):
     nav = _page(hub, "/").css_first(PRIMARY)
 
     top_level = [link.attributes["href"] for link in nav.css("a[data-nav]")]
-    assert top_level == ["/", "/lectures", "/boards", "/settings"]
+    assert top_level == ["/", "/lectures", "/grades", "/boards", "/settings"]
     assert [link.text(strip=True) for link in nav.css("a[data-nav]")] == [
         "Dashboard",
         "Lectures",
+        "Grades",
         "Level 1 Hub",
         "Settings",
     ]
@@ -125,8 +126,10 @@ def test_command_palette_and_mobile_navigation_reach_the_same_places(hub):
     palette = [a.attributes["href"] for a in page.css("#command-palette [data-command-item]")]
     mobile = [a.attributes["href"] for a in page.css("#mobile-navigation nav a")]
 
-    assert palette == ["/", "/lectures", "/boards", "/settings", "/processes", "/uploads"]
-    assert mobile == ["/", "/lectures", "/boards", "/settings", "/uploads"]
+    assert palette == [
+        "/", "/lectures", "/grades", "/boards", "/settings", "/processes", "/uploads"
+    ]
+    assert mobile == ["/", "/lectures", "/grades", "/boards", "/settings", "/uploads"]
     search = page.css_first(".sidebar [data-open-dialog='command-palette']")
     assert search is not None
 

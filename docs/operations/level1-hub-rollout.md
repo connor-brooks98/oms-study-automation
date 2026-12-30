@@ -201,7 +201,7 @@ The launch agent refreshes the copy at 03:30 each night. If Anki is closed then,
 the last copies stay in use. `boards-cards.out.log` gets one line per copy, for
 example `reports: notes=25951 embedded=12 removed=0`.
 
-### Lecture Anki decks (schema versions 49 and 50)
+### Lecture Anki decks (schema versions 49 and 51)
 
 The **Anki deck** card at the top of a lecture's page opens the deck's page, which builds a proposed deck from
 the slides and transcripts of every hour. Nothing goes to Anki until the owner approves
@@ -272,7 +272,7 @@ the next build.
 
 On approval the Hub saves what the owner changed: `lecture_card_review` counts what was shown and
 kept, and `lecture_card_feedback` has one row for each card that was rejected, edited or added,
-with its text before and after. Both keep earlier decks (schema version 50).
+with its text before and after. Both keep earlier decks (schema version 51).
 
 The next build shows Claude those cards when it chooses and writes the new ones
 (`lecture_cards/feedback.py`): up to 30 rejected, 20 changed and 10 added, this lecture's

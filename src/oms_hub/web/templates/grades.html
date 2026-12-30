@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ course.name ~ " · " if course else "" }}Grades · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/grades.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}{{ course.name if course else "Grades" }}{% endblock %}
+{% block page_subtitle %}{% if course %}Current grade, what you need, and what-ifs{% else %}Where each class stands, from the scores you enter{% endif %}{% endblock %}
+{% block topbar_actions %}{% endblock %}
+{% block content %}
+<article class="hub grades-page" data-grades-page data-course-id="{{ course.id if course else '' }}">
+  <p class="empty-state" data-grades-loading>Loading your grades…</p>
+  <noscript><p class="notice">Grades needs JavaScript.</p></noscript>
+</article>
+{% endblock %}
+{% block scripts %}
+<script src="/static/grade_math.js?v={{ shell_asset_version }}" defer></script>
+<script src="/static/grades.js?v={{ shell_asset_version }}" defer></script>
+{% endblock %}
