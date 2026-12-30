@@ -16,7 +16,13 @@ from pydantic import BaseModel
 from sqlalchemy import delete
 
 from oms_hub.artifacts import ArtifactError, ArtifactRole, ArtifactService
-from oms_hub.boards.anki_sync import AnkiError, AnkiUnavailable, SafeAnkiConnect, wait_for_anki
+from oms_hub.boards.anki_sync import (
+    AnkiError,
+    AnkiUnavailable,
+    SafeAnkiConnect,
+    wait_for_anki,
+    wait_for_anki_job,
+)
 from oms_hub.boards.card_search import CARDS_QUERY, CardCopyMissing, CardSearch, SearchNote
 from oms_hub.boards.clock import to_utc_iso
 from oms_hub.boards.local_models import LocalModelError, LocalModels
@@ -228,6 +234,8 @@ class AnkingCards(BaseModel):
     # Each note type's CSS, and the note type that custom cards get.
     styles: dict[str, str]
     custom_type: str
+    # Where the deck goes; ``None`` if Anki has more than one such deck or tag.
+    where: Target | None
 
 
 @dataclass(frozen=True)
@@ -278,6 +286,7 @@ class LectureCardService:
         submit: Callable[[Callable[[], None]], object],
         anki: SafeAnkiConnect,
         wait: Callable[[SafeAnkiConnect], int | None] = wait_for_anki,
+        wait_job: Callable[[SafeAnkiConnect], int | None] = wait_for_anki_job,
     ) -> None:
         self._database = database
         self._settings = settings
@@ -291,6 +300,7 @@ class LectureCardService:
         self._submit = submit
         self._anki = anki
         self._wait = wait
+        self._wait_job = wait_job
         self._active: set[int] = set()
         self._lock = threading.Lock()
 
@@ -449,11 +459,20 @@ class LectureCardService:
                 styles[name] = str(self._anki.invoke("modelStyling", modelName=name)["css"])
             except AnkiError:
                 logger.info("Anki has no style for one of the note types")
+        try:
+            where = self._target(lecture_id)
+        except AnkiError:
+            where = None  # adding the deck says what is wrong
         return AnkingCards(
             notes={f"nid:{note_id}": note for note_id, note in notes.items()},
             styles=styles,
             custom_type=NOTE_TYPE,
+            where=where,
         )
+
+    def keep_anki_open(self) -> bool:
+        """The owner is working on a deck. The request itself keeps an idle Anki from closing."""
+        return self._wait(self._anki) is not None
 
     def _anking_fields(self, note_ids: Sequence[int]) -> dict[int, AnkingNote]:
         """The notes that Anki still has and that have a front to cloze."""
@@ -491,13 +510,10 @@ class LectureCardService:
             raise ChoiceProblem("A card that is already in Anki can't be changed here.")
 
     def _keep_review(self, lecture_id: int, deck: DeckOut, version: str, draft: Draft) -> None:
-        """Save what the owner changed, for the next deck to learn from."""
+        """Save what the owner changed, for the next deck to learn from. Anki must be open."""
         proposed = deck.proposed()
         touched = [card.note_id for card in proposed if card.note_id and card.key in draft.cards]
-        try:
-            fields = self._anking_fields(touched)
-        except (AnkiError, AnkiUnavailable):
-            fields = {}  # the plain text will do
+        fields = self._anking_fields(touched)
         decision = decide(
             [
                 replace(card, text=clean(note.text), extra=clean(note.extra))
@@ -584,7 +600,6 @@ class LectureCardService:
             self.save_draft(lecture_id, version, draft)
         draft = self.draft(lecture_id)
         check(decide(state.deck.proposed(), draft))
-        self._keep_review(lecture_id, state.deck, version, draft)
         # The version stays, so another try after a problem is still about this same deck.
         self._begin(
             lecture_id,
@@ -648,8 +663,12 @@ class LectureCardService:
             state = self.state(lecture_id)
             assert state is not None and state.deck is not None
             deck = state.deck
-            if self._wait(self._anki) is None:
-                raise AnkiUnavailable("Anki didn't open on this computer. Nothing was added.")
+            if self._wait_job(self._anki) is None:
+                raise AnkiUnavailable(
+                    "Anki didn't open on this computer. Nothing was added, and your choices are "
+                    "saved. Try again."
+                )
+            self._keep_review(lecture_id, deck, state.started_at, self.draft(lecture_id))
             where = self._target(lecture_id)
             if (where.deck, where.anking_tag) != (deck_name, tag):
                 raise AnkiError(
@@ -737,7 +756,7 @@ class LectureCardService:
             changes: dict[str, str] = {}
             if card.image_note is not None:
                 if anki_open is None:
-                    anki_open = self._wait(self._anki) is not None
+                    anki_open = self._wait_job(self._anki) is not None
                 try:
                     found = note_picture(self._anki, card.image_note) if anki_open else None
                 except (AnkiError, AnkiUnavailable):

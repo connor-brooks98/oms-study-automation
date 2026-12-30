@@ -143,7 +143,8 @@ def deck_status(request: Request, lecture_id: int) -> JSONResponse:
 def media(request: Request, lecture_id: int, file: str) -> Response:
     data = _cards(request).media(lecture_id, file)
     if data is None:
-        raise HTTPException(404, "Picture not found.")
+        # Anki may still be opening; the page asks again when it has.
+        raise HTTPException(404, "Picture not found.", headers=_NO_STORE)
     # A name always means the same picture, and the editor draws its pictures again and again.
     return Response(
         data,
@@ -162,6 +163,14 @@ def anking_cards(request: Request, lecture_id: int) -> JSONResponse:
     except (AnkiError, AnkiUnavailable) as error:
         raise HTTPException(503, str(error)) from error
     return JSONResponse(found.model_dump(), headers=_NO_STORE)
+
+
+@router.post("/api/lectures/{lecture_id}/cards/anking")
+def keep_anki_open(request: Request, lecture_id: int) -> JSONResponse:
+    """Sent now and then while the owner works on a deck, so Anki doesn't close as idle."""
+    require_form_csrf(request, None)
+    del lecture_id
+    return JSONResponse({"open": _cards(request).keep_anki_open()}, headers=_NO_STORE)
 
 
 @router.put("/api/lectures/{lecture_id}/cards/draft")

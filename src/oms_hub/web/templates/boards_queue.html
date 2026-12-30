@@ -11,7 +11,7 @@
     <div class="l1-metric"><span class="l1-hint">Approved today</span><strong>{{ queue.approved_today_count }} / {{ queue.daily_card_cap }}</strong><span class="l1-hint">{{ queue.remaining_today }} more allowed today (resets at midnight ET)</span></div>
     <div class="l1-metric"><span class="l1-hint">Queue status</span><strong>{{ l1.pill("Paused", "amber") if queue.overdue_paused else l1.pill("Active", "green") }}</strong><span class="l1-hint">{{ queue.approved_waiting_count }} approved, waiting for Anki</span></div>
     <div class="l1-metric"><span class="l1-hint">Overdue Anki reviews</span><strong>{{ queue.last_mac_overdue_count }} / {{ queue.overdue_pause_threshold }}</strong><span class="l1-hint">The queue pauses at the threshold</span></div>
-    <div class="l1-metric"><span class="l1-hint">Last Anki sync</span><strong style="font-size:15px">{{ last_sync }}</strong><span class="l1-hint">Runs every 15 minutes while Anki is open</span></div>
+    <div class="l1-metric"><span class="l1-hint">Last Anki sync</span><strong style="font-size:15px">{{ last_sync }}</strong><span class="l1-hint">Checked every 15 minutes; Anki opens when cards wait</span></div>
   </div>
   {% if queue.overdue_paused %}
   <p class="l1-note" role="status"><strong>Anki backlog pause active.</strong> Anki had {{ queue.last_mac_overdue_count }} overdue reviews at the last sync, so no new cards are unsuspended until you're under {{ queue.overdue_pause_threshold }}. You can still approve cards; they wait here.</p>

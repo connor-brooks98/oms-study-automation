@@ -120,8 +120,8 @@ Then build the index (read-only toward Anki):
 .venv/bin/oms-hub boards anki-export      # prints indexed=<count>, about 24,700 on Dec 7 2026
 ```
 
-If Anki is closed, the command prints "Anki is not open; the QID index is
-unchanged" and exits 1.
+If Anki is closed, the command opens it and waits up to 5 minutes. If it still doesn't
+answer, the command prints "Anki is not open; the QID index is unchanged" and exits 1.
 
 ## 6. Start the two Anki jobs
 
@@ -130,12 +130,15 @@ deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstu
 deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstudy.boards-export
 ```
 
-- `com.omsstudy.boards-pull` runs every 15 minutes. When Anki is closed it
-  exits 0 and does nothing. If at least 50 reviews are overdue (the setting
+- `com.omsstudy.boards-pull` runs every 15 minutes. With no approved card waiting
+  it leaves Anki alone and prints `waiting=0`, so Anki can close when idle.
+  Otherwise it opens Anki if needed; if Anki doesn't open, it prints `anki=closed`
+  and exits 0. Cards that the last run could not do, or that the pause below held
+  back, get another try after 6 hours or with the next approval. If at least 50 reviews are overdue (the setting
   on Schedule & Settings), it pauses and unsuspends nothing. Otherwise it
   unsuspends the cards of approved notes; nothing else changes.
 - `com.omsstudy.boards-export` rebuilds the QID index at 04:00 on the 1st of
-  each month. If Anki is closed then, that run does nothing. Run
+  each month, opening Anki if needed. Run
   `oms-hub boards anki-export` by hand after a large AnKing update.
 
 Each run writes one summary line to
@@ -149,7 +152,8 @@ to `boards-export.out.log`.
 Queue (the ticked cards) unsuspends the cards straight away, wherever the page
 is open. The Hub does it on the mini:
 
-- If Anki is closed, the Hub starts it and waits up to 40 seconds. This needs
+- If Anki is closed, or just closing, the Hub starts it and waits up to a minute
+  (background jobs: 5 minutes). This needs
   the Hub to run in the logged-in desktop session, as its LaunchAgent does.
 - Only suspended cards change. An explicit send is not held to the daily cap or
   the overdue pause; those still limit **Approve selected** and the background job.
@@ -197,8 +201,9 @@ oms-hub boards cards-refresh
 deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstudy.boards-cards
 ```
 
-The launch agent refreshes the copy at 03:30 each night. If Anki is closed then,
-the last copies stay in use. `boards-cards.out.log` gets one line per copy, for
+The launch agent refreshes the copy at 03:30 each night, opening Anki if needed, and
+then looks up related cards for recent misses. If that fails, the last copies stay in use
+and **TrueLearn Reports** says that the copy is out of date. `boards-cards.out.log` gets one line per copy, for
 example `reports: notes=25951 embedded=12 removed=0`.
 
 ### Lecture Anki decks (schema versions 49 and 51)
@@ -408,7 +413,8 @@ now runs one more step.
   recent misses that have no exact QID match. Its summary line gains
   ` suggested=N`, for example
   `overdue=12 paused=no synced=2 already_active=1 failed=0 suggested=6`.
-- The step is skipped when Anki is closed, the backlog pause is active, or the
+- The step runs only when a waiting card had Anki open anyway, and the nightly
+  `cards-refresh` does the rest. It is skipped when the backlog pause is active or the
   run was interrupted. It then prints no `suggested=` value.
 - It reads only. It uses AnkiConnect `findNotes` and `notesInfo`, both already
   on the allowed list. The allowed actions are unchanged.

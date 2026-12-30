@@ -13,7 +13,8 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
@@ -40,9 +41,14 @@ UWORLD_DECK_PREFIX = "#ak_step1_v12::"
 OVERDUE_QUERY = "is:due -is:new prop:due<0"
 NOTES_INFO_BATCH = 500
 PREVIEW_CHARS = 120
-# Together under the 100 s Cloudflare allows a request.
-LAUNCH_SECONDS = 40.0
+# A send counts its 60 s from before the wait, so both stay under Cloudflare's 100 s.
+WAIT_SECONDS = 60.0
 SEND_SECONDS = 60.0
+# Work that no web request waits for. Anki may first have to finish a sync and close.
+JOB_WAIT_SECONDS = 300.0
+RELAUNCH_SECONDS = 10.0
+# Well inside the 15 idle minutes after which Anki closes itself.
+KEEP_OPEN_SECONDS = 240.0
 
 _QID = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 _HTML_TAG = re.compile(r"<[^>]+>")
@@ -157,6 +163,8 @@ def export_anking_index(service: BoardsService, anki: SafeAnkiConnect, today: da
 @dataclass
 class PullResult:
     anki_open: bool = True
+    # No approved card needs Anki now, so it was left alone.
+    nothing_to_do: bool = False
     paused: bool = False
     overdue_count: int = 0
     synced: list[str] = field(default_factory=list)
@@ -183,8 +191,8 @@ class PullResult:
             message = "Nothing left to send: these cards were already sent or skipped."
         elif not self.anki_open:
             message = (
-                "Anki didn't open on the mini. Your choices are saved, and the cards will be "
-                "unsuspended after it's open."
+                "Anki didn't open on the mini. Your choices are saved, and the Hub tries again "
+                "within 15 minutes."
             )
         else:
             parts = []
@@ -195,7 +203,7 @@ class PullResult:
             if waiting:
                 parts.append(
                     f"{waiting} match{'' if waiting == 1 else 'es'} not done yet; "
-                    "the Hub keeps trying every 15 minutes while Anki is open."
+                    "the Hub keeps trying."
                 )
             if self.sync_started:
                 parts.append("Now sync Anki on your other computer to get them there.")
@@ -205,6 +213,8 @@ class PullResult:
         return message
 
     def summary(self) -> str:
+        if self.nothing_to_do:
+            return "waiting=0"
         if not self.anki_open:
             return "anki=closed"
         parts = [
@@ -267,19 +277,26 @@ def _start_ankiweb_sync(anki: SafeAnkiConnect, result: PullResult) -> None:
         logger.warning("Anki did not start an AnkiWeb sync", exc_info=True)
 
 
-def pull_approved_queue(service: BoardsService, anki: SafeAnkiConnect) -> PullResult:
+def pull_approved_queue(
+    service: BoardsService,
+    anki: SafeAnkiConnect,
+    wait: Callable[[SafeAnkiConnect], int | None] | None = None,
+) -> PullResult:
     """Unsuspend approved AnKing cards, unless Anki's overdue backlog pauses the queue.
 
-    Anki closed → nothing happens (exit 0). If AnkiConnect drops mid-run, only
-    the cards already handled are recorded; the rest stay approved for next time.
+    Opens Anki only when approved cards wait for it; otherwise Anki is not even asked, so it
+    can close when idle. If Anki does not open, nothing happens (exit 0). If AnkiConnect drops
+    mid-run, only the cards already handled are recorded; the rest stay approved for next time.
     """
     result = PullResult()
-    try:
-        anki.invoke("version")
-        result.overdue_count = len(anki.invoke("findCards", query=OVERDUE_QUERY))
-    except AnkiUnavailable:
+    if not service.pull_is_due():
+        result.nothing_to_do = True
+        return result
+    overdue = (wait or wait_for_anki_job)(anki)
+    if overdue is None:
         result.anki_open = False
         return result
+    result.overdue_count = overdue
     threshold = service.settings().overdue_pause_threshold
     try:
         if result.overdue_count >= threshold:
@@ -304,27 +321,68 @@ def open_anki() -> None:
         logger.warning("Anki could not be started", exc_info=True)
 
 
+def anki_running() -> bool:
+    """Whether Anki's process exists, also while it starts or closes."""
+    try:
+        found = subprocess.run(
+            ["/usr/bin/pgrep", "-x", "Anki"], check=False, timeout=5, capture_output=True
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return found.returncode == 0
+
+
 def wait_for_anki(
     anki: SafeAnkiConnect,
     launch: Callable[[], None] = open_anki,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
+    running: Callable[[], bool] = anki_running,
+    seconds: float = WAIT_SECONDS,
 ) -> int | None:
-    """The overdue count once Anki's collection answers, starting Anki if it is closed."""
-    give_up = monotonic() + LAUNCH_SECONDS
-    launched = False
+    """The overdue count once Anki's collection answers, starting Anki if it is closed.
+
+    ``open`` does nothing for an Anki that is just closing, so that one is left to exit first.
+    """
+    give_up = monotonic() + seconds
+    launched_at: float | None = None
     while True:
         try:
             return len(anki.invoke("findCards", query=OVERDUE_QUERY))
         except AnkiUnavailable:
-            if not launched:
+            recent = launched_at is not None and monotonic() - launched_at < RELAUNCH_SECONDS
+            if not recent and not running():
                 launch()
-                launched = True
+                launched_at = monotonic()
         except AnkiError:
-            pass  # open, but still loading its collection
+            pass  # open, but still loading or already closing its collection
         if monotonic() >= give_up:
             return None
         sleep(1.0)
+
+
+def wait_for_anki_job(anki: SafeAnkiConnect) -> int | None:
+    """``wait_for_anki`` with the patience of a background job."""
+    return wait_for_anki(anki, seconds=JOB_WAIT_SECONDS)
+
+
+@contextmanager
+def anki_kept_open(anki: SafeAnkiConnect, every: float = KEEP_OPEN_SECONDS) -> Iterator[None]:
+    """Ask Anki something now and then, so it doesn't close as idle while a job runs."""
+    done = threading.Event()
+
+    def ask() -> None:
+        while not done.wait(every):
+            with suppress(AnkiError, AnkiUnavailable):
+                anki.invoke("version")
+
+    thread = threading.Thread(target=ask, name="keep-anki-open", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
 
 
 class AnkiSender:
@@ -336,7 +394,9 @@ class AnkiSender:
         launch: Callable[[], None] = open_anki,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        running: Callable[[], bool] = anki_running,
     ) -> None:
+        self._running = running
         self._anki = anki or SafeAnkiConnect()
         self._launch = launch
         self._sleep = sleep
@@ -354,7 +414,9 @@ class AnkiSender:
             if not chosen:
                 return result
             deadline = self._monotonic() + SEND_SECONDS
-            overdue = wait_for_anki(self._anki, self._launch, self._sleep, self._monotonic)
+            overdue = wait_for_anki(
+                self._anki, self._launch, self._sleep, self._monotonic, self._running
+            )
             if overdue is None:
                 result.anki_open = False
                 return result

@@ -3,7 +3,7 @@
 <!--
   Level 1 Hub: oms-hub boards cards-refresh. Nightly (03:30): refresh the searchable copy of the AnKing cards.
   Install with: deploy/macos/install-launch-agent.sh <checkout> com.omsstudy.boards-cards
-  Reads AnkiConnect on 127.0.0.1:8765 and runs EmbeddingGemma locally; leaves the copy as it is when Anki is closed.
+  Reads AnkiConnect on 127.0.0.1:8765 and runs EmbeddingGemma locally; opens Anki if needed and leaves the copy as it is if Anki does not open.
 -->
 <plist version="1.0">
 <dict>

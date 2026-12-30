@@ -8,6 +8,8 @@
   ];
   const SAVE_MS = 600;
   const RETRY_MS = 5000;
+  // Anki on the mini closes after 15 idle minutes, so tell it now and then that this page is in use.
+  const KEEP_OPEN_MS = 5 * 60 * 1000;
   const NARROW = "(max-width: 1080px)";
   // The colours and sizes of the AnKing note type, until Anki has given its own.
   const FALLBACK_CSS = ".card{background:#d1cfce;color:#000;font:28px/1.25 Arial,sans-serif;text-align:center}"
@@ -575,12 +577,23 @@
       }
     };
 
+    let askedAt = Date.now();
+    const keepAnkiOpen = () => {
+      if (data.closed || Date.now() - askedAt < KEEP_OPEN_MS) return;
+      askedAt = Date.now();
+      send("/cards/anking", { method: "POST" }).catch(() => {});
+    };
+    for (const kind of ["click", "input", "keydown"]) page.addEventListener(kind, keepAnkiOpen);
+
     const loadAnking = async () => {
       if (!proposed.some((card) => card.kind === "anking") && data.closed) return;
       anking = { ...anking, status: "loading" };
       $("[data-anki-note]").hidden = true;
       try {
         const found = await send("/cards/anking");
+        askedAt = Date.now();
+        // The page was drawn before Anki was open. Never change the names under an open question.
+        if (found.where && !confirmBox.open) Object.assign(data, { deck: found.where.deck, tag: found.where.anking_tag, customTags: found.where.custom_tags });
         anking = { status: "ready", styles: found.styles, customType: found.custom_type };
         for (const card of proposed) {
           const note = found.notes[card.key];

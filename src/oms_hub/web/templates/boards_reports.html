@@ -18,6 +18,7 @@
     </form>
     <p class="l1-hint">In TrueLearn, open the finished test and download its report. Study Hub keeps only the topics you missed, not the questions or the PDF.</p>
     <p class="l1-hint">AnKing cards last copied for searching: {{ cards_refreshed }}</p>
+    {% if cards_stale %}<p class="l1-note" role="alert">The copy of your AnKing cards is out of date: the 3:30 am job on the mini didn't finish. Matching still works, but with the older copy.</p>{% endif %}
   </section>
   <section class="card-white" aria-labelledby="l1-reports-title">
     <h2 id="l1-reports-title">Reports</h2>

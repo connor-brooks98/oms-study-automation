@@ -99,6 +99,7 @@ def hub(tmp_path):
         jobs.append,
         deck_anki.client(),
         wait=lambda anki: 0,
+        wait_job=lambda anki: 0,
     )
     app.state.deck_anki = deck_anki
     return app, ids, claude, jobs
@@ -450,11 +451,11 @@ def test_a_deck_that_anki_can_not_take_can_be_tried_again(hub):
 
     anki.closed = True
     assert cards.anki_target(ids[0]) == where
-    cards._wait = lambda anki: None
+    cards._wait_job = lambda anki: None
     state = add()
     assert (state.status, state.deck.anki) == ("failed", None)
     assert "Nothing was added" in state.error
-    anki.closed, cards._wait = False, lambda anki: 0
+    anki.closed, cards._wait_job = False, lambda anki: 0
     state = add()
     assert "Not everything was added" in state.error
     assert "AnKing note 1 (no longer in Anki)" in state.deck.anki.failed
@@ -674,3 +675,80 @@ def test_only_plain_formatting_survives():
     assert card_html('<u>a</u><br><img src=x onerror=y> <b class="z">') == (
         '<u>a</u><br>&lt;img src=x onerror=y&gt; &lt;b class="z"&gt;'
     )
+
+
+def test_a_deck_can_be_built_and_added_after_an_idle_anki_closed(hub, review):
+    """Anki may close between steps, however long they take: each step opens it again."""
+    app, ids, claude, _ = hub
+    _, _, _, approve = review
+    cards, anki = app.state.lecture_cards, app.state.deck_anki
+    opened = []
+
+    def reopen(_):
+        opened.append(anki.closed)
+        anki.closed = False
+        return 0
+
+    cards._wait_job = reopen
+    note = anki.add("Y", extra='<img src="b.png">')
+    anki.notes[2] = anki.notes.pop(note) | {"noteId": 2}
+    anki.media["b.png"] = b"png"
+    claude.answers[Picks] = PICKS
+    anki.closed = True
+    deck = _build(hub).deck
+    assert opened == [True] and [card.picture for card in deck.kept if card.picture]
+
+    anki.closed = True
+    edited = {"text": "Pericarditis after {{c1::a heart attack}}", "extra": "mine"}
+    draft = {"cards": {"nid:1": edited}}
+    page = {"version": cards.state(ids[0]).started_at}
+    where = cards.anki_target(ids[0])
+    cards.start_adding(
+        ids[0], page["version"], where.deck, where.anking_tag, service.Draft.model_validate(draft)
+    )
+    hub[3].pop()()
+    assert opened == [True, True]
+    assert cards.state(ids[0]).deck.anki.done
+    [row] = _rows(app, LectureCardFeedbackModel)
+    # The original with its clozes, not the plain text that the Hub has without Anki.
+    assert (row["text_before"], row["extra_before"]) == ("Pericarditis after {{c1::MI}}", "raw")
+
+
+def test_a_review_waits_for_anki_instead_of_losing_its_clozes(hub, review):
+    client, api, shown, approve = review
+    app = hub[0]
+    app.state.deck_anki.closed = True
+    app.state.lecture_cards._wait_job = lambda anki: None
+    draft = {"cards": {"nid:1": {"text": "Pericarditis after {{c1::MI}}", "extra": "mine"}}}
+    assert approve(draft).status_code == 202
+    state = app.state.lecture_cards.state(hub[1][0])
+    assert state.status == "failed" and "didn't open" in state.error
+    assert "your choices are saved" in state.error
+    assert _rows(app, LectureCardFeedbackModel) == []
+    assert "extra" in shown()["draft"]["cards"]["nid:1"]
+
+
+def test_the_page_learns_the_decks_names_once_anki_is_open(hub, review):
+    client, api, shown, _ = review
+    cards, anki = hub[0].state.lecture_cards, hub[0].state.deck_anki
+    where = cards.anki_target(hub[1][0])
+    own = where.deck.rsplit("::", 1)[0] + "::Lecture_" + where.deck.rsplit("Lecture_")[1][:2]
+    anki.decks.add(own + "_Own_name")
+    anki.closed = True
+    assert shown()["deck"] == where.deck
+    anki.closed = False
+    found = client.get(f"{api}/cards/anking").json()["where"]
+    assert found["deck"] == own + "_Own_name"
+    assert set(found) == {"deck", "custom_tags", "anking_tag"}
+
+
+def test_a_page_in_use_keeps_anki_open(hub, review):
+    client, api, _, _ = review
+    asked = []
+    hub[0].state.lecture_cards._wait = lambda anki: asked.append(1)
+    assert client.post(f"{api}/cards/anking").json() == {"open": False}
+    assert asked == [1]
+    unsigned = client.post(f"{api}/cards/anking", headers={"X-CSRF-Token": "no"})
+    assert unsigned.status_code == 403
+    missing = client.get(f"/lectures/{hub[1][0]}/media/gone.png")
+    assert (missing.status_code, missing.headers["cache-control"]) == (404, "private, no-store")

@@ -1,6 +1,8 @@
 """Local AnkiConnect export and capped unsuspend (spec §6, Review Focus 4)."""
 
 import json
+import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -12,10 +14,12 @@ from oms_hub.boards.anki_sync import (
     OVERDUE_QUERY,
     AnkiSender,
     SafeAnkiConnect,
+    anki_kept_open,
     card_preview,
     export_anking_index,
     parse_anking_qid_tag,
     pull_approved_queue,
+    wait_for_anki,
 )
 from oms_hub.boards.models import AnkiQueueItemModel
 from oms_hub.boards.schemas import AnkingIndexRow
@@ -181,7 +185,7 @@ def _statuses(boards):
 def test_pull_exits_zero_when_anki_closed(boards):
     _approved(boards, [11])
 
-    result = pull_approved_queue(boards.service, FakeAnki(closed=True).client())
+    result = pull_approved_queue(boards.service, FakeAnki(closed=True).client(), lambda anki: None)
 
     assert result.exit_code == 0
     assert result.summary() == "anki=closed"
@@ -199,7 +203,7 @@ def test_pull_pauses_when_overdue_meets_threshold(boards):
 
     assert result.paused and result.exit_code == 0
     assert "unsuspend" not in fake.actions()
-    assert fake.actions() == ["version", "findCards"]
+    assert fake.actions() == ["findCards"]
     assert _statuses(boards) == {11: ("approved", None)}
     settings = boards.get("/api/boards/settings").json()
     assert settings["last_mac_overdue_count"] == 50
@@ -229,8 +233,8 @@ def test_pull_marks_already_active_and_unsuspends_suspended(boards):
 
 def test_pull_records_only_processed_items_when_anki_drops_midway(boards):
     _approved(boards, [11, 22, 33])
-    # version, overdue findCards, then findCards+areSuspended+unsuspend for the first note.
-    fake = FakeAnki(drop_after=5)
+    # overdue findCards, then findCards+areSuspended+unsuspend for the first note.
+    fake = FakeAnki(drop_after=4)
     fake.cards = {11: [111], 22: [221], 33: [331]}
     fake.suspended = {111, 221, 331}
 
@@ -294,6 +298,7 @@ def test_export_with_anki_closed_says_so_and_keeps_the_index(boards, monkeypatch
     monkeypatch.setattr(cli, "Settings", lambda: None)
     monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
     monkeypatch.setattr(cli, "SafeAnkiConnect", lambda: FakeAnki(closed=True).client())
+    monkeypatch.setattr(cli, "wait_for_anki_job", lambda anki: None)
 
     assert cli.boards_anki_export(argparse.Namespace()) == 1
     assert "Anki is not open" in capsys.readouterr().err
@@ -413,3 +418,117 @@ def test_send_refuses_skipped_unknown_and_ambiguous_requests(boards):
     assert status({"item_ids": ["nope"]}) == 404
     assert status({}) == 422
     assert status({"item_ids": ids, "block_id": "b"}) == 422
+
+
+def test_pull_leaves_anki_alone_when_no_card_waits(boards):
+    fake = FakeAnki()
+
+    result = pull_approved_queue(boards.service, fake.client(), pytest.fail)
+
+    assert (result.exit_code, result.summary()) == (0, "waiting=0")
+    assert fake.calls == []
+
+
+def test_pull_opens_anki_for_a_waiting_card(boards):
+    _approved(boards, [11])
+    fake = FakeAnki(closed=True)
+    fake.cards, fake.suspended = {11: [111]}, {111}
+
+    def opened(anki):
+        fake.closed = False
+        return 0
+
+    assert len(pull_approved_queue(boards.service, fake.client(), opened).synced) == 1
+    assert fake.suspended == set()
+
+
+@pytest.mark.parametrize("overdue", [0, 50])
+def test_a_card_that_can_not_go_does_not_open_anki_every_15_minutes(boards, clock, overdue):
+    """Either its note is gone from Anki, or the overdue pause holds it back."""
+    _approved(boards, [11])
+    fake = FakeAnki(overdue=overdue)
+    assert pull_approved_queue(boards.service, fake.client()).synced == []
+    calls = len(fake.calls)
+
+    clock.set("2027-01-07T12:15:00-05:00")
+    assert pull_approved_queue(boards.service, fake.client()).nothing_to_do
+    assert len(fake.calls) == calls
+
+    _approved(boards, [22])  # a new approval doesn't wait
+    assert not pull_approved_queue(boards.service, fake.client()).nothing_to_do
+    clock.set("2027-01-07T12:30:00-05:00")
+    assert pull_approved_queue(boards.service, fake.client()).nothing_to_do
+    clock.set("2027-01-07T18:20:00-05:00")
+    assert not pull_approved_queue(boards.service, fake.client()).nothing_to_do
+
+
+class ClosingAnki(FakeAnki):
+    """Anki that is closing: its process goes on for ``exit_at`` seconds, answering nothing."""
+
+    def __init__(self, exit_at, start_seconds=5.0):
+        super().__init__(closed=True)
+        self.now, self.exit_at, self.start_seconds = 0.0, exit_at, start_seconds
+        self.launched_at = None
+        self.launches = []
+
+    def running(self):
+        return self.now < self.exit_at or self.launched_at is not None
+
+    def launch(self):
+        self.launches.append(self.now)
+        if not self.running():  # ``open`` does nothing for a process that is still there
+            self.launched_at = self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        if self.launched_at is not None and self.now - self.launched_at >= self.start_seconds:
+            self.closed = False
+
+    def options(self):
+        return {
+            "launch": self.launch,
+            "sleep": self.sleep,
+            "monotonic": lambda: self.now,
+            "running": self.running,
+        }
+
+
+def test_a_request_during_closing_waits_for_the_exit_and_reopens_anki():
+    anki = ClosingAnki(exit_at=20)
+    assert wait_for_anki(anki.client(), **anki.options()) == 0
+    assert anki.launches == [20.0]
+
+
+def test_a_slow_exit_is_outlasted_by_a_job_but_not_by_a_page():
+    anki = ClosingAnki(exit_at=120, start_seconds=60)
+    assert wait_for_anki(anki.client(), **anki.options()) is None
+    assert (anki.now, anki.launches) == (60.0, [])
+    assert wait_for_anki(anki.client(), **anki.options(), seconds=300) == 0
+
+
+def test_a_send_during_closing_loses_no_card(boards):
+    block_id = _block_with_matches(boards, [11])
+    anki = ClosingAnki(exit_at=10)
+    anki.cards, anki.suspended = {11: [111]}, {111}
+    boards.app.state.boards_sender = AnkiSender(anki.client(), **anki.options())
+
+    assert _send(boards, block_id=block_id)["cards_unsuspended"] == 1
+    assert anki.suspended == set()
+
+
+def test_a_long_job_keeps_asking_anki():
+    asked = threading.Event()
+    fake = FakeAnki()
+    answer = fake.answer
+    fake.answer = lambda action, params: (asked.set(), answer(action, params))[1]
+    with anki_kept_open(fake.client(), every=0.01):
+        assert asked.wait(5)
+    assert set(fake.actions()) == {"version"}
+    calls = len(fake.calls)
+    assert not any(thread.name == "keep-anki-open" for thread in threading.enumerate())
+    assert len(fake.calls) == calls
+
+
+def test_a_closed_anki_does_not_stop_the_job_that_keeps_it_open():
+    with anki_kept_open(FakeAnki(closed=True).client(), every=0.001):
+        time.sleep(0.02)

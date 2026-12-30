@@ -18,6 +18,7 @@ import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import timedelta
 from uuid import uuid4
 
 from sqlalchemy import delete, select
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from oms_hub.boards.anki_sync import PREVIEW_CHARS, PullResult
 from oms_hub.boards.card_search import CardCopyMissing, CardSearch, SearchCard, SearchNote
-from oms_hub.boards.clock import to_utc_iso
+from oms_hub.boards.clock import parse_utc_iso, to_utc_iso
 from oms_hub.boards.local_models import PICK_LIMIT, LocalModelError, LocalModels
 from oms_hub.boards.models import AnkiQueueItemModel
 from oms_hub.boards.report_models import ReportMatchModel, ReportMissModel, TrueLearnReportModel
@@ -45,6 +46,8 @@ CARDS_IN_BEST_NOTE = 3
 CLOSE_SCORE = 0.60
 ALWAYS_LISTED = 8
 REVIEW_LIMIT = 10
+# The copy is made every night at 3:30, so one missed night shows by late morning.
+CARDS_STALE_AFTER = timedelta(hours=30)
 INTERRUPTED = "Matching was interrupted. Try again."
 
 
@@ -225,6 +228,13 @@ class ReportService:
 
     def cards_refreshed_at(self) -> str | None:
         return self._search.refreshed_at()
+
+    def cards_stale(self) -> bool:
+        """Whether a nightly copy was missed."""
+        value = self.cards_refreshed_at()
+        return value is not None and (
+            self._boards.now() - parse_utc_iso(value) > CARDS_STALE_AFTER
+        )
 
     # -- reports ----------------------------------------------------------
 

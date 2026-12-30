@@ -91,6 +91,7 @@ def reports_page(request: Request) -> HTMLResponse:
         {
             "reports": service.list_reports(),
             "cards_refreshed": _last_sync(service.cards_refreshed_at() or ""),
+            "cards_stale": service.cards_stale(),
         },
     )
 

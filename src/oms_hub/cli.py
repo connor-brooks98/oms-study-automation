@@ -12,14 +12,16 @@ from oms_hub.boards.anki_sync import (
     AnkiError,
     AnkiUnavailable,
     SafeAnkiConnect,
+    anki_kept_open,
     export_anking_index,
     pull_approved_queue,
+    wait_for_anki_job,
 )
 from oms_hub.boards.card_search import CARD_COPY_NAME, CardSearch, EmptyAnki
 from oms_hub.boards.clock import EASTERN, utc_now
 from oms_hub.boards.ics import MAX_FEED_BYTES, parse_feed
 from oms_hub.boards.local_models import LocalModelError, local_models
-from oms_hub.boards.related import suggest_related
+from oms_hub.boards.related import suggest_all_related, suggest_related
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
 from oms_hub.db import Database
@@ -55,12 +57,20 @@ def _boards_service(settings: Settings) -> BoardsService:
     return BoardsService(database, clock=utc_now)
 
 
+def _open_anki(anki: SafeAnkiConnect) -> None:
+    if wait_for_anki_job(anki) is None:
+        raise AnkiUnavailable("it did not open")
+
+
 def boards_anki_export(args: argparse.Namespace) -> int:
     """Monthly: rebuild the QID → AnKing note index from the local Anki collection."""
     del args
     today = utc_now().astimezone(EASTERN).date()
+    anki = SafeAnkiConnect()
     try:
-        count = export_anking_index(_boards_service(Settings()), SafeAnkiConnect(), today)
+        _open_anki(anki)
+        with anki_kept_open(anki):
+            count = export_anking_index(_boards_service(Settings()), anki, today)
     except AnkiUnavailable as error:
         print(f"Anki is not open; the QID index is unchanged ({error}).", file=sys.stderr)
         return 1
@@ -72,35 +82,49 @@ def boards_cards_refresh(args: argparse.Namespace) -> int:
     """Nightly: copy the AnKing notes from Anki so matching works without it.
 
     Reports search Step 1 notes only; lectures have their own copy with Step 2 as well.
+    Anki is open then, so related cards for recent misses are looked up too.
     """
     del args
-    settings = Settings()
+    settings, anki = Settings(), SafeAnkiConnect()
     copies = {
         "reports": CardSearch(settings.data_dir / CARD_COPY_NAME),
         "lectures": lecture_card_search(settings),
     }
     try:
         for name, search in copies.items():
-            result = search.refresh(SafeAnkiConnect(), local_models(settings), utc_now)
+            _open_anki(anki)
+            with anki_kept_open(anki):  # embedding can take longer than Anki's idle time
+                result = search.refresh(anki, local_models(settings), utc_now)
             print(
                 f"{name}: notes={result.notes} embedded={result.embedded} removed={result.removed}"
             )
+        _open_anki(anki)
     except AnkiUnavailable as error:
         print(f"Anki is not open; the card copy is unchanged ({error}).", file=sys.stderr)
         return 1
     except (AnkiError, LocalModelError, EmptyAnki) as error:
         print(f"The card copy was not finished: {error}", file=sys.stderr)
         return 1
+    try:
+        print(f"related: suggested={suggest_all_related(_boards_service(settings), anki)}")
+    except Exception:
+        # The copies are complete; the misses stay unsearched for the next run.
+        logger.exception("Related-card suggestions failed")
+        return 1
     return 0
 
 
 def boards_anki_pull(args: argparse.Namespace) -> int:
-    """Every 15 minutes: unsuspend approved cards unless the overdue backlog pauses it."""
+    """Every 15 minutes: unsuspend approved cards unless the overdue backlog pauses it.
+
+    Related cards are looked up only when this opened Anki anyway; the nightly job does the rest.
+    """
     del args
     service, anki = _boards_service(Settings()), SafeAnkiConnect()
     result = pull_approved_queue(service, anki)
     summary = result.summary()
-    if result.anki_open and not result.paused and not result.interrupted:
+    ran = result.anki_open and not result.nothing_to_do
+    if ran and not result.paused and not result.interrupted:
         try:
             suggested: int | str = suggest_related(service, anki)
         except Exception:
