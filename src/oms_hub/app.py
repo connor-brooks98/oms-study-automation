@@ -14,6 +14,7 @@ from oms_hub import __version__
 from oms_hub.boards.anki_sync import AnkiSender
 from oms_hub.boards.assessments import AssessmentsService
 from oms_hub.boards.card_search import CARD_COPY_NAME, CardSearch
+from oms_hub.boards.claude_picks import TIMEOUT_SECONDS as PICK_TIMEOUT_SECONDS
 from oms_hub.boards.clock import utc_now as boards_clock
 from oms_hub.boards.local_models import local_models
 from oms_hub.boards.report_match import ReportService
@@ -310,6 +311,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         local_models(resolved),
         lambda item_ids: app.state.boards_sender.send(app.state.boards_service, item_ids),
         submit=matching.submit,
+        claude=(
+            ClaudeCli(resolved.claude_path, timeout=PICK_TIMEOUT_SECONDS)
+            if resolved.report_picker == "sonnet"
+            else None
+        ),
     )
     app.state.lecture_cards = LectureCardService(
         database,

@@ -104,5 +104,9 @@ def report_page(request: Request, report_id: str) -> HTMLResponse:
     return _page(
         request,
         "boards_report.html",
-        {"report": report, "queue": _service(request).queue()},
+        {
+            "report": report,
+            "queue": _service(request).queue(),
+            "asks_sonnet": service.asks_sonnet,
+        },
     )

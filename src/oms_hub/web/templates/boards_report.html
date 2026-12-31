@@ -19,7 +19,7 @@
 {% block content %}
 <div class="hub l1-page" id="l1-report" data-report="{{ report.id }}" data-status="{{ report.status }}">
   {% if report.status == "matching" %}
-  <p class="l1-note" role="status">Finding cards. 50 missed questions take about 7 minutes. You can leave this page.</p>
+  <p class="l1-note" role="status">{% if asks_sonnet %}Finding cards with Sonnet. That usually takes a minute or two for 50 missed questions. If Sonnet can't answer, Gemma takes over and needs about 10 minutes more.{% else %}Finding cards. 50 missed questions take about 7 minutes.{% endif %} You can leave this page.</p>
   {% elif report.error %}
   <div class="l1-note" role="alert"><p>{{ report.error }}</p>{% if report.status == "failed" %}<button type="button" class="btn-outline" data-l1-report-retry>Try again</button>{% endif %}</div>
   {% endif %}
@@ -27,6 +27,7 @@
   <section class="card-white" aria-labelledby="l1-added-title">
     <h2 id="l1-added-title">Added to Anki</h2>
     <p class="l1-hint">{{ report.sent_note or "No match was sure enough to add by itself." }}</p>
+    {% if report.pickers %}<p class="l1-hint">Cards picked by {% for name, count in report.pickers %}{{ " and " if not loop.first }}{{ name }} for {{ count }} question{{ "" if count == 1 else "s" }}{% endfor %}.</p>{% endif %}
     {% if report.added %}
     <details class="l1-report-more"><summary>Show {{ report.added | length }} note{{ "" if report.added | length == 1 else "s" }}</summary>
       {% for miss, match in report.added %}<div class="l1-kv"><span><strong>{{ match.preview }}</strong><span class="l1-hint"> Question {{ miss.number }} · {{ miss.topic }}</span></span>{% if match.cards | selectattr("state", "in", ("synced", "already_active")) | list %}{{ l1.pill("In Anki", "green") }}{% else %}{{ l1.pill("Waiting for Anki", "amber") }}{% endif %}</div>{% endfor %}
@@ -52,7 +53,7 @@
     <p class="l1-status" id="l1-report-status" role="status" aria-live="polite"></p>
     {% for miss in report.misses %}
     <section class="l1-group" aria-label="Question {{ miss.number }}">
-      <div class="l1-kv"><span><strong>Question {{ miss.number }}</strong> · {{ miss.topic }}</span>{% if miss.level("green") %}{{ l1.pill("Confident", "green") }}{% elif miss.level("orange") %}{{ l1.pill("Check these", "amber") }}{% elif miss.matched %}{{ l1.pill("No good match", "red") }}{% else %}{{ l1.pill("Not searched yet") }}{% endif %}</div>
+      <div class="l1-kv"><span><strong>Question {{ miss.number }}</strong> · {{ miss.topic }}{% if miss.picked_by %}<span class="l1-hint"> Picked by {{ miss.picked_by | title }}</span>{% endif %}</span>{% if miss.level("green") %}{{ l1.pill("Confident", "green") }}{% elif miss.level("orange") %}{{ l1.pill("Check these", "amber") }}{% elif miss.matched %}{{ l1.pill("No good match", "red") }}{% else %}{{ l1.pill("Not searched yet") }}{% endif %}</div>
       {% for level, name, tone in (("green", "Green", "green"), ("orange", "Orange", "amber")) %}{% if miss.level(level) %}
       <h3 class="l1-report-level">{{ l1.pill(name, tone) }}</h3>
       {% for match in miss.level(level) %}{{ match_row(match) }}{% endfor %}

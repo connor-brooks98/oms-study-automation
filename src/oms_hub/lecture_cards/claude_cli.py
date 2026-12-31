@@ -3,7 +3,7 @@
 The command uses whichever sign-in it already has, so the Hub never sees a key or
 token. Each call is a plain question: no tools, no MCP servers, no saved session, and
 none of the owner's settings. That last part matters: the owner's Claude Code hooks
-save every conversation to another server, and lecture text must not go there.
+save every conversation to another server, and lecture and card text must not go there.
 """
 
 import base64
@@ -42,8 +42,10 @@ class ClaudeCli:
         self,
         path: Path | None,
         run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+        timeout: int = TIMEOUT_SECONDS,
     ) -> None:
         self._path = path
+        self._timeout = timeout
         self._run = run
 
     def ask(
@@ -55,7 +57,9 @@ class ClaudeCli:
         pictures: Sequence[bytes] = (),
     ) -> Answer:
         if self._path is None:
-            raise ClaudeError("Settings does not name the claude command, so no deck can be built.")
+            raise ClaudeError(
+                "Settings does not name the claude command, so Claude cannot be asked."
+            )
         if not self._path.is_file():
             raise ClaudeError("The claude command was not found on this computer.")
         with tempfile.TemporaryDirectory(prefix="oms-claude-") as folder:
@@ -66,7 +70,7 @@ class ClaudeCli:
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
-                    timeout=TIMEOUT_SECONDS,
+                    timeout=self._timeout,
                     cwd=folder,
                     check=False,
                 )

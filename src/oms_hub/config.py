@@ -80,9 +80,12 @@ class Settings(BaseSettings):
     llama_server_path: Path | None = None
     embedding_model_path: Path | None = None
     judge_model_path: Path | None = None
+    # Who picks a report's cards. "sonnet" sends topic names and card text to Claude through
+    # ``claude_path``, and Gemma still picks for any question that Claude could not answer.
+    report_picker: Literal["gemma", "sonnet"] = "gemma"
 
-    # Lecture decks (lecture_cards/claude_cli.py) ask Claude through this command and its
-    # own sign-in. No deck can be built while it is empty.
+    # Lecture decks and ``report_picker`` ask Claude through this command and its own sign-in
+    # (lecture_cards/claude_cli.py). No deck can be built while it is empty.
     claude_path: Path | None = None
     # Folder that holds one folder per course, such as "OMS II" in the owner's Obsidian vault.
     # The note IDs found for each lecture are kept there (lecture_cards/note_ids.py).
@@ -91,7 +94,7 @@ class Settings(BaseSettings):
     @field_validator("embedding_url", "judge_url")
     @classmethod
     def local_model_on_this_computer(cls, value: str) -> str:
-        """Card and topic text must not leave the computer."""
+        """Text for a local model must not leave the computer."""
         address = urlsplit(value)
         if (
             address.scheme != "http"

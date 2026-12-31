@@ -152,7 +152,7 @@ def test_fresh_database_seeds_default_config(hub_db):
     assert dict(DEFAULT_CONFIG) == rows
 
 
-def test_v43_database_upgrades_to_v52_and_seeds(hub_db):
+def test_v43_database_upgrades_to_v53_and_seeds(hub_db):
     with _connect(hub_db) as connection:
         connection.execute("PRAGMA foreign_keys=OFF")
         for table in BOARDS_TABLES:
@@ -162,7 +162,7 @@ def test_v43_database_upgrades_to_v52_and_seeds(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         tables = {
             row[0]
             for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -171,9 +171,7 @@ def test_v43_database_upgrades_to_v52_and_seeds(hub_db):
         assert connection.execute("SELECT COUNT(*) FROM boards_requirement_week").fetchone() == (
             15,
         )
-        assert connection.execute("SELECT COUNT(*) FROM boards_schedule_config").fetchone() == (
-            10,
-        )
+        assert connection.execute("SELECT COUNT(*) FROM boards_schedule_config").fetchone() == (10,)
         assert connection.execute("SELECT COUNT(*) FROM boards_assessment").fetchone() == (3,)
 
 
@@ -287,8 +285,8 @@ def _assessments(path: Path) -> list[tuple]:
         ).fetchall()
 
 
-def test_fresh_database_is_v52_with_assessments_seeded(hub_db):
-    assert LATEST_SCHEMA_VERSION == 52
+def test_fresh_database_is_v53_with_assessments_seeded(hub_db):
+    assert LATEST_SCHEMA_VERSION == 53
     assert _assessments(hub_db) == [
         (
             "TrueLearn Midterm",
@@ -458,7 +456,7 @@ def test_v44_database_upgrades_in_place_keeping_blocks_misses_and_queue(tmp_path
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -659,9 +657,9 @@ def _columns(connection: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
 
 
-def test_fresh_database_is_v52_with_plan_table(hub_db):
+def test_fresh_database_is_v53_with_plan_table(hub_db):
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert _columns(connection, "boards_dedicated_day_plan") == {
             "plan_date",
             "capacity_flag",
@@ -744,7 +742,7 @@ def test_v45_database_upgrades_in_place_to_current(tmp_path):
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         tables = {
             row[0]
             for row in connection.execute(
@@ -766,7 +764,7 @@ def test_v45_database_upgrades_in_place_to_current(tmp_path):
     _migrate(path)
 
     with _connect(path) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert _v45_snapshot(connection) == before
         assert dict(connection.execute("SELECT key, value FROM boards_schedule_config")) == config
         assert connection.execute("SELECT * FROM sqlite_master ORDER BY name").fetchall() == schema
@@ -794,9 +792,7 @@ def test_plan_override_defaults_and_boundaries(hub_db):
         _insert_plan(connection)
         for n, flag in enumerate(("light", "heavy", "exam", "rest"), start=1):
             _insert_plan(connection, plan_date=f"2027-04-2{n}", capacity_flag=flag)
-        _insert_plan(
-            connection, plan_date="2027-04-30", available_minutes=0, planned_questions=400
-        )
+        _insert_plan(connection, plan_date="2027-04-30", available_minutes=0, planned_questions=400)
         _insert_plan(
             connection, plan_date="2027-05-01", available_minutes=1440, planned_questions=0
         )
@@ -838,7 +834,7 @@ def test_v47_database_gains_the_report_tables(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert connection.execute("SELECT id, card_id FROM boards_anki_queue_item").fetchall() == [
             ("q1", 11)
         ]
@@ -855,7 +851,7 @@ def test_v48_database_gains_the_lecture_deck_table(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert connection.execute("SELECT COUNT(*) FROM lecture_card_deck").fetchone() == (0,)
 
 
@@ -869,7 +865,7 @@ def test_v49_database_gains_the_grade_tables(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert connection.execute("SELECT COUNT(*) FROM grade_items").fetchone() == (0,)
 
 
@@ -887,7 +883,7 @@ def test_v50_database_keeps_its_decks_and_gains_the_review_tables(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert connection.execute("SELECT lecture_id, deck FROM lecture_card_deck").fetchall() == [
             (7, "{}")
         ]
@@ -904,5 +900,40 @@ def test_v51_database_gains_the_lab_slides_table(hub_db):
     _migrate(hub_db)
 
     with _connect(hub_db) as connection:
-        assert connection.execute("SELECT version FROM schema_version").fetchone() == (52,)
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
         assert connection.execute("SELECT COUNT(*) FROM lab_decks").fetchone() == (0,)
+
+
+def test_v52_database_keeps_its_misses_and_gains_the_picker(hub_db):
+    with _connect(hub_db) as connection:
+        connection.execute(
+            "INSERT INTO boards_truelearn_report"
+            " (id, fingerprint, title, question_count, status, created_at)"
+            " VALUES ('r1', 'f', 'Quiz', 1, 'ready', '2027-01-01T00:00:00Z')"
+        )
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute("DROP TABLE boards_report_miss")
+        # As v52 had it.
+        connection.execute(
+            "CREATE TABLE boards_report_miss (id VARCHAR(36) NOT NULL, report_id VARCHAR(36)"
+            " NOT NULL, number INTEGER NOT NULL, topic VARCHAR(300) NOT NULL, national_average"
+            " FLOAT, query VARCHAR(300) NOT NULL, matched_at VARCHAR(20), PRIMARY KEY (id),"
+            " CONSTRAINT uq_boards_report_miss UNIQUE (report_id, number), FOREIGN KEY(report_id)"
+            " REFERENCES boards_truelearn_report (id) ON DELETE CASCADE)"
+        )
+        connection.execute(
+            "INSERT INTO boards_report_miss (id, report_id, number, topic, query)"
+            " VALUES ('m1', 'r1', 1, 'A / B', 'A / B')"
+        )
+        connection.execute("UPDATE schema_version SET version=52 WHERE id=1")
+
+    _migrate(hub_db)
+
+    with _connect(hub_db) as connection:
+        assert connection.execute("SELECT version FROM schema_version").fetchone() == (53,)
+        assert connection.execute("SELECT id, picked_by FROM boards_report_miss").fetchall() == [
+            ("m1", None)
+        ]
+        connection.execute("UPDATE boards_report_miss SET picked_by='sonnet'")
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE boards_report_miss SET picked_by='other'")
