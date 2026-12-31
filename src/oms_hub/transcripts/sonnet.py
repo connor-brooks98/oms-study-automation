@@ -21,8 +21,9 @@ from oms_hub.transcripts.prompt import ApprovedPrompt
 logger = logging.getLogger(__name__)
 
 SONNET = "claude-sonnet-5-6"
-# A one-hour lecture took about two minutes in the December 2026 trial.
-CLEAN_TIMEOUT_SECONDS = 900
+# A one-hour lecture took about two minutes in the December 2026 trial. With OpenAI's five
+# minutes after it, this must stay under the 15 that WorkerSupervisor calls a stuck worker.
+CLEAN_TIMEOUT_SECONDS = 540
 
 
 class ClaudeWriter(Protocol):
