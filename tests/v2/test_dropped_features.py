@@ -13,6 +13,7 @@ KEPT_ENDPOINT_MODULES = {
     "oms_hub.boards.report_routes",
     "oms_hub.boards.routes",
     "oms_hub.grades.routes",
+    "oms_hub.labs.routes",
     "oms_hub.lecture_cards.routes",
     "oms_hub.web.routes",
     "oms_hub.web.artifact_routes",

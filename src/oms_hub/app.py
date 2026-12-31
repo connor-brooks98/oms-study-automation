@@ -37,6 +37,8 @@ from oms_hub.ingestion.service import (
 )
 from oms_hub.ingestion.staging import StagingService
 from oms_hub.ingestion.worker import IngestionWorker
+from oms_hub.labs.routes import router as labs_router
+from oms_hub.labs.service import LabService
 from oms_hub.lecture_cards.anki_deck import DeckAnkiConnect
 from oms_hub.lecture_cards.claude_cli import ClaudeCli
 from oms_hub.lecture_cards.routes import router as lecture_cards_router
@@ -87,6 +89,7 @@ def _office_admission_reporter(surface: str) -> Callable[[str], None]:
 async def _app_lifespan(app: FastAPI) -> AsyncIterator[None]:
     supervisor = app.state.worker_supervisor
     supervisor.start()
+    app.state.labs.resume()
     try:
         yield
     finally:
@@ -334,14 +337,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         UploadMatcher(),
         app.state.upload_staging,
     )
+    converter = SerialOfficeConverter(
+        resolved.office_timeout_seconds,
+        worker=office_worker_for(resolved),
+        admission_reporter=_office_admission_reporter("slides"),
+    )
+    app.state.labs = LabService(
+        database, resolved, converter, submit=ThreadPoolExecutor(1, "lab-slides").submit
+    )
     app.state.slide_pipeline = SlidePipeline(
         database,
         resolved,
-        SerialOfficeConverter(
-            resolved.office_timeout_seconds,
-            worker=office_worker_for(resolved),
-            admission_reporter=_office_admission_reporter("slides"),
-        ),
+        converter,
         DocumentShadowEvaluator(
             AnydocProcessor(PptxLocatorEnricher()),
             LegacyPptxProcessor(),
@@ -374,6 +381,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(lecture_cards_router)
     app.include_router(grades_router)
+    app.include_router(labs_router)
     app.include_router(artifact_router)
     app.include_router(material_router)
     app.include_router(process_router)
