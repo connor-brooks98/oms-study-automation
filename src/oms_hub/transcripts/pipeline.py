@@ -307,7 +307,7 @@ class TranscriptPipeline:
             and sha256_file(cleaned_path) == revision.derived_sha256
         ):
             cleaned_text = cleaned_path.read_text(encoding="utf-8")
-            self._validate_cleaned(raw_text, cleaned_text)
+            self._validate_cleaned(raw_text, cleaned_text, revision.lecture_id)
             return revision.derived_sha256, None
         if cleaned_path.exists():
             raise TranscriptValidationError(
@@ -321,7 +321,7 @@ class TranscriptPipeline:
             result = self.cleaner.clean(
                 raw_text, approved_prompt, self._slide_text(revision.lecture_id)
             )
-        self._validate_cleaned(raw_text, result.text)
+        self._validate_cleaned(raw_text, result.text, revision.lecture_id)
         try:
             cleaned_payload = result.text.encode("utf-8")
         except UnicodeEncodeError as error:
@@ -353,7 +353,7 @@ class TranscriptPipeline:
             return ""
         return "\n\n".join(page for page in pages if page)
 
-    def _validate_cleaned(self, raw_text: str, cleaned: str) -> None:
+    def _validate_cleaned(self, raw_text: str, cleaned: str, lecture_id: int) -> None:
         if not cleaned.strip():
             raise TranscriptValidationError("cleaned transcript is empty")
         if cleaned.lstrip().lower().startswith(("<html", "<!doctype")):
@@ -365,15 +365,17 @@ class TranscriptPipeline:
         except UnicodeEncodeError as error:
             raise TranscriptValidationError("cleaned transcript is not valid UTF-8") from error
         ratio = len(cleaned) / len(raw_text)
-        if not (
-            self.settings.transcript_min_clean_ratio
-            <= ratio
-            <= self.settings.transcript_max_clean_ratio
-        ):
+        if ratio > self.settings.transcript_max_clean_ratio:
             raise TranscriptValidationError(
-                f"cleaned length ratio {ratio:.2f} is outside "
-                f"{self.settings.transcript_min_clean_ratio:.2f}-"
+                f"cleaned length ratio {ratio:.2f} is over "
                 f"{self.settings.transcript_max_clean_ratio:.2f}"
+            )
+        # A good cleaning of a wordy lecture can be this short, so it is filed as usual.
+        if ratio < self.settings.transcript_min_clean_ratio:
+            logger.warning(
+                "The cleaned transcript of lecture %s is %d%% of the original length",
+                lecture_id,
+                int(ratio * 100),
             )
 
     def _set_steps(
@@ -393,6 +395,23 @@ class TranscriptPipeline:
                 status,
                 detail,
             )
+
+
+def short_transcript_percent(revision: StudyRevision | None, minimum_ratio: float) -> int | None:
+    """How much of the original's length the cleaned text kept, when that is under the minimum.
+
+    Worked out from the two saved texts, so nothing about it needs storing.
+    """
+    if revision is None or revision.immutable_derived_path is None:
+        return None
+    try:
+        raw = (revision.immutable_source_path.parent / "extracted.txt").read_bytes().decode()
+        cleaned = revision.immutable_derived_path.read_bytes().decode()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not raw or len(cleaned) / len(raw) >= minimum_ratio:
+        return None
+    return int(len(cleaned) / len(raw) * 100)
 
 
 def _is_data_envelope(text: str) -> bool:

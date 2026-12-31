@@ -44,10 +44,10 @@
         {% with kind='slides', revision=slide_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
         {% if transcript_parts|length > 1 %}
         {% for part in transcript_parts %}
-        {% with kind='transcripts', revision=part.revision, lecture=part.lecture, part=part %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+        {% with kind='transcripts', revision=part.revision, lecture=part.lecture, part=part, short_percent=part.short_percent %}{% include "components/lecture_material_panel.html" %}{% endwith %}
         {% endfor %}
         {% else %}
-        {% with kind='transcripts', revision=transcript_revision %}{% include "components/lecture_material_panel.html" %}{% endwith %}
+        {% with kind='transcripts', revision=transcript_revision, short_percent=transcript_parts[0].short_percent %}{% include "components/lecture_material_panel.html" %}{% endwith %}
         {% endif %}
       </div>
       </div>
