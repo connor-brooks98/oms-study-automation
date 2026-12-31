@@ -201,7 +201,7 @@ OMS_HUB_REPORT_PICKER=sonnet
 ```
 
 The search is unchanged. Each missed topic's name and the text of its 8 closest cards then go
-to Claude, 30 topics to a call, with no scores, dates, note IDs or question numbers. A card
+to Claude, 30 topics to a call and up to 4 calls at once, with no scores, dates, note IDs or question numbers. A card
 that Sonnet is sure of is green under the same 0.50 cutoff and card limits. One it is unsure of
 can only be offered under **Your call**. If Claude cannot be asked, or leaves a topic without a
 usable answer, Gemma picks for those topics, so keep its settings. The report page says which

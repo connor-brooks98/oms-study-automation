@@ -10,7 +10,9 @@ A question whose answer cannot be used comes back as None, for Gemma to pick ins
 import logging
 import random
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 
 from pydantic import BaseModel
 
@@ -22,6 +24,7 @@ logger = logging.getLogger(__name__)
 PICK_MODEL = "claude-sonnet-5-6"
 # About what one call held in the trial below.
 BATCH = 30
+PARALLEL = 4
 TIMEOUT_SECONDS = 600
 _LETTERS = "ABCDEFGHIJ"
 
@@ -62,15 +65,20 @@ def claude_picks(
     claude: Claude, questions: Sequence[tuple[str, Sequence[tuple[str, str]]]]
 ) -> list[ClaudePicks | None]:
     """Claude's choice for each ``(topic, [(card text, card extra), ...])``."""
-    chosen: list[ClaudePicks | None] = []
-    for start in range(0, len(questions), BATCH):
-        batch = questions[start : start + BATCH]
-        try:
-            chosen += _ask(claude, batch)
-        except ClaudeError as error:
-            logger.warning("Sonnet picked no cards for %d questions: %s", len(batch), error)
-            chosen += [None] * len(batch)
-    return chosen
+    batches = [questions[start : start + BATCH] for start in range(0, len(questions), BATCH)]
+    # At once, because the command retries for about 3 minutes when Claude can't be reached.
+    with ThreadPoolExecutor(PARALLEL) as pool:
+        return [picks for batch in pool.map(partial(_try, claude), batches) for picks in batch]
+
+
+def _try(
+    claude: Claude, batch: Sequence[tuple[str, Sequence[tuple[str, str]]]]
+) -> list[ClaudePicks | None]:
+    try:
+        return _ask(claude, batch)
+    except ClaudeError as error:
+        logger.warning("Sonnet picked no cards for %d questions: %s", len(batch), error)
+        return [None] * len(batch)
 
 
 def _ask(

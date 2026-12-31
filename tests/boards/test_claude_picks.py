@@ -96,12 +96,15 @@ def test_an_unusable_answer_leaves_the_question_to_gemma(topics):
 
 
 def test_a_failed_batch_leaves_only_its_own_questions():
-    questions = [(f"Gout / Point {n}", [("red", "")]) for n in range(2 * BATCH + 1)]
+    questions = [
+        (f"Gout / Point {n}", [(f"red {BATCH <= n < 2 * BATCH and 'second'}", "")])
+        for n in range(2 * BATCH + 1)
+    ]
     claude = FakeClaude(_picking(["red"]))
     answer = claude.reply
 
     def reply(topics):
-        if len(claude.prompts) == 2:
+        if any("second" in text for text in topics[1].values()):
             raise ClaudeError("Claude took too long to answer.")
         return answer(topics)
 
@@ -259,3 +262,14 @@ def test_gemma_is_the_default_and_the_setting_turns_sonnet_on(boards, tmp_path, 
     monkeypatch.setenv("OMS_HUB_REPORT_PICKER", "opus")
     with pytest.raises(ValueError):
         Settings(_env_file=None)
+
+
+def test_the_waiting_text_fits_the_model_in_use(reports):
+    reports.reports._submit = lambda work: None
+    report_id = _upload(reports, report_pdf(ROWS)).json()["id"]
+    path = f"/boards/reports/{report_id}"
+    gemma = _page(reports, path).css_first("[role=status]").text()
+    assert "take about 7 minutes" in gemma and "Sonnet" not in gemma
+    _use(reports, FakeClaude(_picking()))
+    sonnet = _page(reports, path).css_first("[role=status]").text()
+    assert "with Sonnet" in sonnet and "Gemma takes over" in sonnet

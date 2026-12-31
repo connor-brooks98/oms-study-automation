@@ -259,6 +259,10 @@ class ReportService:
         self._active: set[str] = set()
         self._lock = threading.Lock()
 
+    @property
+    def asks_sonnet(self) -> bool:
+        return self._claude is not None
+
     def cards_refreshed_at(self) -> str | None:
         return self._search.refreshed_at()
 
