@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -41,6 +42,7 @@ UWORLD_DECK_PREFIX = "#ak_step1_v12::"
 OVERDUE_QUERY = "is:due -is:new prop:due<0"
 NOTES_INFO_BATCH = 500
 PREVIEW_CHARS = 120
+FOCUS_SCRIPT = Path(__file__).with_name("anki_focus.js")
 # A send counts its 60 s from before the wait, so both stay under Cloudflare's 100 s.
 WAIT_SECONDS = 60.0
 SEND_SECONDS = 60.0
@@ -316,7 +318,23 @@ def pull_approved_queue(
 
 
 def open_anki() -> None:
-    """Start Anki on this Mac, behind the other windows."""
+    """Start Anki on this Mac, and give the front back to the app that had it."""
+    try:
+        # Started first, so that it sees which app is in front. Anki opens without it as well.
+        subprocess.Popen(
+            [
+                "/usr/bin/osascript",
+                "-l",
+                "JavaScript",
+                str(FOCUS_SCRIPT),
+                str(int(time.time() * 1000)),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("Anki may stay in front of the other apps", exc_info=True)
     try:
         subprocess.run(["/usr/bin/open", "-g", "-a", "Anki"], check=False, timeout=10)
     except (OSError, subprocess.SubprocessError):

@@ -19,5 +19,7 @@ def _no_real_anki(monkeypatch):
     def refuse(*args, **kwargs):
         raise OSError("tests don't run commands for Anki")
 
-    stub = SimpleNamespace(run=refuse, SubprocessError=RuntimeError)
+    stub = SimpleNamespace(
+        run=refuse, Popen=refuse, DEVNULL=None, SubprocessError=RuntimeError
+    )
     monkeypatch.setattr("oms_hub.boards.anki_sync.subprocess", stub)

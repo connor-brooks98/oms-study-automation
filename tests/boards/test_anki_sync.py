@@ -5,6 +5,7 @@ import threading
 import time
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -541,3 +542,32 @@ def test_the_shared_worker_waits_less_than_a_job_of_its_own(monkeypatch):
     anki_sync.wait_for_anki_worker(None)
     anki_sync.wait_for_anki_job(None)
     assert waited == [90.0, 300.0]
+
+
+@pytest.mark.parametrize("focus_fails", [False, True])
+def test_opening_anki_first_starts_what_gives_the_front_back(monkeypatch, focus_fails):
+    calls = []
+
+    def popen(command, **_):
+        calls.append(command)
+        if focus_fails:
+            raise OSError("no osascript")
+
+    stub = SimpleNamespace(
+        run=lambda command, **_: calls.append(command),
+        Popen=popen,
+        DEVNULL=None,
+        SubprocessError=RuntimeError,
+    )
+    monkeypatch.setattr(anki_sync, "subprocess", stub)
+    anki_sync.open_anki()
+    focus, opened = calls
+    assert focus[:3] == ["/usr/bin/osascript", "-l", "JavaScript"]
+    assert Path(focus[3]).is_file() and focus[4].isdigit()
+    assert opened == ["/usr/bin/open", "-g", "-a", "Anki"]
+
+
+def test_an_open_anki_is_not_opened_or_moved(monkeypatch):
+    monkeypatch.setattr(anki_sync, "open_anki", lambda: pytest.fail("Anki was open"))
+    anki = SimpleNamespace(invoke=lambda *_, **__: [])
+    assert anki_sync.wait_for_anki(anki) == 0
