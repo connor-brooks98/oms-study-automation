@@ -193,6 +193,20 @@ for 50 missed questions. The rule and its 0.50 cutoff belong to these two files:
 test them again before using other models. A new embedding model also needs a full
 `cards-refresh`.
 
+Claude Sonnet can pick instead of Gemma, through the same `claude` command as the lecture
+decks (`OMS_HUB_CLAUDE_PATH`). It is off until this is set and the Hub restarted:
+
+```bash
+OMS_HUB_REPORT_PICKER=sonnet
+```
+
+The search is unchanged. Each missed topic's name and the text of its 8 closest cards then go
+to Claude, 30 topics to a call, with no scores, dates, note IDs or question numbers. A card
+that Sonnet is sure of is green under the same 0.50 cutoff and card limits. One it is unsure of
+can only be offered under **Your call**. If Claude cannot be asked, or leaves a topic without a
+usable answer, Gemma picks for those topics, so keep its settings. The report page says which
+model picked. Remove the line to go back. Schema version 53 adds that record to each miss.
+
 Cards are searched in `anking-search.db`, a copy in the Hub's data folder that
 is safe to delete and rebuild. With Anki open:
 

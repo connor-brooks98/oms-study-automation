@@ -10,6 +10,7 @@ from oms_hub.models import Base
 
 REPORT_STATUSES = ("matching", "ready", "failed")
 MATCH_LEVELS = ("green", "orange", "red")
+PICKERS = ("gemma", "sonnet")
 
 
 def _one_of(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -39,7 +40,10 @@ class ReportMissModel(Base):
     """One missed question. ``query`` is what was searched; the owner can reword it."""
 
     __tablename__ = "boards_report_miss"
-    __table_args__ = (UniqueConstraint("report_id", "number", name="uq_boards_report_miss"),)
+    __table_args__ = (
+        UniqueConstraint("report_id", "number", name="uq_boards_report_miss"),
+        _one_of("picked_by", PICKERS, "ck_boards_report_miss_picker"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     report_id: Mapped[str] = mapped_column(
@@ -50,13 +54,15 @@ class ReportMissModel(Base):
     national_average: Mapped[float | None] = mapped_column(nullable=True)
     query: Mapped[str] = mapped_column(String(300))
     matched_at: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Which model compared the cards; null if matched before v53, when it was always Gemma.
+    picked_by: Mapped[str | None] = mapped_column(String(6), nullable=True)
 
 
 class ReportMatchModel(Base):
     """An AnKing note offered for a miss.
 
-    ``cards`` is JSON: ``[[card id, label], ...]``. ``pick`` is Gemma's order of
-    preference from 0 after thinking, or null if it passed the note over.
+    ``cards`` is JSON: ``[[card id, label], ...]``. ``pick`` is the picker's order of
+    preference from 0, or null if it passed the note over.
     """
 
     __tablename__ = "boards_report_match"

@@ -1,8 +1,12 @@
 """Match a TrueLearn report's missed topics to suspended AnKing cards.
 
+Gemma on this computer picks the cards, or Sonnet when Settings says so
+(``claude_picks``), with Gemma for any question that Sonnet could not answer.
+
 A card is green only when Gemma, comparing the closest notes side by side, picks it
 after thinking, at least ``MIN_VOTES`` of its quick passes pick it too, and the meaning
-search scores it at least ``GREEN_SCORE``. One missed detail must not
+search scores it at least ``GREEN_SCORE``. From Sonnet, one sure pick replaces
+Gemma's votes; the score still counts. One missed detail must not
 bring in a whole subject, so at most ``CARDS_PER_MISS`` cards are green per question,
 or the best match alone with up to ``CARDS_IN_BEST_NOTE``. A topic that names only a
 subject gets no green at all.
@@ -15,9 +19,10 @@ notes to add or skip.
 import json
 import logging
 import threading
+from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import uuid4
 
 from sqlalchemy import delete, select
@@ -25,12 +30,19 @@ from sqlalchemy.orm import Session
 
 from oms_hub.boards.anki_sync import PREVIEW_CHARS, PullResult
 from oms_hub.boards.card_search import CardCopyMissing, CardSearch, SearchCard, SearchNote
+from oms_hub.boards.claude_picks import claude_picks
 from oms_hub.boards.clock import to_utc_iso
 from oms_hub.boards.local_models import PICK_LIMIT, LocalModelError, LocalModels
 from oms_hub.boards.models import AnkiQueueItemModel
-from oms_hub.boards.report_models import ReportMatchModel, ReportMissModel, TrueLearnReportModel
+from oms_hub.boards.report_models import (
+    PICKERS,
+    ReportMatchModel,
+    ReportMissModel,
+    TrueLearnReportModel,
+)
 from oms_hub.boards.service import BoardsConflict, BoardsInvalid, BoardsNotFound, BoardsService
 from oms_hub.boards.truelearn_report import TrueLearnReport, is_broad, search_text
+from oms_hub.lecture_cards.claude_cli import Claude
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +64,12 @@ INTERRUPTED = "Matching was interrupted. Try again."
 class Candidate:
     note: SearchNote
     score: float
-    # Gemma's order of preference from 0 after thinking, or None if it passed the note over.
+    # The picker's order of preference from 0, or None if it passed the note over.
     pick: int | None
-    # How many quick passes picked it.
+    # How many of Gemma's quick passes picked it. A sure pick of Sonnet's has ``MIN_VOTES``.
     votes: int = 0
     checked: bool = True
+    picker: str = "gemma"
 
     @property
     def agreed(self) -> bool:
@@ -102,6 +115,7 @@ class MissOut:
     national_average: float | None
     matched: bool
     matches: tuple[MatchOut, ...]
+    picked_by: str | None = None
 
     def level(self, name: str) -> list[MatchOut]:
         return [match for match in self.matches if match.level == name]
@@ -136,6 +150,12 @@ class ReportOut:
         return sorted(first.values(), key=lambda pair: pair[0].number)
 
     @property
+    def pickers(self) -> list[tuple[str, int]]:
+        """Which models picked, and for how many questions each."""
+        named = Counter(miss.picked_by for miss in self.misses if miss.picked_by)
+        return [(name.title(), named[name]) for name in reversed(PICKERS) if named[name]]
+
+    @property
     def review(self) -> list[tuple[MissOut, MatchOut]]:
         """The best note for each question with no card yet, closest first, up to the limit."""
         best = []
@@ -147,6 +167,19 @@ class ReportOut:
                 best.append((miss, offered[0]))
         best.sort(key=lambda pair: -pair[1].score)
         return best[:REVIEW_LIMIT]
+
+
+@dataclass(frozen=True)
+class _Question:
+    """A miss to match, with the closest notes and their scores."""
+
+    miss_id: str
+    query: str
+    notes: list[tuple[SearchNote, float]]
+
+    def text(self) -> tuple[str, list[tuple[str, str]]]:
+        """All that a picker is told: the topic, and each note's text and extra."""
+        return self.query, [(note.text, note.extra) for note, _ in self.notes]
 
 
 def suspended_cards(note: SearchNote) -> list[SearchCard]:
@@ -193,7 +226,7 @@ def choose(
     rest.sort(key=lambda c: (c.pick is None, -c.votes, c.pick or 0, -c.score))
     for candidate in rest:
         if candidate.pick is not None or candidate.votes:
-            level, reason = "orange", "Gemma was not sure about this one"
+            level, reason = "orange", f"{candidate.picker.title()} was not sure about this one"
         elif candidate.score < CLOSE_SCORE:
             level, reason = "red", "Probably not what you missed"
         elif not candidate.checked:
@@ -212,12 +245,15 @@ class ReportService:
         models: LocalModels,
         send: Callable[[Sequence[str]], PullResult],
         submit: Callable[[Callable[[], None]], object] | None = None,
+        claude: Claude | None = None,
     ) -> None:
         self._boards = boards
         self._database = boards.database
         self._search = search
         self._models = models
         self._send = send
+        # None while Gemma does all the picking.
+        self._claude = claude
         # One worker: two matches at once would start two copies of Gemma.
         self._submit = submit or ThreadPoolExecutor(1, "report-match").submit
         self._active: set[str] = set()
@@ -345,6 +381,7 @@ class ReportService:
                             )
                             for match in matches.get(miss.id, [])
                         ),
+                        picked_by=miss.picked_by,
                     )
                     for miss in misses
                 ),
@@ -491,15 +528,47 @@ class ReportService:
             ]
             for notes in found
         ]
-        with self._models.judge_server():
-            answers = self._models.pick_cards(
-                [
-                    (query, [(note.text, note.extra) for note, _ in notes])
-                    for query, notes in zip(queries, offered, strict=True)
-                ]
-            )
+        questions = [
+            _Question(miss_id, query, notes)
+            for (miss_id, query), notes in zip(work, offered, strict=True)
+        ]
+        left = self._ask_claude(report_id, questions) if self._claude else questions
+        if left:
+            self._ask_gemma(report_id, left)
+
+    def _ask_claude(self, report_id: str, questions: list[_Question]) -> list[_Question]:
+        """Store Sonnet's picks; returns the questions that Gemma must pick for instead."""
+        assert self._claude is not None
+        # The trial gave Sonnet the closest eight only.
+        asked = [replace(question, notes=question.notes[:ALWAYS_LISTED]) for question in questions]
+        answers = claude_picks(self._claude, [question.text() for question in asked])
+        left = []
         with self._database.session() as session:
-            for (miss_id, query), notes, picks in zip(work, offered, answers, strict=True):
+            for question, short, picks in zip(questions, asked, answers, strict=True):
+                if picks is None:
+                    left.append(question)
+                    continue
+                order = {card: pick for pick, card in enumerate((*picks.sure, *picks.unsure))}
+                candidates = [
+                    Candidate(
+                        note,
+                        score,
+                        order.get(position),
+                        MIN_VOTES if position in picks.sure else 0,
+                        picker="sonnet",
+                    )
+                    for position, (note, score) in enumerate(short.notes)
+                ]
+                self._store(
+                    session, report_id, question.miss_id, question.query, candidates, "sonnet"
+                )
+        return left
+
+    def _ask_gemma(self, report_id: str, questions: list[_Question]) -> None:
+        with self._models.judge_server():
+            answers = self._models.pick_cards([question.text() for question in questions])
+        with self._database.session() as session:
+            for question, picks in zip(questions, answers, strict=True):
                 order = {position: pick for pick, position in enumerate(picks.thought or ())}
                 candidates = [
                     Candidate(
@@ -509,9 +578,11 @@ class ReportService:
                         picks.votes[position],
                         checked=picks.thought is not None,
                     )
-                    for position, (note, score) in enumerate(notes)
+                    for position, (note, score) in enumerate(question.notes)
                 ]
-                self._store(session, report_id, miss_id, query, candidates)
+                self._store(
+                    session, report_id, question.miss_id, question.query, candidates, "gemma"
+                )
 
     def _store(
         self,
@@ -520,6 +591,7 @@ class ReportService:
         miss_id: str,
         query: str,
         candidates: list[Candidate],
+        picker: str,
     ) -> None:
         listed = {
             note_id: number
@@ -555,6 +627,7 @@ class ReportService:
         miss = session.get_one(ReportMissModel, miss_id)
         miss.query = query
         miss.matched_at = self._stamp()
+        miss.picked_by = picker
         session.flush()
 
     # -- helpers ----------------------------------------------------------
