@@ -263,10 +263,21 @@ def test_cards_refresh_command_reports_what_it_did(tmp_path, anki, models, monke
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "SafeAnkiConnect", anki.client)
     monkeypatch.setattr(cli, "local_models", lambda _: models.client())
+    opened = []
+
+    def wait(_):  # an idle Anki may have closed since the last copy
+        opened.append(anki.closed)
+        anki.closed = False
+        return 0
+
+    monkeypatch.setattr(cli, "wait_for_anki_job", wait)
+    anki.closed = True
     assert cli.boards_cards_refresh(argparse.Namespace()) == 0
     assert capsys.readouterr().out == (
         "reports: notes=2 embedded=2 removed=0\nlectures: notes=2 embedded=2 removed=0\n"
+        "related: suggested=0\n"
     )
-    anki.closed = True
+    assert opened == [True, False, False]
+    monkeypatch.setattr(cli, "wait_for_anki_job", lambda _: None)
     assert cli.boards_cards_refresh(argparse.Namespace()) == 1
     assert "Anki is not open" in capsys.readouterr().err

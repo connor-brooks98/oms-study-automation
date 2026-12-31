@@ -26,6 +26,7 @@ from oms_hub.boards.service import UNDONE_BLOCK, BoardsConflict, BoardsNotFound,
 ANKING_TAG_QUERY = "tag:#AK_Step1_v12::*"
 MAX_TERMS = 4
 MAX_MISSES_PER_RUN = 25
+NIGHTLY_RUNS = 8
 WINDOW_DAYS = 14
 
 _WORD = re.compile(r"[a-z]{4,}")
@@ -107,6 +108,16 @@ def suggest_related(service: BoardsService, anki: SafeAnkiConnect, per_miss: int
                 continue  # one bad answer; leave this miss unsearched and move on
     except AnkiUnavailable:
         pass
+    return stored
+
+
+def suggest_all_related(service: BoardsService, anki: SafeAnkiConnect) -> int:
+    """Nightly, while Anki is open anyway: every miss that waits, not just one run's worth."""
+    stored = 0
+    for _ in range(NIGHTLY_RUNS):
+        if not _candidates(service):
+            break
+        stored += suggest_related(service, anki)
     return stored
 
 

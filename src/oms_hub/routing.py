@@ -35,6 +35,16 @@ def lecture_folder(settings: Settings, lecture: LectureKey, group: LectureGroup 
     return folder
 
 
+def labs_folder(settings: Settings, subject: str) -> Path:
+    """``<study root>/<Subject>/Labs``: one folder per lab, apart from the lectures."""
+    study_root = expanded_path(settings.study_root)
+    folder = (
+        study_root / sanitize_filename(settings.course_folders.get(subject, subject)) / "Labs"
+    )
+    _require_within(folder, study_root)
+    return folder
+
+
 def build_slide_destination(
     settings: Settings, lecture: LectureKey, group: LectureGroup = ()
 ) -> Path:

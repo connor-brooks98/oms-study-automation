@@ -1,21 +1,23 @@
-"""Schema v51: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
+"""Schema v52: lecture materials, ingestion, tracker and settings, plus the Level 1 Hub.
 
 Accepted starting points:
 
 * an empty database, which is created at the current version;
-* a v43 database, which gains the Level 1 Hub tables and their seed (v44), then v45 to v51;
+* a v43 database, which gains the Level 1 Hub tables and their seed (v44), then v45 to v52;
 * a v44 database, which gains the assessment and related-suggestion tables, the
   blueprint columns on missed questions and the new seed rows in place (v45), then v46
-  to v51;
+  to v52;
 * a v45 database, which gains the dedicated day-plan table, the removed and
-  dismissed columns on school events and the new seed rows in place (v46), then v47 to v51;
+  dismissed columns on school events and the new seed rows in place (v46), then v47 to v52;
 * a v46 database, whose Anki queue items gain an optional card ID in place (v47), then v48
-  to v51;
-* a v47 database, which gains the TrueLearn report tables in place (v48), then v49 to v51;
-* a v48 database, which gains the lecture card deck table in place (v49), then v50 and v51;
-* a v49 database, which gains the class grade tables in place (v50), then v51;
-* a v50 database, which gains the tables for the owner's choices on a deck in place (v51);
-* a database already at v51, which is validated and left unchanged.
+  to v52;
+* a v47 database, which gains the TrueLearn report tables in place (v48), then v49 to v52;
+* a v48 database, which gains the lecture card deck table in place (v49), then v50 to v52;
+* a v49 database, which gains the class grade tables in place (v50), then v51 and v52;
+* a v50 database, which gains the tables for the owner's choices on a deck in place (v51),
+  then v52;
+* a v51 database, which gains the lab slides table in place (v52);
+* a database already at v52, which is validated and left unchanged.
 
 Anything else is refused. The Mac mini Hub starts from an empty database: the
 NUC's v42 data is not carried over (owner, Dec 7 2026: "those dont need to be
@@ -43,6 +45,7 @@ from oms_hub.boards.models import (
 from oms_hub.boards.report_models import REPORT_MODELS
 from oms_hub.boards.seed import seed_boards
 from oms_hub.grades.models import GRADE_MODELS
+from oms_hub.labs.models import LAB_MODELS
 from oms_hub.lecture_cards.models import LECTURE_REVIEW_MODELS, LectureDeckModel
 from oms_hub.models import (
     Base,
@@ -53,7 +56,7 @@ from oms_hub.models import (
 if TYPE_CHECKING:
     from oms_hub.db import Database
 
-LATEST_SCHEMA_VERSION = 51
+LATEST_SCHEMA_VERSION = 52
 _LEVEL1_BASE_VERSION = 43
 _LEVEL1_MVP1_VERSION = 44
 _LEVEL1_MVP2_VERSION = 45
@@ -62,6 +65,7 @@ _CARD_QUEUE_VERSION = 47
 _REPORT_VERSION = 48
 _LECTURE_DECK_VERSION = 49
 _GRADES_VERSION = 50
+_LECTURE_REVIEW_VERSION = 51
 
 # v45 additions: new tables, and new missed-question columns with their CHECK names.
 _V45_MODELS = (AssessmentModel, RelatedSuggestionModel)
@@ -104,6 +108,7 @@ def migrate_database(database: Database) -> None:
         _REPORT_VERSION,
         _LECTURE_DECK_VERSION,
         _GRADES_VERSION,
+        _LECTURE_REVIEW_VERSION,
         LATEST_SCHEMA_VERSION,
     ):
         raise MigrationRefused(
@@ -134,6 +139,9 @@ def migrate_database(database: Database) -> None:
             version = _GRADES_VERSION
         if version == _GRADES_VERSION:
             _upgrade_v50_to_v51(database)
+            version = _LECTURE_REVIEW_VERSION
+        if version == _LECTURE_REVIEW_VERSION:
+            _upgrade_v51_to_v52(database)
     _validate_current(database)
 
 
@@ -264,6 +272,15 @@ def _upgrade_v50_to_v51(database: Database) -> None:
     Base.metadata.create_all(
         database.engine,
         tables=[Base.metadata.tables[model.__tablename__] for model in LECTURE_REVIEW_MODELS],
+    )
+    _record_version(database, _LECTURE_REVIEW_VERSION)
+
+
+def _upgrade_v51_to_v52(database: Database) -> None:
+    """v51 → v52 in place: the lab slides table."""
+    Base.metadata.create_all(
+        database.engine,
+        tables=[Base.metadata.tables[model.__tablename__] for model in LAB_MODELS],
     )
     _record_version(database, LATEST_SCHEMA_VERSION)
 

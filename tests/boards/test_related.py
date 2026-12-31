@@ -7,10 +7,15 @@ from oms_hub.boards.models import (
     MissedQuestionModel,
     RelatedSuggestionModel,
 )
-from oms_hub.boards.related import search_terms, suggest_related, suggestions_for_block
+from oms_hub.boards.related import (
+    search_terms,
+    suggest_all_related,
+    suggest_related,
+    suggestions_for_block,
+)
 from oms_hub.boards.schemas import AnkingIndexRow
 from tests.boards.conftest import block_payload
-from tests.boards.test_anki_sync import FakeAnki
+from tests.boards.test_anki_sync import FakeAnki, _approved
 
 PREFIX = "tag:#AK_Step1_v12::*"
 
@@ -148,17 +153,21 @@ def test_anki_pull_prints_suggested_count_only_when_the_pull_ran(boards, monkeyp
 
     from oms_hub import cli
 
+    _approved(boards, [11])
     _add_block(boards, "truelearn", ["7"], "pyelonephritis")
     fake = FakeAnki()
     fake.tag_queries[f"{PREFIX} pyelonephritis"] = [1]
     fake.notes = {1: _note(1)}
     monkeypatch.setattr(cli, "Settings", lambda: None)
+    # A card has to wait, or the pull leaves Anki alone.
     monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
     monkeypatch.setattr(cli, "SafeAnkiConnect", fake.client)
 
     assert cli.boards_anki_pull(argparse.Namespace()) == 0
-    assert capsys.readouterr().out.strip().endswith("failed=0 suggested=1")
+    assert capsys.readouterr().out.strip().endswith("suggested=1")
 
+    monkeypatch.setattr("oms_hub.boards.anki_sync.wait_for_anki_job", lambda anki: None)
+    _approved(boards, [12])
     monkeypatch.setattr(cli, "SafeAnkiConnect", lambda: FakeAnki(closed=True).client())
     assert cli.boards_anki_pull(argparse.Namespace()) == 0
     assert capsys.readouterr().out.strip() == "anki=closed"
@@ -203,6 +212,7 @@ def test_an_anki_error_skips_that_miss_and_the_cli_still_prints(boards, monkeypa
     monkeypatch.setattr(cli, "Settings", lambda: None)
     monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
     monkeypatch.setattr(cli, "SafeAnkiConnect", fake.client)
+    _approved(boards, [11])
     assert cli.boards_anki_pull(argparse.Namespace()) == 0
     assert capsys.readouterr().out.strip().endswith("suggested=0")
 
@@ -429,7 +439,22 @@ def test_anki_pull_still_prints_its_summary_when_suggestions_fail(
     monkeypatch.setattr(cli, "_boards_service", lambda settings: boards.service)
     monkeypatch.setattr(cli, "SafeAnkiConnect", FakeAnki().client)
     monkeypatch.setattr(cli, "suggest_related", explode)
+    _approved(boards, [11])
 
     assert cli.boards_anki_pull(argparse.Namespace()) == 0
-    assert capsys.readouterr().out.strip().endswith("failed=0 suggested=error")
+    assert capsys.readouterr().out.strip().endswith("suggested=error")
     assert "unexpected" in caplog.text
+
+
+def test_the_nightly_step_reaches_every_waiting_miss(boards):
+    for n in range(25):
+        _add_block(boards, "truelearn", [f"z{n}"], f"zeroterm{'abcdefghijklmnopqrstuvwxy'[n]}")
+    _add_block(boards, "uworld", ["late"], "latematch")
+    fake = FakeAnki()
+    fake.tag_queries[f"{PREFIX} latematch"] = [9]
+    fake.notes = {9: _note(9)}
+
+    assert suggest_all_related(boards.service, fake.client()) == 1
+    calls = len(fake.calls)
+    assert suggest_all_related(boards.service, fake.client()) == 0
+    assert len(fake.calls) == calls

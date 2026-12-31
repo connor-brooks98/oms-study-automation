@@ -29,6 +29,7 @@
   {% if building %}<p class="l1-note" role="status">Working on the deck. This can take several minutes. You can leave this page.</p>{% endif %}
   {% if state and state.error and not building %}<p class="l1-note" role="alert">{{ state.error }}</p>{% endif %}
   {% if deck and state.outdated and not building and not (deck.anki and deck.anki.done) %}<p class="l1-note">The slides or transcript changed after this deck was built.</p>{% endif %}
+  {% if cards_stale and not (deck and deck.anki and deck.anki.done) %}<p class="l1-note" role="alert">The copy of your AnKing cards is out of date: the 3:30 am job on the mini didn't finish. You can still build a deck, but it uses the older copy.</p>{% endif %}
   {% if not deck and not building %}{{ build(state) }}{% endif %}
   {% if deck %}
   {% if deck.anki and deck.anki.done %}

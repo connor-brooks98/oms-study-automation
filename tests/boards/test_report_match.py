@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import pytest
 from selectolax.parser import HTMLParser
 from sqlalchemy import select
@@ -344,3 +346,11 @@ def test_without_a_card_copy_the_report_says_so(boards, models, tmp_path):
     report_id = _upload(boards, report_pdf(ROWS)).json()["id"]
     page = _page(boards, f"/boards/reports/{report_id}")
     assert "has not been built yet" in page.css_first("[role=alert]").text()
+
+
+def test_the_reports_page_says_when_a_nightly_copy_was_missed(reports, clock):
+    copied = reports.reports.cards_refreshed_at()
+    clock.set(copied)
+    assert "out of date" not in reports.get("/boards/reports").text
+    clock.now += timedelta(hours=31)
+    assert "out of date" in reports.get("/boards/reports").text

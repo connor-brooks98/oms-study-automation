@@ -3,7 +3,7 @@
 <!--
   Level 1 Hub: oms-hub boards anki-pull. Every 15 minutes: unsuspend approved AnKing cards (capped, paused by an overdue backlog).
   Install with: deploy/macos/install-launch-agent.sh <checkout> com.omsstudy.boards-pull
-  Talks only to AnkiConnect on 127.0.0.1:8765; exits quietly when Anki is closed.
+  Talks only to AnkiConnect on 127.0.0.1:8765; opens Anki only when approved cards wait.
 -->
 <plist version="1.0">
 <dict>

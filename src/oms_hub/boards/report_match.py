@@ -226,6 +226,10 @@ class ReportService:
     def cards_refreshed_at(self) -> str | None:
         return self._search.refreshed_at()
 
+    def cards_stale(self) -> bool:
+        """Whether a nightly copy was missed."""
+        return self._search.is_stale(self._boards.now())
+
     # -- reports ----------------------------------------------------------
 
     def add(self, report: TrueLearnReport) -> str:

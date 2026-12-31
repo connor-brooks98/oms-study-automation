@@ -8,6 +8,8 @@
   ];
   const SAVE_MS = 600;
   const RETRY_MS = 5000;
+  // Anki on the mini closes after 15 idle minutes, so tell it now and then that this page is in use.
+  const KEEP_OPEN_MS = 5 * 60 * 1000;
   const NARROW = "(max-width: 1080px)";
   // The colours and sizes of the AnKing note type, until Anki has given its own.
   const FALLBACK_CSS = ".card{background:#d1cfce;color:#000;font:28px/1.25 Arial,sans-serif;text-align:center}"
@@ -51,6 +53,19 @@
       if (Object.keys(entry).length) saved[card.key] = entry;
     }
     return { cards: saved, added: [...state.added] };
+  };
+
+  // Runs `tell` when the page is used, at most once in KEEP_OPEN_MS. The page itself has just told Anki.
+  const onUse = (view, page, tell, now = Date.now) => {
+    let toldAt = now();
+    const used = () => {
+      if (now() - toldAt < KEEP_OPEN_MS) return;
+      toldAt = now();
+      tell();
+    };
+    for (const kind of ["click", "input", "keydown"]) page.addEventListener(kind, used);
+    // Scrolling doesn't bubble, so capture it: the page scrolls, and so do the lists inside it.
+    view.addEventListener("scroll", used, { capture: true, passive: true });
   };
 
   // ---- Card text and the page's own elements. ----
@@ -575,12 +590,17 @@
       }
     };
 
+    if (!data.closed) onUse(root, page, () => { send("/cards/anking", { method: "POST" }).catch(() => {}); });
+
     const loadAnking = async () => {
       if (!proposed.some((card) => card.kind === "anking") && data.closed) return;
       anking = { ...anking, status: "loading" };
       $("[data-anki-note]").hidden = true;
       try {
         const found = await send("/cards/anking");
+        askedAt = Date.now();
+        // The page was drawn before Anki was open. Never change the names under an open question.
+        if (found.where && !confirmBox.open) Object.assign(data, { deck: found.where.deck, tag: found.where.anking_tag, customTags: found.where.custom_tags });
         anking = { status: "ready", styles: found.styles, customType: found.custom_type };
         for (const card of proposed) {
           const note = found.notes[card.key];
@@ -728,7 +748,7 @@
     loadAnking();
   };
 
-  const api = { cardFace, clozeNumbers, draftOf, imageTag, isBroken, plain };
+  const api = { cardFace, clozeNumbers, draftOf, imageTag, isBroken, onUse, plain };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root.document) {
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", () => start(root.document), { once: true });
