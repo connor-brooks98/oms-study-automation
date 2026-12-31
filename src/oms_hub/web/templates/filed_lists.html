@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Filed lectures · Study Hub{% endblock %}
+{% block page_title %}Filed lectures{% endblock %}
+{% block page_subtitle %}Checked off once the cleaned file is in your OMS-II folder.{% endblock %}
+{% block topbar_actions %}
+<a class="btn-outline" href="/lectures">Lecture library</a>
+{{ super() }}
+{% endblock %}
+{% set labels = {"filed": "Filed", "missing": "Not yet", "gone": "File gone", "changed": "File changed", "unknown": "Can't tell"} %}
+{% set tones = {"filed": "converted", "missing": ""} %}
+{% block content %}
+<div class="hub library-hub">
+  {% if look_count %}
+  <p class="notice">{{ look_count }} file{{ '' if look_count == 1 else 's' }} that Study Hub filed {{ 'is' if look_count == 1 else 'are' }} no longer as it left {{ 'it' if look_count == 1 else 'them' }}. “File gone” means it was moved, renamed or deleted, “File changed” that its size is different, and “Can't tell” that the OMS-II folder couldn't be read. Nothing is downloaded again by itself.</p>
+  {% endif %}
+  {% for section in sections %}
+  <section class="card-white" aria-labelledby="{{ section.id }}-title">
+    <div class="card-header">
+      <h2 class="card-title" id="{{ section.id }}-title">{{ section.title }}</h2>
+      <span class="hint">{{ section.filed }} of {{ section.total }} filed</span>
+    </div>
+    <div class="course-list">
+      {% for course in section.courses %}
+      {% set panel = section.id ~ "-" ~ loop.index %}
+      {% set open = course.look > 0 %}
+      <section class="course-group course-panel">
+        <button class="course-toggle" type="button" data-disclosure data-storage-key="filed:{{ section.id }}:{{ course.name }}" aria-expanded="{{ 'true' if open else 'false' }}" aria-controls="{{ panel }}">
+          <span class="course-dot" aria-hidden="true"></span>
+          <span class="course-name">{{ course.name }}</span>
+          <span class="hint">{{ course.filed }} of {{ course.rows|length }} filed{% if course.look %} · {{ course.look }} to look at{% endif %}</span>
+          <span class="chevron sh-disclose" aria-hidden="true">›</span>
+        </button>
+        <div class="course-body file-list" id="{{ panel }}"{% if not open %} hidden{% endif %}>
+          {% for row in course.rows %}
+          <a class="lecture-row file-row" href="/lectures/{{ row.lecture_id }}" data-state="{{ row.state.value }}">
+            <span class="file-badge" aria-hidden="true">{{ '✓' if row.state.value == 'filed' else 'L%02d'|format(row.lecture_number) }}</span>
+            <span class="file-info"><span class="lecture-title file-name">{{ row.title }}<small>Exam {{ row.exam_number }} · Lecture {{ row.lecture_number }}</small></span></span>
+            <span class="status-tag {{ tones.get(row.state.value, 'attention') }}">{{ labels[row.state.value] }}</span>
+          </a>
+          {% endfor %}
+        </div>
+      </section>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

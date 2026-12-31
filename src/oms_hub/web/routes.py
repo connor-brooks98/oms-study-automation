@@ -14,6 +14,7 @@ from oms_hub.domain import (
     StepStatus,
     V2StepName,
 )
+from oms_hub.filed_lists import Filed, by_course, filed_lists
 from oms_hub.ingestion.domain import UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.lecture_groups import GroupConflict, LectureGroups, lecture_key
@@ -189,6 +190,34 @@ def lecture_library(request: Request) -> HTMLResponse:
         request=request,
         name="dashboard.html",
         context=_dashboard_context(request),
+    )
+
+
+@router.get("/lectures/filed", response_class=HTMLResponse)
+def filed_lectures(request: Request) -> HTMLResponse:
+    found = filed_lists(request.app.state.database, request.app.state.settings)
+    sections = [
+        {
+            "id": kind.value,
+            "title": title,
+            "courses": by_course(found[kind]),
+            "filed": sum(row.state is Filed.FILED for row in found[kind]),
+            "total": len(found[kind]),
+        }
+        for kind, title in ((UploadKind.SLIDES, "Slides"), (UploadKind.TRANSCRIPTS, "Transcripts"))
+    ]
+    return templates.TemplateResponse(
+        request=request,
+        name="filed_lists.html",
+        context={
+            "sections": sections,
+            "look_count": sum(
+                row.state not in (Filed.FILED, Filed.MISSING)
+                for rows in found.values()
+                for row in rows
+            ),
+        },
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
