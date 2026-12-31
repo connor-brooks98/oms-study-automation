@@ -87,6 +87,7 @@ def settings_page(request: Request) -> HTMLResponse:
         name="settings.html",
         context={
             "openai": _llm_settings(request).get(),
+            "sonnet_cleans": request.app.state.settings.transcript_cleaner == "sonnet",
             "configured": _llm_service(request).credential_configured(),
             "prompt": prompt,
             "prompt_text": prompt.text if prompt is not None else STARTER_PROMPT,

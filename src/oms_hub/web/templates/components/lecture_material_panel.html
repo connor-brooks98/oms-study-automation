@@ -26,6 +26,12 @@
     {% if not compact_transcript %}<p class="field-help">{{ 'Lecture slides' if is_slides else 'Cleaned transcript' }} · {% if ready %}Ready to use{% else %}File needs attention{% endif %}</p>{% endif %}</div>
   </div>
   {% endif %}
+  {% if ready and not is_slides and cleaned_by %}
+  <p class="field-help" data-cleaned-by>Cleaned by {{ 'Sonnet 5.6' if cleaned_by == 'claude-sonnet-5-6' else cleaned_by }}</p>
+  {% endif %}
+  {% if ready and not is_slides and short_percent is not none %}
+  <p class="notice" data-short-transcript>This cleaned transcript is {{ short_percent }}% of the original length. Check that nothing is missing.</p>
+  {% endif %}
   {% if revision %}
   <div class="material-actions{% if compact_transcript %} material-actions--transcript{% endif %}" data-material-actions>
     {% if 'pptx' in roles %}<a class="sh-btn sh-btn--secondary" href="/artifacts/{{ revision.id }}/original" download>Download PPTX</a>{% endif %}

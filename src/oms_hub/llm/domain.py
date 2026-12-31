@@ -3,12 +3,13 @@ from enum import StrEnum
 
 
 class ProviderName(StrEnum):
-    """The model provider Study Hub calls; transcript cleaning uses OpenAI only."""
+    """Who cleaned a transcript. Only OpenAI has a key, a model choice and a test in Settings."""
 
     OPENAI = "openai"
+    ANTHROPIC = "anthropic"
 
 
-PROVIDER_LABELS = {ProviderName.OPENAI: "OpenAI"}
+PROVIDER_LABELS = {ProviderName.OPENAI: "OpenAI", ProviderName.ANTHROPIC: "Claude"}
 
 
 class DiagnosticSource(StrEnum):

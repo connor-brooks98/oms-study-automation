@@ -67,8 +67,12 @@ class Settings(BaseSettings):
         ge=1,
     )
     upload_session_hours: int = Field(default=24, ge=1, le=168)
+    # Under the minimum only warns on the lecture's page; over the maximum is refused.
     transcript_min_clean_ratio: float = Field(default=0.60, ge=0.1, le=1.0)
     transcript_max_clean_ratio: float = Field(default=1.25, ge=1.0, le=2.0)
+    # Who cleans transcripts. "sonnet" sends the transcript and slide text to Claude through
+    # ``claude_path``, and the OpenAI model still cleans any transcript that Claude could not.
+    transcript_cleaner: Literal["openai", "sonnet"] = "openai"
     openai_model: str = "gpt-5.2"
     openai_input_usd_per_million: float = Field(default=2.50, ge=0)
     openai_output_usd_per_million: float = Field(default=15.00, ge=0)
@@ -84,8 +88,8 @@ class Settings(BaseSettings):
     # ``claude_path``, and Gemma still picks for any question that Claude could not answer.
     report_picker: Literal["gemma", "sonnet"] = "gemma"
 
-    # Lecture decks and ``report_picker`` ask Claude through this command and its own sign-in
-    # (lecture_cards/claude_cli.py). No deck can be built while it is empty.
+    # Lecture decks, ``report_picker`` and ``transcript_cleaner`` ask Claude through this command
+    # and its own sign-in (lecture_cards/claude_cli.py). No deck can be built while it is empty.
     claude_path: Path | None = None
     # Folder that holds one folder per course, such as "OMS II" in the owner's Obsidian vault.
     # The note IDs found for each lecture are kept there (lecture_cards/note_ids.py).

@@ -67,6 +67,7 @@ from oms_hub.transcripts.pipeline import (
     TranscriptPipeline as V2TranscriptPipeline,
 )
 from oms_hub.transcripts.prompt import TranscriptPromptStore
+from oms_hub.transcripts.sonnet import CLEAN_TIMEOUT_SECONDS, SonnetCleaner
 from oms_hub.web.artifact_routes import router as artifact_router
 from oms_hub.web.material_routes import router as material_router
 from oms_hub.web.process_routes import router as process_router
@@ -365,7 +366,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         database,
         resolved,
         app.state.transcript_prompt,
-        app.state.llm_service,
+        SonnetCleaner(
+            ClaudeCli(resolved.claude_path, timeout=CLEAN_TIMEOUT_SECONDS),
+            app.state.llm_service,
+            resolved.transcript_max_clean_ratio,
+        )
+        if resolved.transcript_cleaner == "sonnet"
+        else app.state.llm_service,
     )
     app.state.ingestion_worker = IngestionWorker(
         app.state.ingestion_repository,

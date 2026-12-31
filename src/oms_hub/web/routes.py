@@ -22,6 +22,7 @@ from oms_hub.models import LectureModel, LecturePassModel
 from oms_hub.naming import group_display_title
 from oms_hub.progress import overall_status
 from oms_hub.repositories import CatalogRepository, LectureInput
+from oms_hub.transcripts.pipeline import short_transcript_percent
 from oms_hub.web.csrf import require_form_csrf
 from oms_hub.web.lecture_labels import lecture_label
 from oms_hub.web.lecture_urls import find_lecture, readable_url
@@ -285,6 +286,10 @@ def lecture_detail(
                 "revision": revision,
                 "roles": materials.available_roles(revision),
                 "removed": materials.list_removed(hour.id),
+                "cleaned_by": ingestion.cleaned_by(revision.id) if revision else None,
+                "short_percent": short_transcript_percent(
+                    revision, request.app.state.settings.transcript_min_clean_ratio
+                ),
                 "heading": f"Transcript · Lecture {hour.lecture_number}: {hour.topic}",
             }
         )
