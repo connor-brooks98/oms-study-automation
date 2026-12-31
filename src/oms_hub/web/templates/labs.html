@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Lab slides · Study Hub{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/labs.css?v={{ shell_asset_version }}">{% endblock %}
+{% block page_title %}Lab slides{% endblock %}
+{% block page_subtitle %}EPC and OPP lab PowerPoints, kept apart from the lectures{% endblock %}
+{% block topbar_actions %}{% endblock %}
+{% block content %}
+<article class="hub labs-page" data-labs-page>
+  <noscript><p class="notice">Lab slides needs JavaScript.</p></noscript>
+  <div class="labs-grid">
+    {% for course in courses %}
+    <section class="card-white labs-course" data-lab-course="{{ course.subject }}" aria-labelledby="labs-{{ course.subject }}">
+      <div class="card-header">
+        <h2 class="card-title" id="labs-{{ course.subject }}">{{ course.name }} labs</h2>
+        <span class="hint" data-lab-count></span>
+      </div>
+      <button class="dropzone" type="button" data-lab-dropzone>
+        <span class="dropzone-icon" aria-hidden="true"><svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><use href="#i-upload"/></svg></span>
+        <span class="dropzone-title">Drop {{ course.subject }} lab PowerPoints here</span>
+        <span class="dropzone-sub">or click to choose. Study Hub makes the PDF, names it and files both in OMS-II.</span>
+      </button>
+      <input type="file" accept="{{ accept }}" multiple hidden data-lab-input>
+      <p class="labs-status" role="status" aria-live="polite" data-lab-status></p>
+      <div class="file-list" data-lab-list><p class="empty-state">Loading…</p></div>
+    </section>
+    {% endfor %}
+  </div>
+</article>
+{% endblock %}
+{% block scripts %}
+<script src="/static/labs.js?v={{ shell_asset_version }}" defer></script>
+{% endblock %}
