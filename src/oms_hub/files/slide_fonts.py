@@ -21,6 +21,7 @@ _REPLACEMENTS = (
     ("Aptos Display", "Carlito"),
     ("Tw Cen MT", "Carlito"),
     ("Gill Sans MT", "Carlito"),
+    ("Century Gothic", "Carlito"),
 )
 _CONDENSED = "Tw Cen MT Condensed"
 _CONDENSED_FALLBACK = "Liberation Sans Narrow"
