@@ -26,6 +26,7 @@ from oms_hub.files.office import (
     OfficeUnavailableError,
     OfficeWorker,
 )
+from oms_hub.files.slide_fonts import write_slide_font_settings
 
 if TYPE_CHECKING:
     from oms_hub.config import Settings
@@ -88,6 +89,7 @@ def convert_with_cli(
         scratch = Path(scratch_name)
         out_dir = scratch / "out"
         out_dir.mkdir()
+        environment = _converter_environment(scratch)
         if use_office2pdf:
             assert office2pdf is not None
             produced = out_dir / "converted.pdf"
@@ -95,6 +97,8 @@ def convert_with_cli(
         else:
             assert soffice is not None
             produced = out_dir / f"{source.stem}.pdf"
+            profile = scratch / "profile"
+            environment |= write_slide_font_settings(profile, scratch)
             argv = [
                 str(soffice),
                 "--headless",
@@ -102,7 +106,7 @@ def convert_with_cli(
                 "--nologo",
                 "--nodefault",
                 "--nolockcheck",
-                f"-env:UserInstallation={(scratch / 'profile').as_uri()}",
+                f"-env:UserInstallation={profile.as_uri()}",
                 "--convert-to",
                 "pdf",
                 "--outdir",
@@ -119,7 +123,7 @@ def convert_with_cli(
                     stdout=subprocess.DEVNULL,
                     stderr=stderr,
                     cwd=scratch,
-                    env=_converter_environment(scratch),
+                    env=environment,
                     start_new_session=True,
                 )
             except OSError as error:

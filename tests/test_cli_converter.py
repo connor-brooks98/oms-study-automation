@@ -8,9 +8,11 @@ import sys
 import time
 from functools import partial
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
+from oms_hub.files import slide_fonts
 from oms_hub.files.cli_converter import convert_with_cli, office_worker_for
 from oms_hub.files.office import (
     OfficeConversionError,
@@ -264,6 +266,57 @@ def test_serial_converter_accepts_every_office_suffix(tmp_path, monkeypatch):
         assert destination.read_bytes() == PDF
     with pytest.raises(OfficeConversionError):
         converter.convert(_source(tmp_path, "deck.key"), tmp_path / "k.pdf")
+
+
+FAKE_SOFFICE_KEEPS_FONT_SETTINGS = (
+    FAKE_SOFFICE_OK
+    + """
+import shutil
+log = os.path.dirname(os.environ["ARGV_LOG"])
+profile = next(a for a in args if a.startswith("-env:")).split("file://", 1)[1]
+shutil.copy(os.path.join(profile, "user", "registrymodifications.xcu"), log)
+if "FONTCONFIG_FILE" in os.environ:
+    shutil.copy(os.environ["FONTCONFIG_FILE"], log)
+"""
+)
+
+
+def _font_pairs(registry: Path) -> dict[str, str]:
+    name = "{http://openoffice.org/2001/registry}name"
+    pairs = {}
+    for node in ElementTree.parse(registry).iter("node"):
+        values = {prop.get(name): prop.findtext("value") for prop in node.iter("prop")}
+        assert (values["Always"], values["OnScreenOnly"]) == ("true", "false")
+        pairs[values["ReplaceFont"]] = values["SubstituteFont"]
+    return pairs
+
+
+@pytest.mark.parametrize("on_a_mac", [True, False])
+def test_missing_slide_fonts_get_stand_ins(tmp_path, monkeypatch, on_a_mac):
+    font = tmp_path / "Fonts" / "DIN Condensed Bold.ttf"
+    if on_a_mac:
+        font.parent.mkdir()
+        font.write_bytes(b"font")
+    monkeypatch.setattr(slide_fonts, "MAC_CONDENSED_FILE", font)
+    monkeypatch.setenv("ARGV_LOG", str(tmp_path / "argv.json"))
+
+    convert_with_cli(
+        _source(tmp_path),
+        tmp_path / "out.pdf",
+        _pids,
+        backend="soffice",
+        soffice=_fake(tmp_path, "soffice", FAKE_SOFFICE_KEEPS_FONT_SETTINGS),
+        office2pdf=None,
+    )
+
+    pairs = _font_pairs(tmp_path / "registrymodifications.xcu")
+    assert pairs["Gill Sans MT"] == pairs["Aptos"] == "Carlito"
+    condensed = "DIN Condensed" if on_a_mac else "Liberation Sans Narrow"
+    assert pairs["Tw Cen MT Condensed"] == condensed
+    fontconfig = tmp_path / "fonts.conf"
+    assert fontconfig.exists() is on_a_mac
+    if on_a_mac:
+        assert ElementTree.parse(fontconfig).findtext(".//acceptfont/glob") == str(font)
 
 
 def _real_soffice() -> Path | None:
