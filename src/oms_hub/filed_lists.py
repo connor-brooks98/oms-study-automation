@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from oms_hub.config import Settings
 from oms_hub.db import Database
+from oms_hub.domain import V2StepName
 from oms_hub.ingestion.domain import UploadKind
 from oms_hub.lecture_groups import lecture_key
 from oms_hub.models import LectureModel, StudyRevisionModel
@@ -114,6 +115,25 @@ def filed_lists(database: Database, settings: Settings) -> dict[UploadKind, list
             UploadKind.TRANSCRIPTS: [
                 row(lecture, UploadKind.TRANSCRIPTS, lecture.topic) for lecture in lectures
             ],
+        }
+
+
+def filed_steps(database: Database) -> set[tuple[int, str]]:
+    """The filing steps that are done because a filed copy is in use, whatever a newer
+    upload for the same lecture is waiting for."""
+    steps = {
+        UploadKind.SLIDES.value: V2StepName.SLIDES_FILED.value,
+        UploadKind.TRANSCRIPTS.value: V2StepName.TRANSCRIPT_FILED.value,
+    }
+    with database.session() as session:
+        return {
+            (lecture_id, steps[kind])
+            for lecture_id, kind in session.execute(
+                select(StudyRevisionModel.lecture_id, StudyRevisionModel.kind).where(
+                    StudyRevisionModel.current.is_(True),
+                    StudyRevisionModel.canonical_derived_path.is_not(None),
+                )
+            )
         }
 
 

@@ -257,9 +257,23 @@ class ArtifactService:
 
     def keep_current(self, revision_id: int) -> StudyRevision:
         try:
-            return self.repository.keep_study_revision(revision_id)
+            kept = self.repository.keep_study_revision(revision_id)
         except ValueError as error:
             raise ArtifactConflict(str(error)) from error
+        # The waiting replacement had put the lecture's filing on hold.
+        if any(
+            current.kind is kept.kind and current.canonical_derived_path is not None
+            for current in self.repository.list_current_revisions(kept.lecture_id)
+        ):
+            self.catalog.set_step_status(
+                kept.lecture_id,
+                V2StepName.SLIDES_FILED
+                if kept.kind is UploadKind.SLIDES
+                else V2StepName.TRANSCRIPT_FILED,
+                StepStatus.COMPLETE,
+                "Current file kept",
+            )
+        return kept
 
     def _artifact_details(
         self,

@@ -14,7 +14,7 @@ from oms_hub.domain import (
     StepStatus,
     V2StepName,
 )
-from oms_hub.filed_lists import Filed, by_course, filed_lists
+from oms_hub.filed_lists import Filed, by_course, filed_lists, filed_steps
 from oms_hub.ingestion.domain import UploadKind
 from oms_hub.ingestion.repository import IngestionRepository
 from oms_hub.lecture_groups import GroupConflict, LectureGroups, lecture_key
@@ -512,6 +512,9 @@ def resolve_import_issue(
 
 @router.get("/api/lectures", response_model=list[LectureApi])
 def lecture_api(request: Request) -> list[LectureApi]:
+    # School Scout fetches what isn't complete here, so a lecture whose filed copy is in use
+    # stays complete while a replacement waits for the owner.
+    filed = filed_steps(request.app.state.database)
     return [
         LectureApi(
             id=lecture.id,
@@ -527,7 +530,11 @@ def lecture_api(request: Request) -> list[LectureApi]:
             steps=[
                 StepApi(
                     name=step.name,
-                    status=step.status,
+                    status=(
+                        StepStatus.COMPLETE.value
+                        if (lecture.id, step.name) in filed
+                        else step.status
+                    ),
                     detail=step.detail,
                 )
                 for step in lecture.steps
