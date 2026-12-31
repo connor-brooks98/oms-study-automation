@@ -10,9 +10,9 @@
   <details class="settings-disclosure card-white t-accordion" open>
     <summary>
       <span class="settings-disclosure-summary">
-        <span class="mono-label">Transcript cleaning model</span>
+        <span class="mono-label">{{ "Backup for transcript cleaning" if sonnet_cleans else "Transcript cleaning model" }}</span>
         <h2 id="openai-heading" class="settings-disclosure-title">OpenAI</h2>
-        <span class="settings-disclosure-description">The API key and model that clean lecture transcripts.</span>
+        <span class="settings-disclosure-description">{% if sonnet_cleans %}Sonnet 5.6 cleans lecture transcripts through your Claude plan. This key and model take over when Claude can't.{% else %}The API key and model that clean lecture transcripts.{% endif %}</span>
       </span>
     </summary>
     <section class="settings-section settings-disclosure-content" aria-labelledby="openai-heading">

@@ -11,6 +11,7 @@ import json
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -22,6 +23,14 @@ Answer = TypeVar("Answer", bound=BaseModel)
 
 class ClaudeError(RuntimeError):
     """Claude could not be asked, or its answer was unusable. Safe to show the owner."""
+
+
+@dataclass(frozen=True, slots=True)
+class ClaudeText:
+    text: str
+    request_id: str
+    input_tokens: int
+    output_tokens: int
 
 
 class Claude(Protocol):
@@ -56,6 +65,14 @@ class ClaudeCli:
         answer: type[Answer],
         pictures: Sequence[bytes] = (),
     ) -> Answer:
+        extra = ("--json-schema", json.dumps(answer.model_json_schema()))
+        return answer_from(self._call(model, system, _message(prompt, pictures), extra), answer)
+
+    def write(self, model: str, system: str, prompt: str) -> ClaudeText:
+        """Claude's plain-text answer, only when it is complete."""
+        return text_from(self._call(model, system, _message(prompt, ())))
+
+    def _call(self, model: str, system: str, message: str, extra: Sequence[str] = ()) -> str:
         if self._path is None:
             raise ClaudeError(
                 "Settings does not name the claude command, so Claude cannot be asked."
@@ -65,8 +82,8 @@ class ClaudeCli:
         with tempfile.TemporaryDirectory(prefix="oms-claude-") as folder:
             try:
                 done = self._run(
-                    self._command(model, system, answer),
-                    input=_message(prompt, pictures),
+                    self._command(model, system, extra),
+                    input=message,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -78,9 +95,9 @@ class ClaudeCli:
                 raise ClaudeError("Claude took too long to answer.") from error
             except OSError as error:
                 raise ClaudeError("The claude command could not be started.") from error
-        return answer_from(done.stdout, answer)
+        return done.stdout
 
-    def _command(self, model: str, system: str, answer: type[BaseModel]) -> Sequence[str]:
+    def _command(self, model: str, system: str, extra: Sequence[str]) -> Sequence[str]:
         return [
             str(self._path),
             "-p",
@@ -98,8 +115,7 @@ class ClaudeCli:
             "--output-format",
             "stream-json",
             "--verbose",
-            "--json-schema",
-            json.dumps(answer.model_json_schema()),
+            *extra,
             "--system-prompt",
             system,
         ]
@@ -121,10 +137,10 @@ def _message(prompt: str, pictures: Sequence[bytes]) -> str:
     return json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
 
 
-def answer_from[Answer: BaseModel](output: str, answer: type[Answer]) -> Answer:
-    """Read the last ``result`` line; the lines before it only report progress."""
+def _reply_from(output: str) -> dict[str, Any]:
+    """The last ``result`` line; the lines before it only report progress."""
     reply: dict[str, Any] | None = None
-    for line in output.splitlines():
+    for line in output.split("\n"):
         try:
             event = json.loads(line)
         except ValueError:
@@ -138,6 +154,39 @@ def answer_from[Answer: BaseModel](output: str, answer: type[Answer]) -> Answer:
         raise ClaudeError(
             f"Claude could not answer: {str(reply.get('result') or 'no reason')[:200]}"
         )
+    return reply
+
+
+def text_from(output: str) -> ClaudeText:
+    """The whole answer as text.
+
+    At its output limit the command asks Claude to go on, then reports success with only the
+    last part of the text. More than one turn is therefore an incomplete answer.
+    """
+    reply = _reply_from(output)
+    text = reply.get("result")
+    if reply.get("num_turns") != 1 or reply.get("stop_reason") != "end_turn":
+        raise ClaudeError("Claude's answer was cut off.")
+    if not isinstance(text, str):
+        raise ClaudeError("Claude's answer did not have the expected form.")
+    usage = reply.get("usage")
+    counts = usage if isinstance(usage, dict) else {}
+
+    def tokens(*names: str) -> int:
+        return sum(count for name in names if isinstance(count := counts.get(name), int))
+
+    return ClaudeText(
+        text=text.strip(),
+        request_id=str(reply.get("session_id") or "")[:200],
+        input_tokens=tokens(
+            "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
+        ),
+        output_tokens=tokens("output_tokens"),
+    )
+
+
+def answer_from[Answer: BaseModel](output: str, answer: type[Answer]) -> Answer:
+    reply = _reply_from(output)
     if "structured_output" not in reply:
         raise ClaudeError("Claude's answer did not have the expected form.")
     try:

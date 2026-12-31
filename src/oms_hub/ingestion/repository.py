@@ -847,6 +847,13 @@ class IngestionRepository:
                     )
                 )
 
+    def cleaned_by(self, revision_id: int) -> str | None:
+        """The model that cleaned this transcript."""
+        with self.database.session() as session:
+            return session.scalar(
+                select(StudyUsageModel.model).where(StudyUsageModel.revision_id == revision_id)
+            )
+
     def finish_revision(
         self,
         item_id: str,

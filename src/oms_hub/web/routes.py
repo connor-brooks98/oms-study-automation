@@ -286,6 +286,7 @@ def lecture_detail(
                 "revision": revision,
                 "roles": materials.available_roles(revision),
                 "removed": materials.list_removed(hour.id),
+                "cleaned_by": ingestion.cleaned_by(revision.id) if revision else None,
                 "short_percent": short_transcript_percent(
                     revision, request.app.state.settings.transcript_min_clean_ratio
                 ),

@@ -354,22 +354,8 @@ class TranscriptPipeline:
         return "\n\n".join(page for page in pages if page)
 
     def _validate_cleaned(self, raw_text: str, cleaned: str, lecture_id: int) -> None:
-        if not cleaned.strip():
-            raise TranscriptValidationError("cleaned transcript is empty")
-        if cleaned.lstrip().lower().startswith(("<html", "<!doctype")):
-            raise TranscriptValidationError("cleaned transcript contains an HTML response")
-        if _is_data_envelope(cleaned):
-            raise TranscriptValidationError("cleaned transcript contains a data or error envelope")
-        try:
-            cleaned.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise TranscriptValidationError("cleaned transcript is not valid UTF-8") from error
+        check_cleaned(raw_text, cleaned, self.settings.transcript_max_clean_ratio)
         ratio = len(cleaned) / len(raw_text)
-        if ratio > self.settings.transcript_max_clean_ratio:
-            raise TranscriptValidationError(
-                f"cleaned length ratio {ratio:.2f} is over "
-                f"{self.settings.transcript_max_clean_ratio:.2f}"
-            )
         # A good cleaning of a wordy lecture can be this short, so it is filed as usual.
         if ratio < self.settings.transcript_min_clean_ratio:
             logger.warning(
@@ -395,6 +381,25 @@ class TranscriptPipeline:
                 status,
                 detail,
             )
+
+
+def check_cleaned(raw_text: str, cleaned: str, max_ratio: float) -> None:
+    """Refuse output that cannot be a cleaned transcript, whichever model wrote it."""
+    if not cleaned.strip():
+        raise TranscriptValidationError("cleaned transcript is empty")
+    if cleaned.lstrip().lower().startswith(("<html", "<!doctype")):
+        raise TranscriptValidationError("cleaned transcript contains an HTML response")
+    if _is_data_envelope(cleaned):
+        raise TranscriptValidationError("cleaned transcript contains a data or error envelope")
+    try:
+        cleaned.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise TranscriptValidationError("cleaned transcript is not valid UTF-8") from error
+    ratio = len(cleaned) / len(raw_text)
+    if ratio > max_ratio:
+        raise TranscriptValidationError(
+            f"cleaned length ratio {ratio:.2f} is over {max_ratio:.2f}"
+        )
 
 
 def short_transcript_percent(revision: StudyRevision | None, minimum_ratio: float) -> int | None:
