@@ -8,7 +8,7 @@ The Cloudflare Access team domain is `hidden-dew-30be.cloudflareaccess.com`. The
 
 | Scope | Access application and route | Policies | Session and cookie settings | Audience |
 | --- | --- | --- | --- | --- |
-| Owner/private | `7e47acb5-6a6a-456f-bf47-4d771f4732bc`, root `studyhub.perch-bird.com` | `PersonalAccess` allows only `conbro13@gmail.com`; this matches the NUC origin's configured allowed email | App session 24 hours; policy inherits the app session; cookie path off | `231ed0435aa9d8bb59d47bf13e278df37e752d436bec85c1cb653663ab67296a`, an exact match for the NUC origin's configured audience |
+| Owner/private | `7e47acb5-6a6a-456f-bf47-4d771f4732bc`, root `studyhub.perch-bird.com` | `PersonalAccess` allows only `[email removed]`; this matches the NUC origin's configured allowed email | App session 24 hours; policy inherits the app session; cookie path off | `231ed0435aa9d8bb59d47bf13e278df37e752d436bec85c1cb653663ab67296a`, an exact match for the NUC origin's configured audience |
 | Public/school | `30801d68-054a-4015-b7db-91479473d2c8`, path `public*` | `LMUEmailLogin` allows `@lmunet.edu` with a one-month policy; `PersonalAccess` also applies | App session one month; cookie path on | `e9b011eae2e40841c05bfcd91005ac692b474431861ce00ed8856aa0b61cdd73` |
 
 The global session duration is one month. Both applications currently have HttpOnly off and Binding off. Those settings were observed, but there is no evidence that either caused the reported error. Neither application has a Bypass or Everyone policy.
