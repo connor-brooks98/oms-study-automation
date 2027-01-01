@@ -3,6 +3,7 @@
 {% block page_title %}Lecture library{% endblock %}
 {% block page_subtitle %}Find your materials by course, exam and lecture.{% endblock %}
 {% block topbar_actions %}
+<a class="btn-outline" href="/lectures/filed">Filed lectures</a>
 <a class="btn-outline" href="/processes">Uploads &amp; processing{% if attention_count %} <span class="status-tag attention">{{ attention_count }}</span>{% endif %}</a>
 {{ super() }}
 {% endblock %}
