@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from oms_hub.app import create_app
+from oms_hub.boards.anki_sync import AnkiSender, SafeAnkiConnect
 from oms_hub.boards.service import BoardsService
 from oms_hub.config import Settings
 
@@ -17,6 +19,22 @@ class FakeClock:
 
     def set(self, iso: str) -> None:
         self.now = datetime.fromisoformat(iso).astimezone(UTC)
+
+
+def closed_sender() -> AnkiSender:
+    """Anki never opens, so an approval only saves the cards. It never asks the owner's Anki."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("closed", request=request)
+
+    now = [0.0]
+    return AnkiSender(
+        SafeAnkiConnect(client=httpx.Client(transport=httpx.MockTransport(refuse))),
+        launch=lambda: None,
+        sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
+        monotonic=lambda: now[0],
+        running=lambda: False,
+    )
 
 
 @pytest.fixture
@@ -36,6 +54,7 @@ def boards(tmp_path, clock):
         )
     )
     app.state.boards_service = BoardsService(app.state.database, clock=clock)
+    app.state.boards_sender = closed_sender()
     with TestClient(app) as client:
         client.get("/health/live")
         client.headers["X-CSRF-Token"] = client.cookies["study_hub_csrf"]

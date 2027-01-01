@@ -1,8 +1,8 @@
 """Local AnkiConnect commands: ``oms-hub boards anki-export`` and ``anki-pull``.
 
 The Hub and Anki share the Mac mini, so these call ``BoardsService`` in-process
-and talk to AnkiConnect on loopback only. ``AnkiSender`` does the same for the
-site's "Send to Anki". They can read notes and cards, unsuspend cards and start
+and talk to AnkiConnect on loopback only. ``AnkiSender`` does the same when the
+owner approves or sends cards on the site. They can read notes and cards, unsuspend cards and start
 an AnkiWeb sync; nothing else. Review history, intervals and FSRS state are
 never touched.
 """
@@ -42,6 +42,7 @@ UWORLD_DECK_PREFIX = "#ak_step1_v12::"
 OVERDUE_QUERY = "is:due -is:new prop:due<0"
 NOTES_INFO_BATCH = 500
 PREVIEW_CHARS = 120
+SEND_AGAIN = "Send them again on the Anki Queue page, or the Hub does it at 3:30 AM."
 FOCUS_SCRIPT = Path(__file__).with_name("anki_focus.js")
 # A send counts its 60 s from before the wait, so both stay under Cloudflare's 100 s.
 WAIT_SECONDS = 60.0
@@ -177,7 +178,7 @@ class PullResult:
     interrupted: str | None = None
     sync_started: bool = False
     cards_unsuspended: int = 0
-    # Queue items a send tried to handle; the rest of them stay approved.
+    # Queue items a send was asked to handle; what it can't stays approved for the nightly job.
     asked: int = 0
 
     @property
@@ -195,8 +196,13 @@ class PullResult:
             message = "Nothing left to send: these cards were already sent or skipped."
         elif not self.anki_open:
             message = (
-                "Anki didn't open on the mini. Your choices are saved, and the Hub tries again "
-                "within 15 minutes."
+                "Anki didn't open on the mini, so no card was sent. Your choices are saved. "
+                f"{SEND_AGAIN}"
+            )
+        elif self.paused:
+            message = (
+                f"Approved, but not sent: Anki has {self.overdue_count} overdue reviews. The Hub "
+                "checks again at 3:30 AM. To send them anyway, use the Anki Queue page."
             )
         else:
             parts = []
@@ -205,9 +211,9 @@ class PullResult:
             if active:
                 parts.append(f"{active} match{'' if active == 1 else 'es'} already active.")
             if waiting:
+                why = f": {self.failed[0][1]}" if self.failed else "."
                 parts.append(
-                    f"{waiting} match{'' if waiting == 1 else 'es'} not done yet; "
-                    "the Hub keeps trying."
+                    f"{waiting} match{'' if waiting == 1 else 'es'} not sent{why} {SEND_AGAIN}"
                 )
             if self.sync_started:
                 parts.append("Now sync Anki on your other computer to get them there.")
@@ -286,14 +292,14 @@ def pull_approved_queue(
     anki: SafeAnkiConnect,
     wait: Callable[[SafeAnkiConnect], int | None] | None = None,
 ) -> PullResult:
-    """Unsuspend approved AnKing cards, unless Anki's overdue backlog pauses the queue.
+    """Unsuspend every card still approved, unless Anki's overdue backlog pauses the queue.
 
-    Opens Anki only when approved cards wait for it; otherwise Anki is not even asked, so it
-    can close when idle. If Anki does not open, nothing happens (exit 0). If AnkiConnect drops
+    The nightly job runs this for what an approval could not send. Without such cards Anki is
+    not even asked. If Anki does not open, nothing happens (exit 0). If AnkiConnect drops
     mid-run, only the cards already handled are recorded; the rest stay approved for next time.
     """
     result = PullResult()
-    if not service.pull_is_due():
+    if not service.approved_queue_items():
         result.nothing_to_do = True
         return result
     overdue = (wait or wait_for_anki_job)(anki)
@@ -428,24 +434,39 @@ class AnkiSender:
         self._monotonic = monotonic
         self._lock = threading.Lock()
 
-    def send(self, service: BoardsService, item_ids: Iterable[str]) -> PullResult:
+    def send(
+        self, service: BoardsService, item_ids: Iterable[str], *, pause: bool = False
+    ) -> PullResult:
         """Approve the items, then unsuspend them. What Anki misses stays approved.
 
-        The overdue pause applies to the background job, not to this explicit request.
+        One send at a time, so that two quick ones can't handle the same card. ``pause`` holds
+        the cards back while Anki has too many overdue reviews; an explicit send doesn't.
         """
+        asked_at = self._monotonic()
         with self._lock:
+            # A page waits for this answer, so time spent behind another send counts as well.
+            waited = self._monotonic() - asked_at
             chosen = set(service.approve_for_send(list(item_ids)))
             result = PullResult(asked=len(chosen))
             if not chosen:
                 return result
-            deadline = self._monotonic() + SEND_SECONDS
+            deadline = self._monotonic() + max(10.0, SEND_SECONDS - waited)
             overdue = wait_for_anki(
-                self._anki, self._launch, self._sleep, self._monotonic, self._running
+                self._anki,
+                self._launch,
+                self._sleep,
+                self._monotonic,
+                self._running,
+                max(0.0, WAIT_SECONDS - waited),
             )
             if overdue is None:
                 result.anki_open = False
                 return result
             result.overdue_count = overdue
+            if pause and overdue >= service.settings().overdue_pause_threshold:
+                result.paused = True
+                service.record_pull_result([], [], [], overdue)
+                return result
             items = [item for item in service.approved_queue_items() if item[0] in chosen]
             try:
                 _unsuspend_items(self._anki, items, result, lambda: self._monotonic() < deadline)

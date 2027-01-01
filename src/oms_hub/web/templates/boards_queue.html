@@ -11,14 +11,20 @@
     <div class="l1-metric"><span class="l1-hint">Approved today</span><strong>{{ queue.approved_today_count }} / {{ queue.daily_card_cap }}</strong><span class="l1-hint">{{ queue.remaining_today }} more allowed today (resets at midnight ET)</span></div>
     <div class="l1-metric"><span class="l1-hint">Queue status</span><strong>{{ l1.pill("Paused", "amber") if queue.overdue_paused else l1.pill("Active", "green") }}</strong><span class="l1-hint">{{ queue.approved_waiting_count }} approved, waiting for Anki</span></div>
     <div class="l1-metric"><span class="l1-hint">Overdue Anki reviews</span><strong>{{ queue.last_mac_overdue_count }} / {{ queue.overdue_pause_threshold }}</strong><span class="l1-hint">The queue pauses at the threshold</span></div>
-    <div class="l1-metric"><span class="l1-hint">Last Anki sync</span><strong style="font-size:15px">{{ last_sync }}</strong><span class="l1-hint">Checked every 15 minutes; Anki opens when cards wait</span></div>
+    <div class="l1-metric"><span class="l1-hint">Last Anki sync</span><strong style="font-size:15px">{{ last_sync }}</strong><span class="l1-hint">Cards go when you approve them; what's left goes at 3:30 AM</span></div>
   </div>
   {% if queue.overdue_paused %}
-  <p class="l1-note" role="status"><strong>Anki backlog pause active.</strong> Anki had {{ queue.last_mac_overdue_count }} overdue reviews at the last sync, so no new cards are unsuspended until you're under {{ queue.overdue_pause_threshold }}. You can still approve cards; they wait here.</p>
+  <p class="l1-note" role="status"><strong>Anki backlog pause active.</strong> Anki had {{ queue.last_mac_overdue_count }} overdue reviews at the last sync, so no new cards are unsuspended until you're under {{ queue.overdue_pause_threshold }}. You can still approve cards; they wait here, and the Hub checks again at 3:30 AM.</p>
   {% endif %}
 
+  <section class="card-white" id="l1-unsent" {{ "hidden" if not queue.approved_waiting_count }} aria-labelledby="l1-unsent-title">
+    <div class="l1-heading"><div><h2 id="l1-unsent-title">Approved, not in Anki yet</h2><p class="l1-hint">The Hub tries these at 3:30 AM. Send again tries now, even during a backlog pause.</p></div>
+      <div class="l1-actions"><button type="button" class="btn-primary" data-l1-send-again>Send again</button></div></div>
+    <p class="l1-status" id="l1-unsent-status" role="status" aria-live="polite"></p>
+  </section>
+
   <section class="card-white" id="l1-queue" aria-labelledby="l1-queue-title">
-    <div class="l1-heading"><div><h2 id="l1-queue-title">Waiting for approval ({{ queue.pending_count }})</h2><p class="l1-hint">Tick the cards worth adding. Send to Anki unsuspends them on the mini now. Approve queues them for the background job, up to {{ queue.daily_card_cap }} a day.</p></div>
+    <div class="l1-heading"><div><h2 id="l1-queue-title">Waiting for approval ({{ queue.pending_count }})</h2><p class="l1-hint">Tick the cards worth adding. Both buttons unsuspend them on the mini now. Approve keeps to {{ queue.daily_card_cap }} a day and waits during a backlog pause; Send to Anki doesn't.</p></div>
       <div class="l1-actions"><button type="button" class="btn-outline" data-l1-skip {{ "disabled" if not queue.pending_count }}>Skip selected</button><button type="button" class="btn-outline" data-l1-approve {{ "disabled" if not queue.pending_count }}>Approve selected</button><button type="button" class="btn-primary" data-l1-send {{ "disabled" if not queue.pending_count }}>Send to Anki</button></div></div>
     <p class="l1-status" id="l1-queue-status" role="status" aria-live="polite"></p>
     {% for group in queue.groups %}

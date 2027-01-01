@@ -78,7 +78,6 @@ from oms_hub.models import Base
 DUPLICATE_EXTERNAL_TEST_ID = "duplicate_external_test_id"
 UNDONE_BLOCK = "This block was undone. Restore it before editing."
 STALE_AFTER = timedelta(hours=48)
-PULL_RETRY_HOURS = 6
 
 # The fields a replayed save must match exactly (id aside) to count as the same block.
 _BLOCK_FIELDS = (
@@ -1057,31 +1056,6 @@ class BoardsService:
             ).all()
             return [(item_id, note_id, card_id) for item_id, note_id, card_id in rows]
 
-    def pull_is_due(self) -> bool:
-        """Whether approved cards are worth opening Anki for now.
-
-        Cards that the last run could not do, or that the overdue pause held back, would
-        otherwise open Anki every 15 minutes. They wait ``PULL_RETRY_HOURS`` for another try.
-        """
-        with self._database.session() as session:
-            waiting = session.execute(
-                select(AnkiQueueItemModel.approved_at, AnkiQueueItemModel.sync_error).where(
-                    AnkiQueueItemModel.status == "approved"
-                )
-            ).all()
-            config = _config(session)
-            if not waiting:
-                return False
-            last = config["last_mac_pull_at"]
-            retry_from = to_utc_iso(self.now() - timedelta(hours=PULL_RETRY_HOURS))
-            if not last or last <= retry_from:
-                return True
-            paused = _overdue_paused(config)
-            return any(
-                (approved_at or "") > last or not (paused or error)
-                for approved_at, error in waiting
-            )
-
     def record_pull_result(
         self,
         synced_ids: Sequence[str],
@@ -1089,7 +1063,7 @@ class BoardsService:
         failed: Sequence[tuple[str, str]],
         overdue_count: int,
     ) -> None:
-        """Store one ``anki-pull`` run. Failed cards stay ``approved`` and retry next run."""
+        """Store one send. Failed cards stay ``approved`` for the next send or the nightly job."""
         stamp = self._stamp()
         with self._database.session() as session:
             for item_id, status in [

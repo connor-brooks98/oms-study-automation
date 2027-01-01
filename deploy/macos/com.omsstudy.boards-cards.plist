@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Level 1 Hub: oms-hub boards cards-refresh. Nightly (03:30): refresh the searchable copy of the AnKing cards.
+  Level 1 Hub: oms-hub boards cards-refresh. Nightly (03:30): refresh the searchable copy of the AnKing cards, then send approved cards that are not in Anki yet.
   Install with: deploy/macos/install-launch-agent.sh <checkout> com.omsstudy.boards-cards
   Reads AnkiConnect on 127.0.0.1:8765 and runs EmbeddingGemma locally; opens Anki if needed and leaves the copy as it is if Anki does not open.
 -->

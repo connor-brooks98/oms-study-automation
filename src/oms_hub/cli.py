@@ -63,7 +63,7 @@ def _open_anki(anki: SafeAnkiConnect) -> None:
 
 
 def boards_anki_export(args: argparse.Namespace) -> int:
-    """Monthly: rebuild the QID → AnKing note index from the local Anki collection."""
+    """The 1st and 15th: rebuild the QID → AnKing note index from the local Anki collection."""
     del args
     today = utc_now().astimezone(EASTERN).date()
     anki = SafeAnkiConnect()
@@ -82,10 +82,23 @@ def boards_cards_refresh(args: argparse.Namespace) -> int:
     """Nightly: copy the AnKing notes from Anki so matching works without it.
 
     Reports search Step 1 notes only; lectures have their own copy with Step 2 as well.
-    Anki is open then, so related cards for recent misses are looked up too.
+    Anki is open then, so related cards for recent misses are looked up too. Last, approved
+    cards that are not in Anki yet are sent: last because the sync this starts locks Anki.
     """
     del args
     settings, anki = Settings(), SafeAnkiConnect()
+    failed = _refresh_card_copies(settings, anki)
+    try:
+        result = pull_approved_queue(_boards_service(settings), anki)
+    except Exception:
+        logger.exception("Sending the approved cards failed")
+        return 1
+    print(f"send: {result.summary()}")
+    return max(failed, result.exit_code)
+
+
+def _refresh_card_copies(settings: Settings, anki: SafeAnkiConnect) -> int:
+    """The copies, then the related cards. Returns the exit code."""
     copies = {
         "reports": CardSearch(settings.data_dir / CARD_COPY_NAME),
         "lectures": lecture_card_search(settings),
@@ -115,10 +128,7 @@ def boards_cards_refresh(args: argparse.Namespace) -> int:
 
 
 def boards_anki_pull(args: argparse.Namespace) -> int:
-    """Every 15 minutes: unsuspend approved cards unless the overdue backlog pauses it.
-
-    Related cards are looked up only when this opened Anki anyway; the nightly job does the rest.
-    """
+    """By hand: what the nightly job does for approved cards that are not in Anki yet."""
     del args
     service, anki = _boards_service(Settings()), SafeAnkiConnect()
     result = pull_approved_queue(service, anki)

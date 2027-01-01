@@ -289,15 +289,16 @@ class QueueOut(BaseModel):
 
 
 class QueueSend(_Strict):
-    """Queue items to unsuspend now, or every waiting match of one block."""
+    """Queue items to unsuspend now, every waiting match of one block, or all approved ones."""
 
     item_ids: list[str] | None = Field(default=None, min_length=1, max_length=500)
     block_id: str | None = None
+    approved: Literal[True] | None = None
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
-        if (self.item_ids is None) == (self.block_id is None):
-            raise ValueError("send item_ids or block_id, not both")
+        if [self.item_ids, self.block_id, self.approved].count(None) != 2:
+            raise ValueError("send one of item_ids, block_id or approved")
         return self
 
 
@@ -306,10 +307,16 @@ class SendOut(BaseModel):
     cards_unsuspended: int
     # Matches (queue items) whose cards were all active already.
     already_active: int
-    # Still approved: the 15-minute job tries these again.
+    # Still approved: for another send, or the nightly job.
     waiting: int
     sync_started: bool
     message: str
+
+
+class DecidedOut(QueueOut):
+    """The queue after a decision, and what sending the approved cards did."""
+
+    sent: SendOut | None
 
 
 class QueueDecision(_Strict):

@@ -41,6 +41,7 @@ from oms_hub.boards.schemas import (
     BlockIn,
     BlockPatch,
     DayOverrideIn,
+    DecidedOut,
     DisciplineTag,
     EventIn,
     EventOut,
@@ -295,10 +296,17 @@ def queue(request: Request) -> JSONResponse:
 
 @router.post("/api/boards/queue/approve")
 def decide_queue(request: Request, decision: QueueDecision) -> JSONResponse:
+    """Save the decision, then send the approved cards to Anki unless its backlog pauses that."""
     service = _mutation(request)
+    sender = cast(AnkiSender, request.app.state.boards_sender)
     try:
         with _errors():
-            return _json(service.decide_queue(decision))
+            queue = service.decide_queue(decision)
+            sent = None
+            if decision.approve_ids:
+                sent = _send_out(sender.send(service, decision.approve_ids, pause=True))
+                queue = service.queue()
+            return _json(DecidedOut(**queue.model_dump(), sent=sent))
     except CapExceeded as error:
         return _json({"detail": str(error), "remaining_today": error.remaining}, 409)
 
@@ -309,7 +317,10 @@ def send_queue(request: Request, body: QueueSend) -> JSONResponse:
     service = _mutation(request)
     sender = cast(AnkiSender, request.app.state.boards_sender)
     with _errors():
-        ids = body.item_ids or service.waiting_block_items(cast(str, body.block_id))
+        if body.approved:
+            ids = [item_id for item_id, _, _ in service.approved_queue_items()]
+        else:
+            ids = body.item_ids or service.waiting_block_items(cast(str, body.block_id))
         return _json(_send_out(sender.send(service, ids)))
 
 

@@ -13,8 +13,7 @@ MVP 3 (dedicated-phase pacing and read-only calendar sync) is described in
 [MVP 3](#mvp-3-dedicated-pacing-and-calendar-sync) at the very end.
 
 Nothing here runs without the owner. Step 1 replaces the running Hub, step 4
-installs software, and step 6 starts two jobs, one of which unsuspends cards in
-the real Anki collection. MVP 3 adds a third job that reads the school calendar
+installs software, and step 6 starts a job that reads Anki. MVP 3 adds a third job that reads the school calendar
 ([Install the calendar job](#install-the-calendar-job)).
 
 This guide assumes the Hub already runs on the mini
@@ -123,28 +122,22 @@ Then build the index (read-only toward Anki):
 If Anki is closed, the command opens it and waits up to 5 minutes. If it still doesn't
 answer, the command prints "Anki is not open; the QID index is unchanged" and exits 1.
 
-## 6. Start the two Anki jobs
+## 6. Start the Anki export job
 
 ```bash
-deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstudy.boards-pull
 deploy/macos/install-launch-agent.sh ~/Developer/oms-study-automation com.omsstudy.boards-export
 ```
 
-- `com.omsstudy.boards-pull` runs every 15 minutes. With no approved card waiting
-  it leaves Anki alone and prints `waiting=0`, so Anki can close when idle.
-  Otherwise it opens Anki if needed; if Anki doesn't open, it prints `anki=closed`
-  and exits 0. Cards that the last run could not do, or that the pause below held
-  back, get another try after 6 hours or with the next approval. If at least 50 reviews are overdue (the setting
-  on Schedule & Settings), it pauses and unsuspends nothing. Otherwise it
-  unsuspends the cards of approved notes; nothing else changes.
-- `com.omsstudy.boards-export` rebuilds the QID index at 04:00 on the 1st of
-  each month, opening Anki if needed. Run
+- `com.omsstudy.boards-export` rebuilds the QID index at 04:00 on the 1st
+    and 15th of each month, opening Anki if needed. Run
   `oms-hub boards anki-export` by hand after a large AnKing update.
 
-Each run writes one summary line to
-`~/Library/Logs/OMSStudyHub/boards-pull.out.log` (for example
-`overdue=12 paused=no synced=2 already_active=1 failed=0`); the export writes
-to `boards-export.out.log`.
+Each export writes one line to `~/Library/Logs/OMSStudyHub/boards-export.out.log`.
+
+No job checks for approved cards during the day: approving sends them at once. The
+nightly `cards-refresh` sends what an approval could not, unless at least 50 reviews
+are overdue (the setting on Schedule & Settings). To do that by hand, run
+`oms-hub boards anki-pull`.
 
 ### Send to Anki (schema version 47)
 
@@ -156,14 +149,16 @@ is open. The Hub does it on the mini:
   (background jobs: 5 minutes). This needs
   the Hub to run in the logged-in desktop session, as its LaunchAgent does.
 - Only suspended cards change. An explicit send is not held to the daily cap or
-  the overdue pause; those still limit **Approve selected** and the background job.
+  the overdue pause; those still limit **Approve selected**, which sends at once too.
 - Anki then syncs to AnkiWeb. Anki on another computer shows the cards after it
   syncs too. If Anki needs a full one-way sync, it asks on the mini's screen.
-- Cards that could not be handled stay approved, and `boards-pull` retries them.
+- Cards that could not be handled stay approved. The Anki Queue page lists them under
+  **Approved, not in Anki yet** with **Send again**, and the nightly `cards-refresh`
+  (03:30) sends what is left.
 - A queue item with a `card_id` unsuspends only that card. Without one, every
   card on the note is unsuspended.
 
-`POST /api/boards/queue/send` takes `{"item_ids": [...]}` or `{"block_id": "..."}`.
+`POST /api/boards/queue/send` takes `{"item_ids": [...]}`, `{"block_id": "..."}` or `{"approved": true}`.
 The upgrade from version 46 adds the `card_id` column in place. Back up `hub.db`
 first, as in step 1: older code refuses a version 47 database.
 
@@ -321,13 +316,12 @@ Use a test block, then delete it from Block History afterwards.
 | Logging a basic 40 Q block takes ≤30 s on mobile and desktop | Time a 40 Q TrueLearn block on `/boards/log` from the phone (through the tunnel) and from the desktop. |
 | Double-clicking "Save Block" cannot double-count | Double-click Save: Block History gains one row and the week total rises by 40, not 80. |
 | Pasting 10 QIDs resolves matched AnKing cards without crashing on unmapped QIDs | On a block with at least 10 misses, paste 10 real QIDs, some in AnKing and some not. Matched ones list their cards; the others say "No AnKing match". |
-| `anki-pull` skips active cards, respects the 10/day cap, pauses on an overdue backlog, never resets FSRS | Approve 2 cards whose notes are suspended and 1 whose note is already active. The next pull logs `synced=2 already_active=1`, and the cards' intervals are unchanged in Anki's Browse window. Approving past the day's cap is refused. Set the overdue threshold to 0 for one run: the Anki Queue page shows "Anki backlog pause active" and the log shows `paused=yes`. Set it back to 50. |
+| Approving skips active cards, respects the 10/day cap, pauses on an overdue backlog, never resets FSRS | Approve 2 cards whose notes are suspended and 1 whose note is already active. The page says 2 cards were unsuspended and 1 match was already active, and the cards' intervals are unchanged in Anki's Browse window. Approving past the day's cap is refused. Set the overdue threshold to 0 and approve a card: the Anki Queue page shows "Anki backlog pause active" and the card waits. Set it back to 50. |
 | Compliance flags <90 % completion, <50 % TrueLearn share, and untimed blocks in timed weeks | The week table on Schedule & Settings matches what you logged. A UWorld-only week shows a TrueLearn deficit; an untimed block in a timed week shows the timing warning. |
 
 ## Rollback
 
 ```bash
-launchctl bootout gui/$(id -u)/com.omsstudy.boards-pull
 launchctl bootout gui/$(id -u)/com.omsstudy.boards-export
 launchctl bootout gui/$(id -u)/com.omsstudy.boards-cards
 launchctl bootout gui/$(id -u)/com.omsstudy.hub
@@ -344,7 +338,7 @@ in Anki's Browse window if needed.
 ## MVP 2: analytics, assessments and related cards
 
 MVP 2 adds two pages under **Level 1 Hub** and a related-card step in the
-15-minute pull. Plan:
+nightly job. Plan:
 `docs/superpowers/plans/2026-12-08-level1-mvp2-analytics-assessments.md`.
 Nothing here deploys itself. Putting MVP 2 on the mini or the NUC needs the
 owner's approval first.
@@ -418,18 +412,12 @@ version 45 database.
   no longer has its own COMSAE #1 date. The countdown shows the earliest
   COMSAE still `Pending` and disappears once none is.
 
-### Related-card suggestions arrive with the 15-minute pull
+### Related-card suggestions arrive with the nightly job
 
-Nothing new to install or start. The existing `com.omsstudy.boards-pull` job
-now runs one more step.
+Nothing new to install or start. `cards-refresh` runs this step at 03:30.
 
-- After it unsuspends approved cards, it searches AnKing for notes related to
-  recent misses that have no exact QID match. Its summary line gains
-  ` suggested=N`, for example
-  `overdue=12 paused=no synced=2 already_active=1 failed=0 suggested=6`.
-- The step runs only when a waiting card had Anki open anyway, and the nightly
-  `cards-refresh` does the rest. It is skipped when the backlog pause is active or the
-  run was interrupted. It then prints no `suggested=` value.
+- It searches AnKing for notes related to recent misses that have no exact QID
+  match, and prints `related: suggested=N`.
 - It reads only. It uses AnkiConnect `findNotes` and `notesInfo`, both already
   on the allowed list. The allowed actions are unchanged.
 - It searches only AnKing Step 1 notes (`tag:#AK_Step1_v12::*`). The search
@@ -446,26 +434,23 @@ now runs one more step.
 - Queue and Dismiss answer 409 ("This block was undone. Restore it before
   editing.") for a block that has been undone, like every other edit on it.
 - Saving a new takeaway on a miss clears its open suggestions, and the next
-  pull searches again with the takeaway's words. Queued and dismissed cards
+  nightly run searches again with the takeaway's words. Queued and dismissed cards
   stay as they are.
 - Adding a card to the queue or dismissing it does the same to that card under
   the block's other misses, so it is not offered twice.
-- If the suggestion step fails unexpectedly, the pull still prints its summary
-  line, ending in `suggested=error`.
+- If the step fails unexpectedly, the misses stay unsearched for the next night.
 
 ### What to check after an approved deploy
 
 1. `/boards/analytics` and `/boards/assessments` open from the sidebar. Check
    that the page loads and the tables render.
 2. The assessments page lists the three seeded rows and a `Pending` banner.
-3. With Anki open and a logged miss that shows "No AnKing match", wait for the
-   next pull, or run `.venv/bin/oms-hub boards anki-pull` by hand. The line in
-   `boards-pull.out.log` ends in `suggested=N`, and the Log page shows the
-   suggestions under that miss.
+3. With Anki open and a logged miss that shows "No AnKing match", run
+   `.venv/bin/oms-hub boards cards-refresh` or wait for the night. It prints
+   `related: suggested=N`, and the Log page shows the suggestions under that miss.
 4. Add one suggestion to the queue. It appears on the Anki Queue page as
    pending approval, with its preview and the label "Related, not a QID
    match", and is not unsuspended until you approve it.
-5. Run a pull with Anki closed. It exits 0 and prints no `suggested=` value.
 
 ## MVP 3: dedicated pacing and calendar sync
 

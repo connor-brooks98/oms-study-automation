@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from oms_hub.boards.anki_sync import AnkiUnavailable
+from oms_hub.boards.anki_sync import AnkiUnavailable, PullResult
 from oms_hub.boards.card_search import (
     CARDS_QUERY,
     CardCopyMissing,
@@ -275,9 +275,21 @@ def test_cards_refresh_command_reports_what_it_did(tmp_path, anki, models, monke
     assert cli.boards_cards_refresh(argparse.Namespace()) == 0
     assert capsys.readouterr().out == (
         "reports: notes=2 embedded=2 removed=0\nlectures: notes=2 embedded=2 removed=0\n"
-        "related: suggested=0\n"
+        "related: suggested=0\nsend: waiting=0\n"
     )
     assert opened == [True, False, False]
+
+    # What an approval could not send goes last, also when the copies fail.
+    sent = []
+
+    def pull(service, client):
+        sent.append(opened[-1])
+        return PullResult(synced=["a"])
+
+    monkeypatch.setattr(cli, "pull_approved_queue", pull)
+    assert cli.boards_cards_refresh(argparse.Namespace()) == 0
+    assert "synced=1" in capsys.readouterr().out.splitlines()[-1]
     monkeypatch.setattr(cli, "wait_for_anki_job", lambda _: None)
     assert cli.boards_cards_refresh(argparse.Namespace()) == 1
     assert "Anki is not open" in capsys.readouterr().err
+    assert len(sent) == 2

@@ -361,13 +361,19 @@
       });
     }
 
+    // What a send did. Cards that are still waiting get the queue page's "Send again".
+    const showSent = (status, result) => {
+      showStatus(status, result.message, result.waiting ? "error" : "ok");
+      const unsent = documentRef.querySelector("#l1-unsent");
+      if (unsent && result.waiting) unsent.hidden = false;
+    };
     // Send to Anki: the Hub unsuspends the cards on the mini and starts a sync.
     const sendToAnki = async (button, status, body) => {
       button.disabled = true;
       showStatus(status, "Sending to Anki on the mini… This can take a minute if Anki is closed.");
       try {
         const result = await send(documentRef, fetchImpl, "POST", "/api/boards/queue/send", body);
-        showStatus(status, result.message, result.waiting ? "error" : "ok");
+        showSent(status, result);
         return true;
       } catch (error) {
         showStatus(status, failureText(error, "Not confirmed"), "error");
@@ -488,31 +494,43 @@
     });
 
     // ---- Queue -------------------------------------------------------------
+    const again = documentRef.querySelector("[data-l1-send-again]");
+    again?.addEventListener("click", () => sendToAnki(
+      again, documentRef.querySelector("#l1-unsent-status"), { approved: true },
+    ));
     const queue = documentRef.querySelector("#l1-queue");
     if (queue) {
       const status = documentRef.querySelector("#l1-queue-status");
       const checked = () => [...queue.querySelectorAll("input[data-l1-card]:checked")].map((box) => box.dataset.l1Card);
+      // Keep the result on screen; the sent cards just leave the list.
+      const removeChecked = () => {
+        for (const box of queue.querySelectorAll("input[data-l1-card]:checked")) box.closest(".l1-card-row").remove();
+      };
       const decide = async (kind) => {
         const ids = checked();
         if (!ids.length) { showStatus(status, "Tick the cards first.", "error"); return; }
-        showStatus(status, kind === "approve" ? "Approving…" : "Skipping…");
+        const buttons = ["approve", "skip", "send"].map((name) => documentRef.querySelector(`[data-l1-${name}]`));
+        for (const button of buttons) if (button) button.disabled = true;
+        showStatus(status, kind === "approve" ? "Approving and sending to Anki… This can take a minute if Anki is closed." : "Skipping…");
         try {
-          await send(documentRef, fetchImpl, "POST", "/api/boards/queue/approve", {
+          const result = await send(documentRef, fetchImpl, "POST", "/api/boards/queue/approve", {
             approve_ids: kind === "approve" ? ids : [],
             skip_ids: kind === "skip" ? ids : [],
           });
-          reload();
+          if (!result?.sent) { reload(); return; }
+          showSent(status, result.sent);
+          removeChecked();
         } catch (error) {
           showStatus(status, error.message, "error");
         }
+        for (const button of buttons) if (button) button.disabled = false;
       };
       const sendButton = documentRef.querySelector("[data-l1-send]");
       sendButton?.addEventListener("click", async () => {
         const ids = checked();
         if (!ids.length) { showStatus(status, "Tick the cards first.", "error"); return; }
         if (!await sendToAnki(sendButton, status, { item_ids: ids })) return;
-        // Keep the result on screen; the sent cards just leave the list.
-        for (const box of queue.querySelectorAll("input[data-l1-card]:checked")) box.closest(".l1-card-row").remove();
+        removeChecked();
       });
       documentRef.querySelector("[data-l1-approve]")?.addEventListener("click", () => decide("approve"));
       documentRef.querySelector("[data-l1-skip]")?.addEventListener("click", () => decide("skip"));

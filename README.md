@@ -54,8 +54,9 @@ rollback are in
 The Level 1 Hub (sidebar → Level 1 Hub) logs DOSYS 790 question blocks,
 checks each week against its minimums, looks up missed TrueLearn and UWorld
 QIDs in the AnKing deck, and queues a few approved cards (10 a day at most).
-Two LaunchAgents talk to Anki on the mini through AnkiConnect: they only read
-notes, unsuspend approved cards and start an AnkiWeb sync. Installing it, the acceptance checks and
+Approving sends the cards to Anki on the mini straight away, through AnkiConnect. Two
+LaunchAgents use it too, at night: they read notes, send approved cards that are left and
+start an AnkiWeb sync. Installing it, the acceptance checks and
 rollback are in
 [docs/operations/level1-hub-rollout.md](docs/operations/level1-hub-rollout.md).
 

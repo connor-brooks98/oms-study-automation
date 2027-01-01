@@ -258,7 +258,6 @@ def test_pull_records_only_processed_items_when_anki_drops_midway(boards):
 @pytest.mark.parametrize(
     ("label", "command"),
     [
-        ("com.omsstudy.boards-pull", "anki-pull"),
         ("com.omsstudy.boards-export", "anki-export"),
         ("com.omsstudy.boards-cards", "cards-refresh"),
     ],
@@ -273,12 +272,12 @@ def test_boards_launch_agents_run_the_local_commands(label, command):
     assert agent["ProgramArguments"][1:] == ["boards", command]
     assert agent["ProgramArguments"][0] == "@HUB_ROOT@/.venv/bin/oms-hub"
     assert "KeepAlive" not in agent
-    if command == "anki-pull":
-        assert agent["StartInterval"] == 900
-    elif command == "cards-refresh":
+    if command == "cards-refresh":
         assert agent["StartCalendarInterval"] == {"Hour": 3, "Minute": 30}
     else:
-        assert agent["StartCalendarInterval"] == {"Day": 1, "Hour": 4, "Minute": 0}
+        assert agent["StartCalendarInterval"] == [
+            {"Day": day, "Hour": 4, "Minute": 0} for day in (1, 15)
+        ]
 
 
 def test_export_with_anki_closed_says_so_and_keeps_the_index(boards, monkeypatch, capsys):
@@ -444,24 +443,131 @@ def test_pull_opens_anki_for_a_waiting_card(boards):
     assert fake.suspended == set()
 
 
-@pytest.mark.parametrize("overdue", [0, 50])
-def test_a_card_that_can_not_go_does_not_open_anki_every_15_minutes(boards, clock, overdue):
-    """Either its note is gone from Anki, or the overdue pause holds it back."""
-    _approved(boards, [11])
-    fake = FakeAnki(overdue=overdue)
-    assert pull_approved_queue(boards.service, fake.client()).synced == []
-    calls = len(fake.calls)
+def _approve(boards, ids):
+    response = boards.post("/api/boards/queue/approve", json={"approve_ids": ids, "skip_ids": []})
+    assert response.status_code == 200, response.text
+    return response.json()
 
-    clock.set("2027-01-07T12:15:00-05:00")
-    assert pull_approved_queue(boards.service, fake.client()).nothing_to_do
+
+def _pending(boards, note_ids):
+    _block_with_matches(boards, note_ids)
+    boards.patch("/api/boards/settings", json={"daily_card_cap": 10})
+    return _pending_ids(boards)
+
+
+def test_approving_sends_the_cards_at_once_and_opens_anki(boards):
+    ids = _pending(boards, [11, 22])
+    fake = FakeAnki(closed=True)
+    fake.cards, fake.suspended = {11: [111], 22: [221]}, {111, 221}
+    launches = []
+
+    def launch():
+        launches.append(1)
+        fake.closed = False
+
+    _sender(boards, fake, launch)
+
+    body = _approve(boards, ids)
+
+    assert launches == [1] and fake.suspended == set()
+    assert body["sent"]["cards_unsuspended"] == 2 and body["sent"]["waiting"] == 0
+    assert body["approved_waiting_count"] == 0 and body["pending_count"] == 0
+    assert fake.actions().count("sync") == 1
+
+
+def test_skipping_leaves_anki_alone(boards):
+    ids = _pending(boards, [11])
+    fake = FakeAnki()
+    _sender(boards, fake)
+
+    response = boards.post("/api/boards/queue/approve", json={"approve_ids": [], "skip_ids": ids})
+
+    assert response.json()["sent"] is None and fake.calls == []
+
+
+def test_an_approval_waits_during_the_backlog_pause_and_can_be_sent_anyway(boards):
+    ids = _pending(boards, [11])
+    fake = FakeAnki(overdue=50)
+    fake.cards, fake.suspended = {11: [111]}, {111}
+    _sender(boards, fake)
+
+    body = _approve(boards, ids)
+
+    assert fake.suspended == {111} and body["overdue_paused"] is True
+    assert body["sent"]["waiting"] == 1 and "50 overdue reviews" in body["sent"]["message"]
+    assert _send(boards, approved=True)["cards_unsuspended"] == 1
+    assert _statuses(boards) == {11: ("synced", None)}
+
+
+def test_an_approval_that_anki_missed_is_kept_shown_and_sent_again(boards):
+    ids = _pending(boards, [11])
+    fake = FakeAnki(closed=True)
+    fake.cards, fake.suspended = {11: [111]}, {111}
+    _sender(boards, fake)
+    hidden = 'id="l1-unsent" hidden'
+    assert hidden in boards.get("/boards/queue").text
+
+    sent = _approve(boards, ids)["sent"]
+
+    assert sent["anki_open"] is False and "3:30 AM" in sent["message"]
+    assert "15 minutes" not in sent["message"]
+    page = boards.get("/boards/queue").text
+    assert hidden not in page and "data-l1-send-again" in page and "15 minutes" not in page
+    fake.closed = False
+    assert _send(boards, approved=True)["waiting"] == 0
+    assert hidden in boards.get("/boards/queue").text
+    calls = len(fake.calls)
+    assert "Nothing left to send" in _send(boards, approved=True)["message"]
     assert len(fake.calls) == calls
 
-    _approved(boards, [22])  # a new approval doesn't wait
-    assert not pull_approved_queue(boards.service, fake.client()).nothing_to_do
-    clock.set("2027-01-07T12:30:00-05:00")
-    assert pull_approved_queue(boards.service, fake.client()).nothing_to_do
-    clock.set("2027-01-07T18:20:00-05:00")
-    assert not pull_approved_queue(boards.service, fake.client()).nothing_to_do
+
+def test_a_card_that_is_gone_says_why_it_was_not_sent(boards):
+    ids = _pending(boards, [11])
+    _sender(boards, FakeAnki())
+    assert "1 match not sent: This note is no longer in Anki." in _approve(boards, ids)["sent"][
+        "message"
+    ]
+
+
+def test_two_quick_sends_handle_each_card_once(boards):
+    from concurrent.futures import ThreadPoolExecutor
+
+    ids = _pending(boards, [11, 22])
+    fake = FakeAnki()
+    fake.cards, fake.suspended = {11: [111], 22: [221]}, {111, 221}
+    sender = AnkiSender(fake.client(), launch=pytest.fail)
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: sender.send(boards.service, ids), range(2)))
+
+    assert sorted(result.cards_unsuspended for result in results) == [0, 2]
+    unsuspended = [card for name, got in fake.calls if name == "unsuspend" for card in got["cards"]]
+    assert sorted(unsuspended) == [111, 221]
+
+
+def test_a_send_behind_a_stuck_one_gives_up_within_the_same_minute(boards):
+    ids = _pending(boards, [11])
+    now = [0.0]
+
+    class Busy:
+        """The lock of a sender whose earlier send took 50 seconds."""
+
+        def __enter__(self):
+            now[0] += 50
+
+        def __exit__(self, *_):
+            pass
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    sender = AnkiSender(
+        FakeAnki(closed=True).client(), lambda: None, sleep, lambda: now[0], lambda: False
+    )
+    sender._lock = Busy()
+
+    assert sender.send(boards.service, ids).anki_open is False
+    assert now[0] <= 61
 
 
 class ClosingAnki(FakeAnki):
