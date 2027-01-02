@@ -40,6 +40,27 @@ COURSES = {
     "opp": "OPP_IV",
     "resp": "Respiratory",
 }
+# Custom cards carry one short tag per class, such as C_heme. A class that is not here keeps
+# its own name.
+CLASS_TAGS = {
+    "behmed": "C_BehMed",
+    "cardio": "C_cardio",
+    "clin_neuro": "C_neuro",
+    "clinneuro": "C_neuro",
+    "endocrine": "C_endo",
+    "epc": "C_EPC",
+    "gi": "C_GI",
+    "heme": "C_heme",
+    "heme_lymph": "C_heme",
+    "hemelymph": "C_heme",
+    "integumentary": "C_integ",
+    "msk": "C_MSK",
+    "neuro": "C_neuro",
+    "opp": "C_OPP",
+    "renal": "C_renal",
+    "repro": "C_repro",
+    "respiratory": "C_resp",
+}
 PICTURE_TYPES = {".gif", ".jpeg", ".jpg", ".png", ".webp"}
 _IMAGE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))""", re.I)
 
@@ -98,6 +119,12 @@ def course_key(subject: str) -> str:
     return COURSES.get(name.casefold(), name)
 
 
+def class_tag(course: str) -> str:
+    """One tag per class. EPC and OPP keep theirs from one semester to the next."""
+    name = re.sub(r"_[IVX]+$", "", course)
+    return CLASS_TAGS.get(name.casefold(), f"C_{name}")
+
+
 def target(
     hours: Sequence[LectureKey],
     decks: Sequence[str] = (),
@@ -144,7 +171,7 @@ def target(
         deck=deck,
         custom_tags=(
             f"{root}::{deck.removeprefix(f'{DECK_ROOT}::')}".replace(" ", "_"),
-            f"C_custom_{course}_Lec{joined}",
+            class_tag(course),
         ),
         anking_tag=f"{lecture_tag}::{PICKS}",
     )

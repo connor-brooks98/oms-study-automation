@@ -39,7 +39,7 @@ def test_names_follow_the_owners_decks_and_tags():
     assert GI.deck == "LMU_OMS_II::GI::Exam_1::Lecture_02_Pathology_Oral_Cavity_and_Esophagus"
     assert GI.custom_tags == (
         "AnkiHub_Subdeck::LMU_OMS_II::GI::Exam_1::Lecture_02_Pathology_Oral_Cavity_and_Esophagus",
-        "C_custom_GI_Lec02",
+        "C_GI",
     )
     assert GI.anking_tag == (
         "AnkiHub_Optional::LMU_OMS_II::GI::Exam_1::Lec_02_Pathology_Oral_Cavity_and_Esophagus::Picks"
@@ -48,11 +48,38 @@ def test_names_follow_the_owners_decks_and_tags():
     assert opp.deck == "LMU_OMS_II::OPP_IV::Exam_2::Lecture_11_HVLA_Crohns"
     assert opp.custom_tags == (
         "AnkiHub_Subdeck::OMS_II_Fall_2026::OPP_IV::Exam_2::Lecture_11_HVLA_Crohns",
-        "C_custom_OPP_IV_Lec11",
+        "C_OPP",
     )
     assert target([LectureKey("Epc Iv", 1, 1, "X")]).deck.startswith("LMU_OMS_II::EPC_IV::")
     hours = [LectureKey("Renal", 2, 22, "CKD I"), LectureKey("Renal", 2, 23, "CKD II")]
     assert target(hours).deck == "LMU_OMS_II::Renal::Exam_2::Lecture_22_and_23_CKD_I_and_II"
+
+
+@pytest.mark.parametrize(
+    ("subject", "tag"),
+    [
+        ("Msk", "C_MSK"),
+        ("MSK", "C_MSK"),
+        ("Heme/Lymph", "C_heme"),
+        ("Hemelymph", "C_heme"),
+        ("Cardio", "C_cardio"),
+        ("Neuro", "C_neuro"),
+        ("Clin Neuro", "C_neuro"),
+        ("Epc Iv", "C_EPC"),
+        ("EPC", "C_EPC"),
+        ("Opp", "C_OPP"),
+        ("Gastro", "C_GI"),
+        ("Endo", "C_endo"),
+        ("Integ", "C_integ"),
+        ("Repro", "C_repro"),
+        ("Resp", "C_resp"),
+        ("Renal", "C_renal"),
+        ("Behavioral", "C_BehMed"),
+        ("Ethics", "C_Ethics"),
+    ],
+)
+def test_custom_cards_get_one_tag_per_class(subject, tag):
+    assert target([LectureKey(subject, 1, 2, "X")]).custom_tags[1] == tag
 
 
 def test_a_lecture_keeps_the_deck_it_already_has():
